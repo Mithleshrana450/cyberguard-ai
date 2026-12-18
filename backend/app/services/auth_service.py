@@ -16,9 +16,15 @@ from datetime import datetime, timedelta, timezone
 from fastapi import HTTPException, status
 from sqlalchemy.orm import Session
 
+from app.core.config import settings
 from app.core.security import create_access_token, hash_password, verify_password
 from app.models.refresh_token import RefreshToken
-from app.models.user import User
+from app.models.user import User, UserRole
+
+
+def _is_configured_admin_email(email: str) -> bool:
+    configured = {e.strip().lower() for e in settings.ADMIN_EMAIL.split(",") if e.strip()}
+    return email.strip().lower() in configured
 
 
 def register_user(db: Session, email: str, password: str, full_name: str) -> User:
@@ -28,7 +34,8 @@ def register_user(db: Session, email: str, password: str, full_name: str) -> Use
         # exists" - not 400, which is for malformed requests.
         raise HTTPException(status.HTTP_409_CONFLICT, "An account with this email already exists.")
 
-    user = User(email=email, hashed_password=hash_password(password), full_name=full_name)
+    role = UserRole.ADMIN if _is_configured_admin_email(email) else UserRole.VIEWER
+    user = User(email=email, hashed_password=hash_password(password), full_name=full_name, role=role)
     db.add(user)
     db.commit()
     db.refresh(user)

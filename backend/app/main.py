@@ -36,6 +36,20 @@ async def lifespan(_app: FastAPI):
         db = SessionLocal()
         try:
             seed_default_settings(db)
+            if settings.ADMIN_EMAIL.strip():
+                from sqlalchemy import func
+                from app.models.user import User, UserRole
+
+                admin_emails = [e.strip().lower() for e in settings.ADMIN_EMAIL.split(",") if e.strip()]
+                users_to_promote = (
+                    db.query(User)
+                    .filter(func.lower(User.email).in_(admin_emails), User.role != UserRole.ADMIN)
+                    .all()
+                )
+                for user in users_to_promote:
+                    user.role = UserRole.ADMIN
+                if users_to_promote:
+                    db.commit()
         finally:
             db.close()
     except Exception as exc:

@@ -1,150 +1,196 @@
-import React, { useState, useEffect, useRef, useMemo } from 'react';
+import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import {
     Shield, LayoutDashboard, Radar, Activity, Globe, Fingerprint, MailWarning,
     Network, Bot, AlertTriangle, FileText, BarChart3, Users, Settings,
     Search, Bell, ChevronLeft, ChevronRight, Menu, X, Lock, Eye, EyeOff,
-    CheckCircle2, XCircle, AlertCircle, Download, Copy, Check, Send, Trash2,
-    Play, Pause, RefreshCw, ExternalLink, Terminal, Key, Cpu, Database,
-    ArrowUpRight, ArrowDownRight, Filter, Clock, LogOut, User, Sparkles,
-    ChevronDown, ChevronUp, ShieldCheck, ShieldAlert, Zap, Server, HardDrive
+    CheckCircle2, AlertCircle, Download, Copy, Check, Send, Trash2,
+    Play, Pause, RefreshCw, ArrowUpRight, LogOut, Sparkles,
+    ChevronDown, ChevronUp, ShieldAlert, Upload, Plus, ShieldCheck
 } from 'lucide-react';
-import { loginUser, registerUser, fetchCurrentUser, logoutUser, TOKEN_KEY, clearAuthTokens } from './api';
+import {
+    loginUser,
+    registerUser,
+    fetchCurrentUser,
+    logoutUser,
+    TOKEN_KEY,
+    clearAuthTokens,
+    apiRequest,
+    getDashboardSummary,
+    createScan,
+    listScans,
+    getScan,
+    listSiemEvents,
+    listSiemAlerts,
+    lookupIoc,
+    getThreatHistory,
+    analyzeForensicsFile,
+    listForensicsAnalyses,
+    verifyForensicsFile,
+    analyzePhishingUrl,
+    analyzePhishingEmail,
+    getPhishingHistory,
+    runNetworkScan,
+    listNetworkScans,
+    getNetworkScan,
+    sendAssistantChat,
+    getAssistantHistory,
+    clearAssistantHistory,
+    listIncidents,
+    getIncident,
+    createIncident,
+    updateIncident,
+    addIncidentNote,
+    getReportSummary,
+    downloadReportPdf,
+    downloadReportCsv,
+    getAnalyticsSummary,
+    listAdminUsers,
+    updateAdminUser,
+    listAdminAuditLogs,
+    listAdminSettings,
+    updateAdminSetting,
+} from './api';
 
 // ============================================================================
-// MOCK DATA & CONSTANTS
+// HELPERS & CONSTANTS
 // ============================================================================
 
-const INITIAL_SCANS = [
-    { id: 'SCN-9042', target: 'api.cyberguard-corp.io', profile: 'OWASP Top 10', status: 'Completed', score: 92, vulns: { crit: 0, high: 1, med: 3, low: 5 }, date: '2026-12-18 14:12', duration: '42s' },
-    { id: 'SCN-9041', target: 'auth.staging.internal', profile: 'Deep Scan', status: 'Completed', score: 74, vulns: { crit: 2, high: 4, med: 6, low: 2 }, date: '2026-12-18 13:45', duration: '1m 18s' },
-    { id: 'SCN-9040', target: 'payments.gateway.net', profile: 'OWASP Top 10', status: 'Completed', score: 96, vulns: { crit: 0, high: 0, med: 2, low: 3 }, date: '2026-12-18 11:30', duration: '55s' },
-    { id: 'SCN-9039', target: 'portal.legacy-app.org', profile: 'Quick Scan', status: 'Completed', score: 61, vulns: { crit: 3, high: 5, med: 8, low: 4 }, date: '2026-12-17 22:10', duration: '24s' },
-    { id: 'SCN-9038', target: 'cdn-edge-04.prod.io', profile: 'Deep Scan', status: 'Completed', score: 89, vulns: { crit: 0, high: 1, med: 4, low: 7 }, date: '2026-12-17 18:04', duration: '1m 05s' },
-];
-
-const INITIAL_FINDINGS = [
-    {
-        id: 'VULN-101', title: 'Missing Strict-Transport-Security (HSTS) Header', severity: 'Medium',
-        cve: 'CWE-319', endpoint: '/api/v2/auth/login', cvss: '5.4',
-        desc: 'HTTP responses do not include the Strict-Transport-Security header, allowing potential downgrade attacks over insecure Wi-Fi.',
-        remediation: `add_header Strict-Transport-Security "max-age=31536000; includeSubDomains; preload" always;`
-    },
-    {
-        id: 'VULN-102', title: 'Outdated OpenSSL TLS 1.1 Cipher Suite Enabled', severity: 'Critical',
-        cve: 'CVE-2024-0727', endpoint: '443/tcp (TLS)', cvss: '9.1',
-        desc: 'Server negotiates deprecated TLS 1.1 connections which are susceptible to downgrade and cryptographic padding oracle attacks.',
-        remediation: `ssl_protocols TLSv1.2 TLSv1.3;\nssl_ciphers ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256;`
-    },
-    {
-        id: 'VULN-103', title: 'Reflected XSS via Unsanitized Query Parameter', severity: 'High',
-        cve: 'CVE-2024-21413', endpoint: '/search?q=<payload>', cvss: '7.8',
-        desc: 'The search endpoint echoes the `q` parameter back into the DOM without proper context-aware HTML entity encoding.',
-        remediation: `// Use strict escaping / React JSX rendering\nconst safeQuery = escapeHtml(req.query.q);`
-    },
-    {
-        id: 'VULN-104', title: 'Permissive CORS Origin Reflection', severity: 'Medium',
-        cve: 'CWE-942', endpoint: '/api/v2/user/profile', cvss: '6.1',
-        desc: 'Access-Control-Allow-Origin reflects arbitrary origins while Allow-Credentials is set to true.',
-        remediation: `const allowedOrigins = ['https://app.cyberguard.ai'];\nif (allowedOrigins.includes(origin)) res.setHeader('Access-Control-Allow-Origin', origin);`
-    },
-    {
-        id: 'VULN-105', title: 'Server Version Disclosure in Response Header', severity: 'Low',
-        cve: 'CWE-200', endpoint: '/*', cvss: '3.1',
-        desc: 'The Server HTTP header exposes `nginx/1.18.0 (Ubuntu)`, aiding attackers in fingerprinting exact patch levels.',
-        remediation: `server_tokens off;`
-    }
-];
-
-const INITIAL_SIEM_LOGS = [
-    { id: 'EVT-88412', ts: '14:36:52', severity: 'Critical', source: '185.220.101.44', dest: '10.0.14.22:22', rule: 'SSH Brute Force Burst', action: 'BLOCKED', details: { proto: 'TCP', attempts: 142, country: 'RU', asn: 'AS205100', user: 'root', sensor: 'edge-fw-01' } },
-    { id: 'EVT-88411', ts: '14:36:48', severity: 'Warning', source: '45.155.205.91', dest: '10.0.12.8:443', rule: 'SQLi Pattern in URI', action: 'FLAGGED', details: { proto: 'HTTPS', uri: '/api/items?id=1%20UNION%20SELECT', country: 'NL', waf_score: 84, sensor: 'waf-prod-02' } },
-    { id: 'EVT-88410', ts: '14:36:39', severity: 'Info', source: '10.0.4.112', dest: '10.0.2.15:5432', rule: 'TLS Mutual Auth OK', action: 'ALLOWED', details: { proto: 'TCP', service: 'postgresql', cert_cn: 'worker-node-04', latency_ms: 1.8 } },
-    { id: 'EVT-88409', ts: '14:36:31', severity: 'Critical', source: '194.26.135.88', dest: '10.0.12.8:443', rule: 'Credential Stuffing Spike', action: 'BLOCKED', details: { proto: 'HTTPS', rps: 310, endpoint: '/auth/token', ja3: 'e7d705a3286e19ea42f587b344ee6865', country: 'DE' } },
-    { id: 'EVT-88408', ts: '14:36:22', severity: 'Warning', source: '10.0.8.19', dest: '172.67.184.12:443', rule: 'Unusual Outbound TLS JA3', action: 'ALERTED', details: { proto: 'TLS', bytes_out: 4829100, process: 'curl', host: 'build-runner-02' } },
-    { id: 'EVT-88407', ts: '14:36:14', severity: 'Info', source: '10.0.1.5', dest: '10.0.1.1:53', rule: 'DNS Query Allowed', action: 'ALLOWED', details: { proto: 'UDP', query: 'api.github.com', rcode: 'NOERROR', cache: 'HIT' } },
-];
-
-const IOC_FEED = [
-    { indicator: '185.220.101.44', type: 'IPv4', threat: 'Tor Exit / SSH Bruteforce', confidence: 98, ratio: '64/92', seen: '2m ago' },
-    { indicator: 'secure-login-verify[.]xyz', type: 'Domain', threat: 'Credential Phishing Kit', confidence: 95, ratio: '58/92', seen: '14m ago' },
-    { indicator: 'e3b0c44298fc1c149afbf4c8996fb924', type: 'SHA-256', threat: 'Loader.Win32.CobaltStrike', confidence: 91, ratio: '52/72', seen: '38m ago' },
-    { indicator: '45.155.205.91', type: 'IPv4', threat: 'Automated SQLi Scanner', confidence: 87, ratio: '41/92', seen: '1h ago' },
-    { indicator: 'cdn-update-patch[.]top', type: 'Domain', threat: 'Malware C2 Beacon', confidence: 99, ratio: '71/92', seen: '2h ago' },
-];
-
-const EVIDENCE_ITEMS = [
-    { id: 'EVD-2026-01', name: 'memdump_prod_web02.raw', type: 'Memory Dump', size: '4.2 GB', hash: '9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08', custodian: 'A. Sharma', status: 'Verified', collected: '2026-12-18 09:15' },
-    { id: 'EVD-2026-02', name: 'nginx_access_20261218.tar.gz', type: 'Log Archive', size: '842 MB', hash: '4b227777d4dd1fc61c6f884f48641d02b4d121d3fd328cb08b5531fcacdabf8a', custodian: 'M. Rana', status: 'Analyzed', collected: '2026-12-18 10:42' },
-    { id: 'EVD-2026-03', name: 'suspect_binary_svc.exe', type: 'PE Executable', size: '2.8 MB', hash: 'ef2d127de37b942baad06145e54b0c619a1f22327b2ebbcfbec78f5564afe39d', custodian: 'S. Patel', status: 'Quarantined', collected: '2026-12-17 19:20' },
-];
-
-const CONNECTED_HOSTS = [
-    { host: 'edge-fw-01.prod', ip: '10.0.1.1', role: 'Firewall', status: 'Online', latency: '0.8 ms', load: 34, traffic: '4.2 Gbps' },
-    { host: 'waf-prod-02.prod', ip: '10.0.12.8', role: 'WAF Node', status: 'Online', latency: '1.2 ms', load: 58, traffic: '2.8 Gbps' },
-    { host: 'api-core-01.prod', ip: '10.0.14.22', role: 'App Server', status: 'Warning', latency: '14.6 ms', load: 82, traffic: '1.1 Gbps' },
-    { host: 'db-primary-01.prod', ip: '10.0.2.15', role: 'PostgreSQL', status: 'Online', latency: '1.5 ms', load: 41, traffic: '890 Mbps' },
-    { host: 'redis-cache-01.prod', ip: '10.0.2.28', role: 'Redis Cluster', status: 'Online', latency: '0.4 ms', load: 22, traffic: '640 Mbps' },
-];
-
-const INITIAL_INCIDENTS = [
-    { id: 'INC-409', title: 'Sustained SSH Brute Force on edge-fw-01', severity: 'Critical', owner: 'M. Rana', status: 'Investigating', created: '12m ago', assets: 'edge-fw-01.prod' },
-    { id: 'INC-408', title: 'Suspicious OAuth Token Replay Attempt', severity: 'High', owner: 'A. Sharma', status: 'Open', created: '48m ago', assets: 'auth.staging.internal' },
-    { id: 'INC-407', title: 'TLS 1.1 Downgrade Exposure Detected', severity: 'High', owner: 'S. Patel', status: 'Open', created: '2h ago', assets: 'portal.legacy-app.org' },
-    { id: 'INC-406', title: 'Phishing Email Reported by Finance', severity: 'Medium', owner: 'R. Verma', status: 'Resolved', created: '5h ago', assets: 'mail-gw-01' },
-];
-
-const TEAM_USERS = [
-    { name: 'Mithlesh Rana', email: 'mithlesh@cyberguard.ai', role: 'SOC Admin', status: 'Active', mfa: 'Hardware Key', lastSeen: 'Just now' },
-    { name: 'Ananya Sharma', email: 'ananya@cyberguard.ai', role: 'Lead Analyst', status: 'Active', mfa: 'TOTP', lastSeen: '8m ago' },
-    { name: 'Siddharth Patel', email: 'siddharth@cyberguard.ai', role: 'Forensics Eng', status: 'Active', mfa: 'TOTP', lastSeen: '32m ago' },
-    { name: 'Riya Verma', email: 'riya@cyberguard.ai', role: 'Read-Only', status: 'Invited', mfa: 'Pending', lastSeen: '—' },
-];
-
-const TREND_DATA = {
-    '24H': { labels: ['00:00', '04:00', '08:00', '12:00', '16:00', '20:00', '23:59'], threats: [24, 18, 42, 68, 55, 79, 44], blocked: [22, 18, 40, 65, 53, 76, 43] },
-    '7D': { labels: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'], threats: [120, 148, 132, 210, 189, 142, 165], blocked: [115, 144, 129, 204, 182, 139, 160] },
-    '30D': { labels: ['W1', 'W2', 'W3', 'W4'], threats: [640, 720, 590, 810], blocked: [622, 705, 578, 794] },
+const INCIDENT_TRANSITIONS = {
+    open: ['investigating', 'resolved'],
+    investigating: ['open', 'resolved'],
+    resolved: ['closed', 'open', 'investigating'],
+    closed: ['open'],
 };
+
+const REPORT_CSV_TYPES = [
+    { id: 'scans', label: 'Website Scans CSV' },
+    { id: 'alerts', label: 'SIEM Alerts CSV' },
+    { id: 'threat-intel', label: 'Threat Intel CSV' },
+    { id: 'phishing', label: 'Phishing Analyses CSV' },
+    { id: 'network', label: 'Network Scans CSV' },
+    { id: 'incidents', label: 'Incidents CSV' },
+];
+
+function formatDate(iso) {
+    if (!iso) return '—';
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return String(iso);
+    return d.toLocaleString(undefined, {
+        year: 'numeric',
+        month: 'short',
+        day: '2-digit',
+        hour: '2-digit',
+        minute: '2-digit',
+    });
+}
+
+function formatBytes(bytes) {
+    if (bytes == null) return '—';
+    if (bytes < 1024) return `${bytes} B`;
+    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+    return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
+
+function safeJsonParse(str, fallback) {
+    if (!str) return fallback;
+    try {
+        return JSON.parse(str);
+    } catch {
+        return fallback;
+    }
+}
+
+function detectLookupType(value) {
+    const v = value.trim();
+    if (/^https?:\/\//i.test(v)) return 'url';
+    if (/^(\d{1,3}\.){3}\d{1,3}$/.test(v) || v.includes(':')) return 'ip';
+    if (/^[a-f0-9]{32}$/i.test(v) || /^[a-f0-9]{40}$/i.test(v) || /^[a-f0-9]{64}$/i.test(v)) return 'hash';
+    return 'domain';
+}
+
+function parseMessageBlocks(content = '') {
+    const parts = [];
+    const regex = /```(?:[a-zA-Z0-9_-]*)\n?([\s\S]*?)```/g;
+    let lastIndex = 0;
+    let match;
+    while ((match = regex.exec(content)) !== null) {
+        if (match.index > lastIndex) {
+            parts.push({ type: 'text', value: content.slice(lastIndex, match.index).trim() });
+        }
+        parts.push({ type: 'code', value: match[1].trim() });
+        lastIndex = regex.lastIndex;
+    }
+    if (lastIndex < content.length) {
+        const rest = content.slice(lastIndex).trim();
+        if (rest) parts.push({ type: 'text', value: rest });
+    }
+    return parts.length > 0 ? parts : [{ type: 'text', value: content }];
+}
 
 // ============================================================================
 // UTILITY COMPONENTS
 // ============================================================================
 
 function SeverityBadge({ level }) {
+    const key = String(level || 'info').toLowerCase();
     const styles = {
-        Critical: 'bg-rose-500/15 text-rose-400 border-rose-500/30',
-        High: 'bg-orange-500/15 text-orange-400 border-orange-500/30',
-        Warning: 'bg-amber-500/15 text-amber-400 border-amber-500/30',
-        Medium: 'bg-amber-500/15 text-amber-400 border-amber-500/30',
-        Low: 'bg-cyan-500/15 text-cyan-400 border-cyan-500/30',
-        Info: 'bg-slate-500/15 text-slate-300 border-slate-500/30',
-        Online: 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30',
-        Active: 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30',
-        Completed: 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30',
-        Resolved: 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30',
-        Investigating: 'bg-cyan-500/15 text-cyan-400 border-cyan-500/30',
-        Open: 'bg-rose-500/15 text-rose-400 border-rose-500/30',
-        BLOCKED: 'bg-rose-500/15 text-rose-400 border-rose-500/30',
-        FLAGGED: 'bg-amber-500/15 text-amber-400 border-amber-500/30',
-        ALERTED: 'bg-amber-500/15 text-amber-400 border-amber-500/30',
-        ALLOWED: 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30',
-        Verified: 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30',
-        Analyzed: 'bg-cyan-500/15 text-cyan-400 border-cyan-500/30',
-        Quarantined: 'bg-rose-500/15 text-rose-400 border-rose-500/30',
-        Invited: 'bg-slate-500/15 text-slate-300 border-slate-500/30',
+        critical: 'bg-rose-500/15 text-rose-400 border-rose-500/30',
+        malicious: 'bg-rose-500/15 text-rose-400 border-rose-500/30',
+        failed: 'bg-rose-500/15 text-rose-400 border-rose-500/30',
+        disabled: 'bg-rose-500/15 text-rose-400 border-rose-500/30',
+        open: 'bg-rose-500/15 text-rose-400 border-rose-500/30',
+        high: 'bg-orange-500/15 text-orange-400 border-orange-500/30',
+        suspicious: 'bg-amber-500/15 text-amber-400 border-amber-500/30',
+        warning: 'bg-amber-500/15 text-amber-400 border-amber-500/30',
+        medium: 'bg-amber-500/15 text-amber-400 border-amber-500/30',
+        investigating: 'bg-cyan-500/15 text-cyan-400 border-cyan-500/30',
+        running: 'bg-cyan-500/15 text-cyan-400 border-cyan-500/30',
+        low: 'bg-cyan-500/15 text-cyan-400 border-cyan-500/30',
+        analyst: 'bg-cyan-500/15 text-cyan-400 border-cyan-500/30',
+        admin: 'bg-purple-500/15 text-purple-300 border-purple-500/30',
+        viewer: 'bg-slate-500/15 text-slate-300 border-slate-500/30',
+        info: 'bg-slate-500/15 text-slate-300 border-slate-500/30',
+        unknown: 'bg-slate-500/15 text-slate-300 border-slate-500/30',
+        closed: 'bg-slate-500/15 text-slate-300 border-slate-500/30',
+        completed: 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30',
+        resolved: 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30',
+        clean: 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30',
+        success: 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30',
+        active: 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30',
+        online: 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30',
     };
     return (
-        <span className={`inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-medium border font-mono tracking-tight ${styles[level] || styles.Info}`}>
-            {level}
+        <span className={`inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-medium border font-mono tracking-tight capitalize ${styles[key] || styles.info}`}>
+            {String(level || 'info')}
         </span>
     );
 }
 
-function RadialGauge({ score = 88, label = 'Security Score', color = '#06B6D4', size = 148 }) {
+function PanelNotice({ type = 'error', message }) {
+    if (!message) return null;
+    const isWarn = type === 'warning';
+    return (
+        <div className={`p-3.5 rounded-xl border text-xs flex items-center gap-2.5 ${isWarn ? 'bg-amber-500/10 border-amber-500/30 text-amber-300' : 'bg-rose-500/10 border-rose-500/30 text-rose-300'}`}>
+            <AlertCircle className="w-4 h-4 shrink-0" />
+            <span>{message}</span>
+        </div>
+    );
+}
+
+function EmptyPanel({ text }) {
+    return (
+        <div className="p-8 text-center text-xs text-slate-400 font-mono">
+            {text}
+        </div>
+    );
+}
+
+function RadialGauge({ score = 0, label = 'Security Score', color = '#06B6D4', size = 148 }) {
+    const safeScore = Math.max(0, Math.min(100, Number(score) || 0));
     const stroke = 10;
     const r = (size - stroke) / 2;
     const circ = 2 * Math.PI * r;
-    const offset = circ - (score / 100) * circ;
+    const offset = circ - (safeScore / 100) * circ;
     return (
         <div className="relative flex flex-col items-center justify-center" style={{ width: size, height: size }}>
             <svg width={size} height={size} className="-rotate-90">
@@ -156,28 +202,40 @@ function RadialGauge({ score = 88, label = 'Security Score', color = '#06B6D4', 
                 />
             </svg>
             <div className="absolute inset-0 flex flex-col items-center justify-center">
-                <span className="text-3xl font-bold text-white font-mono">{score}</span>
+                <span className="text-3xl font-bold text-white font-mono">{safeScore}</span>
                 <span className="text-[11px] text-slate-400 uppercase tracking-wider mt-0.5">{label}</span>
             </div>
         </div>
     );
 }
 
-function AreaLineChart({ data, height = 200 }) {
-    const { labels, threats, blocked } = data;
-    const maxVal = Math.max(...threats, ...blocked, 10) * 1.15;
+function AreaLineChart({ labels = [], primary = [], secondary = [], height = 200 }) {
+    if (!labels.length || !primary.length) {
+        return <EmptyPanel text="No time-series data recorded yet." />;
+    }
+    const maxVal = Math.max(...primary, ...(secondary.length ? secondary : [0]), 5) * 1.15;
     const w = 600;
     const h = height;
-    const padX = 24;
+    const padX = 28;
     const padY = 20;
     const stepX = (w - padX * 2) / Math.max(labels.length - 1, 1);
 
-    const toPoints = (arr) => arr.map((v, i) => ({ x: padX + i * stepX, y: h - padY - (v / maxVal) * (h - padY * 2) }));
-    const tPts = toPoints(threats);
-    const bPts = toPoints(blocked);
+    const toPoints = (arr) =>
+        arr.map((v, i) => ({
+            x: labels.length === 1 ? w / 2 : padX + i * stepX,
+            y: h - padY - (v / maxVal) * (h - padY * 2),
+        }));
+
+    const tPts = toPoints(primary);
+    const bPts = secondary.length === primary.length ? toPoints(secondary) : [];
 
     const linePath = (pts) => pts.map((p, i) => `${i === 0 ? 'M' : 'L'} ${p.x} ${p.y}`).join(' ');
-    const areaPath = (pts) => `${linePath(pts)} L ${pts[pts.length - 1].x} ${h - padY} L ${pts[0].x} ${h - padY} Z`;
+    const areaPath = (pts) =>
+        pts.length > 1
+            ? `${linePath(pts)} L ${pts[pts.length - 1].x} ${h - padY} L ${pts[0].x} ${h - padY} Z`
+            : '';
+
+    const labelStep = Math.max(1, Math.ceil(labels.length / 7));
 
     return (
         <div className="w-full overflow-hidden">
@@ -195,14 +253,18 @@ function AreaLineChart({ data, height = 200 }) {
                 {[0.25, 0.5, 0.75].map((pct) => (
                     <line key={pct} x1={padX} x2={w - padX} y1={padY + (h - padY * 2) * pct} y2={padY + (h - padY * 2) * pct} stroke="#1E293B" strokeDasharray="4 4" />
                 ))}
-                <path d={areaPath(tPts)} fill="url(#cgThreatGrad)" />
-                <path d={linePath(tPts)} fill="none" stroke="#06B6D4" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
-                <path d={areaPath(bPts)} fill="url(#cgBlockGrad)" />
-                <path d={linePath(bPts)} fill="none" stroke="#10B981" strokeWidth="2" strokeDasharray="5 3" strokeLinecap="round" strokeLinejoin="round" />
+                {tPts.length > 1 && <path d={areaPath(tPts)} fill="url(#cgThreatGrad)" />}
+                {tPts.length > 1 && <path d={linePath(tPts)} fill="none" stroke="#06B6D4" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />}
+                {bPts.length > 1 && <path d={areaPath(bPts)} fill="url(#cgBlockGrad)" />}
+                {bPts.length > 1 && <path d={linePath(bPts)} fill="none" stroke="#10B981" strokeWidth="2" strokeDasharray="5 3" strokeLinecap="round" strokeLinejoin="round" />}
                 {tPts.map((p, i) => (
                     <g key={i}>
                         <circle cx={p.x} cy={p.y} r="3.5" fill="#060A12" stroke="#06B6D4" strokeWidth="2" />
-                        <text x={p.x} y={h - 4} textAnchor="middle" fill="#64748B" fontSize="10" fontFamily="monospace">{labels[i]}</text>
+                        {(i % labelStep === 0 || i === tPts.length - 1) && (
+                            <text x={p.x} y={h - 4} textAnchor="middle" fill="#64748B" fontSize="10" fontFamily="monospace">
+                                {labels[i]}
+                            </text>
+                        )}
                     </g>
                 ))}
             </svg>
@@ -432,7 +494,7 @@ const NAV_GROUPS = [
             { id: 'overview', label: 'Overview', icon: LayoutDashboard },
             { id: 'scanner', label: 'Security Scanner', icon: Radar },
             { id: 'siem', label: 'Mini SIEM', icon: Activity },
-        ]
+        ],
     },
     {
         label: 'Intelligence',
@@ -441,7 +503,7 @@ const NAV_GROUPS = [
             { id: 'forensics', label: 'Digital Forensics', icon: Fingerprint },
             { id: 'phishing', label: 'Phishing Detection', icon: MailWarning },
             { id: 'network', label: 'Network Monitoring', icon: Network },
-        ]
+        ],
     },
     {
         label: 'Operations',
@@ -450,21 +512,25 @@ const NAV_GROUPS = [
             { id: 'incidents', label: 'Incidents', icon: AlertTriangle },
             { id: 'reports', label: 'Reports', icon: FileText },
             { id: 'analytics', label: 'Analytics', icon: BarChart3 },
-        ]
+        ],
     },
     {
         label: 'System',
         items: [
             { id: 'admin', label: 'Administration', icon: Users },
             { id: 'settings', label: 'Settings', icon: Settings },
-        ]
-    }
+        ],
+    },
 ];
 
 export default function App() {
     const [currentUser, setCurrentUser] = useState(null);
     const [authChecking, setAuthChecking] = useState(true);
     const isAuthenticated = Boolean(currentUser);
+    const userRole = currentUser?.role || 'viewer';
+    const isAnalystOrAdmin = userRole === 'analyst' || userRole === 'admin';
+    const isAdmin = userRole === 'admin';
+
     const [activeNav, setActiveNav] = useState('overview');
     const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
     const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -473,47 +539,112 @@ export default function App() {
     const [notifOpen, setNotifOpen] = useState(false);
     const [profileOpen, setProfileOpen] = useState(false);
     const [toast, setToast] = useState(null);
+    const [apiHealthy, setApiHealthy] = useState(true);
 
-    // Shared interactive states
-    const [trendRange, setTrendRange] = useState('24H');
+    // Overview state
+    const [overviewLoading, setOverviewLoading] = useState(false);
+    const [overviewError, setOverviewError] = useState('');
+    const [dashboardSummary, setDashboardSummary] = useState(null);
+    const [overviewAnalytics, setOverviewAnalytics] = useState(null);
     const [scanSearch, setScanSearch] = useState('');
-    const [scans, setScans] = useState(INITIAL_SCANS);
-    const [scanUrl, setScanUrl] = useState('https://api.cyberguard-corp.io');
-    const [scanProfile, setScanProfile] = useState('OWASP Top 10');
+
+    // Scanner state
+    const [scans, setScans] = useState([]);
+    const [selectedScan, setSelectedScan] = useState(null);
+    const [scanUrl, setScanUrl] = useState('https://example.com');
     const [scanning, setScanning] = useState(false);
-    const [scanStage, setScanStage] = useState(-1);
-    const [expandedFinding, setExpandedFinding] = useState('VULN-102');
+    const [scannerLoading, setScannerLoading] = useState(false);
+    const [scannerError, setScannerError] = useState('');
+    const [expandedFinding, setExpandedFinding] = useState(null);
 
     // SIEM state
-    const [siemLive, setSiemLive] = useState(true);
+    const [siemLive, setSiemLive] = useState(false);
+    const [siemTab, setSiemTab] = useState('alerts'); // alerts | events
     const [siemFilter, setSiemFilter] = useState('All');
     const [siemSearch, setSiemSearch] = useState('');
-    const [siemLogs, setSiemLogs] = useState(INITIAL_SIEM_LOGS);
+    const [siemAlerts, setSiemAlerts] = useState([]);
+    const [siemEvents, setSiemEvents] = useState([]);
+    const [siemLoading, setSiemLoading] = useState(false);
+    const [siemError, setSiemError] = useState('');
     const [selectedLog, setSelectedLog] = useState(null);
 
     // Threat Intel state
-    const [iocInput, setIocInput] = useState('185.220.101.44');
-    const [iocResult, setIocResult] = useState({ query: '185.220.101.44', type: 'IPv4', detections: 64, total: 92, asn: 'AS205100', org: 'F3Netze e.V.', country: 'Germany (DE)', verdict: 'Malicious' });
+    const [iocType, setIocType] = useState('auto');
+    const [iocInput, setIocInput] = useState('');
+    const [iocResult, setIocResult] = useState(null);
+    const [iocHistory, setIocHistory] = useState([]);
+    const [iocLoading, setIocLoading] = useState(false);
+    const [iocError, setIocError] = useState('');
+
+    // Forensics state
+    const [forensicsRecords, setForensicsRecords] = useState([]);
+    const [selectedForensics, setSelectedForensics] = useState(null);
+    const [forensicsLoading, setForensicsLoading] = useState(false);
+    const [forensicsUploading, setForensicsUploading] = useState(false);
+    const [forensicsError, setForensicsError] = useState('');
+    const [verifyResult, setVerifyResult] = useState(null);
+    const forensicsInputRef = useRef(null);
+    const verifyInputRef = useRef(null);
 
     // Phishing state
     const [phishMode, setPhishMode] = useState('url');
-    const [phishInput, setPhishInput] = useState('https://secure-login-verify.xyz/auth?session=992');
-    const [phishAnalyzed, setPhishAnalyzed] = useState(true);
+    const [phishInput, setPhishInput] = useState('');
+    const [phishResult, setPhishResult] = useState(null);
+    const [phishHistory, setPhishHistory] = useState([]);
+    const [phishLoading, setPhishLoading] = useState(false);
+    const [phishError, setPhishError] = useState('');
 
-    // Incidents state
-    const [incidents, setIncidents] = useState(INITIAL_INCIDENTS);
+    // Network Monitoring state
+    const [netRange, setNetRange] = useState('127.0.0.1');
+    const [netScans, setNetScans] = useState([]);
+    const [selectedNetScan, setSelectedNetScan] = useState(null);
+    const [netLoading, setNetLoading] = useState(false);
+    const [netScanning, setNetScanning] = useState(false);
+    const [netError, setNetError] = useState('');
 
     // AI Assistant state
     const [chatInput, setChatInput] = useState('');
     const [copiedIdx, setCopiedIdx] = useState(null);
-    const [chatMessages, setChatMessages] = useState([
-        { role: 'assistant', text: 'Welcome to **CyberGuard AI Assistant**. Ask me to analyze CVEs, write firewall rules, triage SIEM logs, or generate remediation scripts.', code: null }
-    ]);
+    const [chatMessages, setChatMessages] = useState([]);
+    const [chatLoading, setChatLoading] = useState(false);
+    const [chatSending, setChatSending] = useState(false);
+    const [chatError, setChatError] = useState('');
 
-    const showToast = (message, type = 'success') => {
+    // Incidents state
+    const [incidents, setIncidents] = useState([]);
+    const [selectedIncident, setSelectedIncident] = useState(null);
+    const [incLoading, setIncLoading] = useState(false);
+    const [incError, setIncError] = useState('');
+    const [newIncTitle, setNewIncTitle] = useState('');
+    const [newIncSeverity, setNewIncSeverity] = useState('medium');
+    const [newIncDesc, setNewIncDesc] = useState('');
+    const [creatingInc, setCreatingInc] = useState(false);
+    const [noteInput, setNoteInput] = useState('');
+
+    // Reports state
+    const [reportSummary, setReportSummary] = useState(null);
+    const [reportsLoading, setReportsLoading] = useState(false);
+    const [reportsError, setReportsError] = useState('');
+    const [downloadingReport, setDownloadingReport] = useState('');
+
+    // Analytics state
+    const [analyticsDays, setAnalyticsDays] = useState(30);
+    const [analyticsData, setAnalyticsData] = useState(null);
+    const [analyticsLoading, setAnalyticsLoading] = useState(false);
+    const [analyticsError, setAnalyticsError] = useState('');
+
+    // Admin & Settings state
+    const [adminUsers, setAdminUsers] = useState([]);
+    const [auditLogs, setAuditLogs] = useState([]);
+    const [adminSettings, setAdminSettings] = useState([]);
+    const [settingDrafts, setSettingDrafts] = useState({});
+    const [adminLoading, setAdminLoading] = useState(false);
+    const [adminError, setAdminError] = useState('');
+
+    const showToast = useCallback((message, type = 'success') => {
         setToast({ message, type });
-        setTimeout(() => setToast(null), 3000);
-    };
+        setTimeout(() => setToast(null), 3200);
+    }, []);
 
     // Restore persistent session on startup & listen for 401 auth-logout events
     useEffect(() => {
@@ -525,6 +656,10 @@ export default function App() {
             setProfileOpen(false);
         };
         window.addEventListener('auth-logout', handleAuthLogout);
+
+        apiRequest('/api/v1/health')
+            .then(() => { if (active) setApiHealthy(true); })
+            .catch(() => { if (active) setApiHealthy(false); });
 
         const token = localStorage.getItem(TOKEN_KEY);
         if (!token) {
@@ -566,124 +701,614 @@ export default function App() {
             if (e.key === 'Escape') {
                 setSearchOpen(false);
                 setSelectedLog(null);
+                setSelectedIncident(null);
             }
         };
         window.addEventListener('keydown', onKey);
         return () => window.removeEventListener('keydown', onKey);
     }, []);
 
-    // Simulated SIEM live stream
+    // ========================================================================
+    // DATA LOADERS PER PANEL
+    // ========================================================================
+
+    const loadOverview = useCallback(async () => {
+        setOverviewLoading(true);
+        setOverviewError('');
+        try {
+            const [summary, scanList] = await Promise.all([
+                getDashboardSummary(),
+                listScans(),
+            ]);
+            setDashboardSummary(summary);
+            setScans(scanList);
+            setApiHealthy(true);
+            if (isAnalystOrAdmin) {
+                getAnalyticsSummary(30).then(setOverviewAnalytics).catch(() => {});
+            }
+        } catch (err) {
+            setOverviewError(err.message);
+        } finally {
+            setOverviewLoading(false);
+        }
+    }, [isAnalystOrAdmin]);
+
+    const loadScanner = useCallback(async () => {
+        setScannerLoading(true);
+        setScannerError('');
+        try {
+            const scanList = await listScans();
+            setScans(scanList);
+            if (scanList.length > 0) {
+                const detail = await getScan(scanList[0].id);
+                setSelectedScan(detail);
+                if (detail.findings?.length > 0) {
+                    setExpandedFinding(detail.findings[0].id);
+                }
+            }
+        } catch (err) {
+            setScannerError(err.message);
+        } finally {
+            setScannerLoading(false);
+        }
+    }, []);
+
+    const loadSiem = useCallback(async () => {
+        if (!isAnalystOrAdmin) {
+            setSiemError('Mini SIEM requires Analyst or Admin role.');
+            return;
+        }
+        setSiemLoading(true);
+        setSiemError('');
+        try {
+            const [alerts, events] = await Promise.all([listSiemAlerts(50), listSiemEvents(100)]);
+            setSiemAlerts(alerts);
+            setSiemEvents(events);
+        } catch (err) {
+            setSiemError(err.message);
+        } finally {
+            setSiemLoading(false);
+        }
+    }, [isAnalystOrAdmin]);
+
+    const loadThreatIntel = useCallback(async () => {
+        setIocLoading(true);
+        setIocError('');
+        try {
+            const history = await getThreatHistory(50);
+            setIocHistory(history);
+            if (history.length > 0 && !iocResult) {
+                setIocResult(history[0]);
+            }
+        } catch (err) {
+            setIocError(err.message);
+        } finally {
+            setIocLoading(false);
+        }
+    }, [iocResult]);
+
+    const loadForensics = useCallback(async () => {
+        setForensicsLoading(true);
+        setForensicsError('');
+        try {
+            const records = await listForensicsAnalyses(50);
+            setForensicsRecords(records);
+            if (records.length > 0) {
+                setSelectedForensics((prev) => prev || records[0]);
+            }
+        } catch (err) {
+            setForensicsError(err.message);
+        } finally {
+            setForensicsLoading(false);
+        }
+    }, []);
+
+    const loadPhishing = useCallback(async () => {
+        setPhishLoading(true);
+        setPhishError('');
+        try {
+            const history = await getPhishingHistory(50);
+            setPhishHistory(history);
+            if (history.length > 0 && !phishResult) {
+                setPhishResult(history[0]);
+            }
+        } catch (err) {
+            setPhishError(err.message);
+        } finally {
+            setPhishLoading(false);
+        }
+    }, [phishResult]);
+
+    const loadNetwork = useCallback(async () => {
+        if (!isAnalystOrAdmin) {
+            setNetError('Network Monitoring requires Analyst or Admin role.');
+            return;
+        }
+        setNetLoading(true);
+        setNetError('');
+        try {
+            const scanList = await listNetworkScans(50);
+            setNetScans(scanList);
+            if (scanList.length > 0) {
+                const detail = await getNetworkScan(scanList[0].id);
+                setSelectedNetScan(detail);
+            }
+        } catch (err) {
+            setNetError(err.message);
+        } finally {
+            setNetLoading(false);
+        }
+    }, [isAnalystOrAdmin]);
+
+    const loadAssistant = useCallback(async () => {
+        setChatLoading(true);
+        setChatError('');
+        try {
+            const history = await getAssistantHistory();
+            setChatMessages(history);
+        } catch (err) {
+            setChatError(err.message);
+        } finally {
+            setChatLoading(false);
+        }
+    }, []);
+
+    const loadIncidents = useCallback(async () => {
+        setIncLoading(true);
+        setIncError('');
+        try {
+            const rows = await listIncidents('', 100);
+            setIncidents(rows);
+        } catch (err) {
+            setIncError(err.message);
+        } finally {
+            setIncLoading(false);
+        }
+    }, []);
+
+    const loadReports = useCallback(async () => {
+        setReportsLoading(true);
+        setReportsError('');
+        try {
+            const data = await getReportSummary();
+            setReportSummary(data);
+        } catch (err) {
+            setReportsError(err.message);
+        } finally {
+            setReportsLoading(false);
+        }
+    }, []);
+
+    const loadAnalytics = useCallback(async (days = analyticsDays) => {
+        if (!isAnalystOrAdmin) {
+            setAnalyticsError('Analytics requires Analyst or Admin role.');
+            return;
+        }
+        setAnalyticsLoading(true);
+        setAnalyticsError('');
+        try {
+            const data = await getAnalyticsSummary(days);
+            setAnalyticsData(data);
+        } catch (err) {
+            setAnalyticsError(err.message);
+        } finally {
+            setAnalyticsLoading(false);
+        }
+    }, [isAnalystOrAdmin, analyticsDays]);
+
+    const loadAdmin = useCallback(async () => {
+        if (!isAdmin) {
+            setAdminError('Administration & Platform Settings require Admin role.');
+            return;
+        }
+        setAdminLoading(true);
+        setAdminError('');
+        try {
+            const [users, logs, settingsList] = await Promise.all([
+                listAdminUsers(),
+                listAdminAuditLogs(),
+                listAdminSettings(),
+            ]);
+            setAdminUsers(users);
+            setAuditLogs(logs);
+            setAdminSettings(settingsList);
+            const drafts = {};
+            settingsList.forEach((s) => { drafts[s.key] = s.value; });
+            setSettingDrafts(drafts);
+        } catch (err) {
+            setAdminError(err.message);
+        } finally {
+            setAdminLoading(false);
+        }
+    }, [isAdmin]);
+
+    // Trigger panel load when switching activeNav
     useEffect(() => {
-        if (!isAuthenticated || activeNav !== 'siem' || !siemLive) return;
+        if (!isAuthenticated) return;
+        const loaders = {
+            overview: loadOverview,
+            scanner: loadScanner,
+            siem: loadSiem,
+            'threat-intel': loadThreatIntel,
+            forensics: loadForensics,
+            phishing: loadPhishing,
+            network: loadNetwork,
+            'ai-assistant': loadAssistant,
+            incidents: loadIncidents,
+            reports: loadReports,
+            analytics: () => loadAnalytics(analyticsDays),
+            admin: loadAdmin,
+            settings: loadAdmin,
+        };
+        loaders[activeNav]?.();
+    }, [
+        isAuthenticated,
+        activeNav,
+        loadOverview,
+        loadScanner,
+        loadSiem,
+        loadThreatIntel,
+        loadForensics,
+        loadPhishing,
+        loadNetwork,
+        loadAssistant,
+        loadIncidents,
+        loadReports,
+        loadAnalytics,
+        analyticsDays,
+        loadAdmin,
+    ]);
+
+    // Optional live SIEM polling
+    useEffect(() => {
+        if (!isAuthenticated || activeNav !== 'siem' || !siemLive || !isAnalystOrAdmin) return;
         const interval = setInterval(() => {
-            const severities = ['Info', 'Info', 'Warning', 'Critical'];
-            const sev = severities[Math.floor(Math.random() * severities.length)];
-            const ips = ['185.220.101.44', '45.155.205.91', '10.0.4.112', '194.26.135.88', '10.0.8.19'];
-            const src = ips[Math.floor(Math.random() * ips.length)];
-            const newEvt = {
-                id: `EVT-${Math.floor(88500 + Math.random() * 999)}`,
-                ts: new Date().toTimeString().slice(0, 8),
-                severity: sev,
-                source: src,
-                dest: '10.0.12.8:443',
-                rule: sev === 'Critical' ? 'Brute Force Burst' : sev === 'Warning' ? 'Rate Limit Approached' : 'TLS Handshake Verified',
-                action: sev === 'Critical' ? 'BLOCKED' : sev === 'Warning' ? 'FLAGGED' : 'ALLOWED',
-                details: { proto: 'HTTPS', sensor: 'waf-prod-02', automated: true }
-            };
-            setSiemLogs((prev) => [newEvt, ...prev.slice(0, 19)]);
-        }, 3200);
+            loadSiem();
+        }, 5000);
         return () => clearInterval(interval);
-    }, [isAuthenticated, activeNav, siemLive]);
+    }, [isAuthenticated, activeNav, siemLive, isAnalystOrAdmin, loadSiem]);
 
-    const startScan = () => {
-        if (!scanUrl.trim() || scanning) return;
+    // ========================================================================
+    // ACTION HANDLERS
+    // ========================================================================
+
+    const handleRunScan = async () => {
+        const target = scanUrl.trim();
+        if (!target || scanning) return;
         setScanning(true);
-        setScanStage(0);
-        let stage = 0;
-        const timer = setInterval(() => {
-            stage += 1;
-            if (stage > 4) {
-                clearInterval(timer);
-                setScanning(false);
-                setScanStage(5);
-                const newScan = {
-                    id: `SCN-${Math.floor(9050 + Math.random() * 90)}`,
-                    target: scanUrl.replace(/^https?:\/\//, ''),
-                    profile: scanProfile,
-                    status: 'Completed',
-                    score: Math.floor(82 + Math.random() * 14),
-                    vulns: { crit: 1, high: 1, med: 2, low: 1 },
-                    date: 'Just now',
-                    duration: '12s'
-                };
-                setScans((prev) => [newScan, ...prev]);
-                showToast(`Scan completed for ${newScan.target}`);
+        setScannerError('');
+        try {
+            const created = await createScan(target);
+            setSelectedScan(created);
+            setScans((prev) => [created, ...prev.filter((s) => s.id !== created.id)]);
+            if (created.findings?.length > 0) {
+                setExpandedFinding(created.findings[0].id);
+            }
+            showToast(`Scan completed for ${created.target_url}`);
+        } catch (err) {
+            setScannerError(err.message);
+        } finally {
+            setScanning(false);
+        }
+    };
+
+    const handleSelectScan = async (scanId) => {
+        setScannerError('');
+        try {
+            const detail = await getScan(scanId);
+            setSelectedScan(detail);
+            setExpandedFinding(detail.findings?.[0]?.id || null);
+        } catch (err) {
+            setScannerError(err.message);
+        }
+    };
+
+    const handleExportReport = async (type) => {
+        setDownloadingReport(type);
+        try {
+            if (type === 'pdf') {
+                await downloadReportPdf();
+                showToast('Downloaded security audit PDF');
             } else {
-                setScanStage(stage);
+                await downloadReportCsv(type);
+                showToast(`Downloaded ${type} CSV export`);
             }
-        }, 550);
+        } catch (err) {
+            showToast(err.message, 'error');
+        } finally {
+            setDownloadingReport('');
+        }
     };
 
-    const handleExport = (format) => {
-        const content = format === 'json'
-            ? JSON.stringify(INITIAL_FINDINGS, null, 2)
-            : 'ID,Severity,CVE,CVSS,Title\n' + INITIAL_FINDINGS.map(f => `${f.id},${f.severity},${f.cve},${f.cvss},"${f.title}"`).join('\n');
-        const blob = new Blob([content], { type: format === 'json' ? 'application/json' : 'text/csv' });
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = `cyberguard-report.${format}`;
-        a.click();
-        URL.revokeObjectURL(url);
-        showToast(`Exported report as ${format.toUpperCase()}`);
+    const handleIocLookup = async () => {
+        const val = iocInput.trim();
+        if (!val || iocLoading) return;
+        setIocLoading(true);
+        setIocError('');
+        const resolvedType = iocType === 'auto' ? detectLookupType(val) : iocType;
+        try {
+            const result = await lookupIoc(resolvedType, val);
+            setIocResult(result);
+            setIocHistory((prev) => [result, ...prev.filter((r) => r.id !== result.id)]);
+            showToast(`IOC lookup completed (${result.verdict})`);
+        } catch (err) {
+            setIocError(err.message);
+        } finally {
+            setIocLoading(false);
+        }
     };
 
-    const runIocLookup = () => {
-        if (!iocInput.trim()) return;
-        const isSuspicious = iocInput.includes('185.') || iocInput.includes('xyz') || iocInput.includes('top');
-        setIocResult({
-            query: iocInput.trim(),
-            type: iocInput.includes('.') && !/[a-zA-Z]/.test(iocInput) ? 'IPv4' : iocInput.length > 24 ? 'SHA-256' : 'Domain',
-            detections: isSuspicious ? 64 : 4,
-            total: 92,
-            asn: isSuspicious ? 'AS205100' : 'AS13335',
-            org: isSuspicious ? 'F3Netze e.V.' : 'Cloudflare, Inc.',
-            country: isSuspicious ? 'Germany (DE)' : 'United States (US)',
-            verdict: isSuspicious ? 'Malicious' : 'Low Risk'
-        });
-        showToast(`Reputation lookup completed for ${iocInput.trim()}`);
+    const handleForensicsUpload = async (e) => {
+        const file = e.target.files?.[0];
+        if (!file) return;
+        setForensicsUploading(true);
+        setForensicsError('');
+        setVerifyResult(null);
+        try {
+            const record = await analyzeForensicsFile(file);
+            setForensicsRecords((prev) => [record, ...prev]);
+            setSelectedForensics(record);
+            showToast(`Analyzed ${record.filename}`);
+        } catch (err) {
+            setForensicsError(err.message);
+        } finally {
+            setForensicsUploading(false);
+            e.target.value = '';
+        }
     };
 
-    const sendAiPrompt = (promptText) => {
+    const handleVerifyUpload = async (e) => {
+        const file = e.target.files?.[0];
+        if (!file || !selectedForensics) return;
+        setForensicsError('');
+        try {
+            const res = await verifyForensicsFile(selectedForensics.id, file);
+            setVerifyResult(res);
+            showToast(res.is_match ? 'Integrity verified: SHA-256 matches' : 'Integrity mismatch detected!', res.is_match ? 'success' : 'warning');
+        } catch (err) {
+            setForensicsError(err.message);
+        } finally {
+            e.target.value = '';
+        }
+    };
+
+    const handlePhishingAnalyze = async () => {
+        const val = phishInput.trim();
+        if (!val || phishLoading) return;
+        setPhishLoading(true);
+        setPhishError('');
+        try {
+            const res = phishMode === 'url'
+                ? await analyzePhishingUrl(val)
+                : await analyzePhishingEmail(val);
+            setPhishResult(res);
+            setPhishHistory((prev) => [res, ...prev]);
+            showToast(`Phishing analysis completed (${res.risk_level})`);
+        } catch (err) {
+            setPhishError(err.message);
+        } finally {
+            setPhishLoading(false);
+        }
+    };
+
+    const handleRunNetworkScan = async () => {
+        const range = netRange.trim();
+        if (!range || netScanning) return;
+        setNetScanning(true);
+        setNetError('');
+        try {
+            const scan = await runNetworkScan(range);
+            setSelectedNetScan(scan);
+            setNetScans((prev) => [scan, ...prev.filter((s) => s.id !== scan.id)]);
+            showToast(`Scanned ${scan.target_range} (${scan.hosts_up} hosts up)`);
+        } catch (err) {
+            setNetError(err.message);
+        } finally {
+            setNetScanning(false);
+        }
+    };
+
+    const handleSelectNetScan = async (scanId) => {
+        setNetError('');
+        try {
+            const detail = await getNetworkScan(scanId);
+            setSelectedNetScan(detail);
+        } catch (err) {
+            setNetError(err.message);
+        }
+    };
+
+    const handleSendAiPrompt = async (promptText) => {
         const text = (promptText ?? chatInput).trim();
-        if (!text) return;
-        setChatMessages((prev) => [...prev, { role: 'user', text }]);
-        setChatInput('');
-        setTimeout(() => {
-            let reply = 'I have analyzed your request against current threat intelligence feeds. Recommend enabling strict egress filtering and MFA enforcement on privileged endpoints.';
-            let code = null;
-            if (text.toLowerCase().includes('ufw')) {
-                reply = 'Here is a hardened UFW rule set to rate-limit SSH and drop known malicious ingress traffic:';
-                code = `sudo ufw default deny incoming\nsudo ufw limit 22/tcp comment 'Rate-limit SSH'\nsudo ufw allow 443/tcp\nsudo ufw deny from 185.220.101.44\nsudo ufw enable`;
-            } else if (text.toLowerCase().includes('cve')) {
-                reply = 'CVE-2024-3094 (XZ Utils backdoor) impacts liblzma versions 5.6.0 and 5.6.1 via compromised upstream tarballs targeting OpenSSH authentication hooks. Check your installed version immediately:';
-                code = `xz --version | head -n 1\nldd $(which sshd) | grep liblzma`;
-            } else if (text.toLowerCase().includes('ssh')) {
-                reply = 'Triage summary for failed SSH bursts on `edge-fw-01`: 142 attempts originated from `185.220.101.44` (AS205100). Auto-ban via Fail2ban is recommended:';
-                code = `sudo fail2ban-client set sshd banip 185.220.101.44`;
-            }
-            setChatMessages((prev) => [...prev, { role: 'assistant', text: reply, code }]);
-        }, 450);
+        if (!text || chatSending) return;
+        setChatSending(true);
+        setChatError('');
+        if (!promptText) setChatInput('');
+        const optimisticId = `temp-${Date.now()}`;
+        setChatMessages((prev) => [...prev, { id: optimisticId, role: 'user', content: text }]);
+        try {
+            const reply = await sendAssistantChat(text);
+            setChatMessages((prev) => [
+                ...prev.filter((m) => m.id !== optimisticId),
+                reply.user_message,
+                reply.assistant_message,
+            ]);
+        } catch (err) {
+            setChatMessages((prev) => prev.filter((m) => m.id !== optimisticId));
+            setChatError(err.message);
+        } finally {
+            setChatSending(false);
+        }
     };
 
-    const cycleIncidentStatus = (id) => {
-        const order = ['Open', 'Investigating', 'Resolved'];
-        setIncidents((prev) => prev.map((inc) => inc.id === id ? { ...inc, status: order[(order.indexOf(inc.status) + 1) % order.length] } : inc));
-        showToast(`Updated status for ${id}`);
+    const handleClearChat = async () => {
+        setChatError('');
+        try {
+            await clearAssistantHistory();
+            setChatMessages([]);
+            showToast('Assistant conversation cleared');
+        } catch (err) {
+            setChatError(err.message);
+        }
     };
 
-    const filteredScans = useMemo(() => scans.filter(s => s.target.toLowerCase().includes(scanSearch.toLowerCase()) || s.id.toLowerCase().includes(scanSearch.toLowerCase())), [scans, scanSearch]);
-    const filteredSiem = useMemo(() => siemLogs.filter(l => (siemFilter === 'All' || l.severity === siemFilter) && (l.source.includes(siemSearch) || l.rule.toLowerCase().includes(siemSearch.toLowerCase()))), [siemLogs, siemFilter, siemSearch]);
+    const handleCreateIncident = async (e) => {
+        e.preventDefault();
+        if (!newIncTitle.trim() || !newIncDesc.trim() || creatingInc) return;
+        setCreatingInc(true);
+        setIncError('');
+        try {
+            const created = await createIncident({
+                title: newIncTitle.trim(),
+                description: newIncDesc.trim(),
+                severity: newIncSeverity,
+            });
+            setIncidents((prev) => [created, ...prev]);
+            setSelectedIncident(created);
+            setNewIncTitle('');
+            setNewIncDesc('');
+            showToast('Incident created');
+        } catch (err) {
+            setIncError(err.message);
+        } finally {
+            setCreatingInc(false);
+        }
+    };
+
+    const handleOpenIncident = async (id) => {
+        setIncError('');
+        try {
+            const detail = await getIncident(id);
+            setSelectedIncident(detail);
+        } catch (err) {
+            setIncError(err.message);
+        }
+    };
+
+    const handleIncidentTransition = async (incidentId, nextStatus) => {
+        setIncError('');
+        try {
+            const updated = await updateIncident(incidentId, { status: nextStatus });
+            setSelectedIncident(updated);
+            setIncidents((prev) => prev.map((i) => (i.id === incidentId ? { ...i, status: updated.status } : i)));
+            showToast(`Incident status updated to ${nextStatus}`);
+        } catch (err) {
+            setIncError(err.message);
+        }
+    };
+
+    const handleAddIncidentNote = async (e) => {
+        e.preventDefault();
+        if (!selectedIncident || !noteInput.trim()) return;
+        setIncError('');
+        try {
+            const note = await addIncidentNote(selectedIncident.id, noteInput.trim());
+            setSelectedIncident((prev) => ({ ...prev, notes: [...(prev.notes || []), note] }));
+            setNoteInput('');
+            showToast('Investigation note added');
+        } catch (err) {
+            setIncError(err.message);
+        }
+    };
+
+    const handleUpdateUser = async (userId, patch) => {
+        setAdminError('');
+        try {
+            const updated = await updateAdminUser(userId, patch);
+            setAdminUsers((prev) => prev.map((u) => (u.id === userId ? updated : u)));
+            listAdminAuditLogs().then(setAuditLogs).catch(() => {});
+            showToast(`Updated ${updated.email}`);
+        } catch (err) {
+            setAdminError(err.message);
+        }
+    };
+
+    const handleSaveSetting = async (key) => {
+        setAdminError('');
+        try {
+            const updated = await updateAdminSetting(key, String(settingDrafts[key] ?? ''));
+            setAdminSettings((prev) => prev.map((s) => (s.key === key ? updated : s)));
+            listAdminAuditLogs().then(setAuditLogs).catch(() => {});
+            showToast(`Saved ${key}`);
+        } catch (err) {
+            setAdminError(err.message);
+        }
+    };
+
+    // ========================================================================
+    // DERIVED DATA
+    // ========================================================================
+
+    const filteredScans = useMemo(
+        () =>
+            scans.filter(
+                (s) =>
+                    s.target_url.toLowerCase().includes(scanSearch.toLowerCase()) ||
+                    s.id.toLowerCase().includes(scanSearch.toLowerCase())
+            ),
+        [scans, scanSearch]
+    );
+
+    const filteredSiemAlerts = useMemo(
+        () =>
+            siemAlerts.filter(
+                (a) =>
+                    (siemFilter === 'All' || a.severity.toLowerCase() === siemFilter.toLowerCase()) &&
+                    (a.source_ip.includes(siemSearch) || a.title.toLowerCase().includes(siemSearch.toLowerCase()))
+            ),
+        [siemAlerts, siemFilter, siemSearch]
+    );
+
+    const filteredSiemEvents = useMemo(
+        () =>
+            siemEvents.filter(
+                (ev) =>
+                    (siemFilter === 'All' ||
+                        (siemFilter === 'Success' && ev.success) ||
+                        (siemFilter === 'Failed' && !ev.success)) &&
+                    (ev.ip_address.includes(siemSearch) || ev.email_attempted.toLowerCase().includes(siemSearch.toLowerCase()))
+            ),
+        [siemEvents, siemFilter, siemSearch]
+    );
+
+    const overviewChart = useMemo(() => {
+        if (overviewAnalytics?.alert_trend?.length) {
+            const alertTrend = overviewAnalytics.alert_trend;
+            const incTrend = overviewAnalytics.incident_trend || [];
+            return {
+                labels: alertTrend.map((d) => d.date.slice(5)),
+                primary: alertTrend.map((d) => d.count),
+                secondary: incTrend.map((d) => d.count),
+                subtitle: 'Daily alerts vs incidents (last 30d)',
+            };
+        }
+        const recent = [...scans].slice(0, 10).reverse();
+        return {
+            labels: recent.map((s) => formatDate(s.started_at).split(',')[0]),
+            primary: recent.map((s) => s.security_score ?? 0),
+            secondary: [],
+            subtitle: 'Security score across recent scans',
+        };
+    }, [overviewAnalytics, scans]);
+
+    const overviewDistribution = useMemo(() => {
+        const dist = overviewAnalytics?.finding_severity_distribution;
+        if (dist && Object.keys(dist).length > 0) {
+            const total = Object.values(dist).reduce((a, b) => a + b, 0) || 1;
+            const colors = { critical: 'bg-rose-500', high: 'bg-orange-500', medium: 'bg-amber-500', low: 'bg-cyan-500', info: 'bg-slate-500' };
+            return Object.entries(dist).map(([label, count]) => ({
+                label: label.toUpperCase(),
+                pct: Math.round((count / total) * 100),
+                count,
+                color: colors[label.toLowerCase()] || 'bg-cyan-500',
+            }));
+        }
+        return [];
+    }, [overviewAnalytics]);
+
+    // ========================================================================
+    // RENDER GATES
+    // ========================================================================
 
     if (authChecking) {
         return (
@@ -706,16 +1331,19 @@ export default function App() {
     }
 
     const displayName = currentUser?.full_name || currentUser?.email || 'Analyst';
-    const userInitials = displayName
-        .split(/\s+/)
-        .filter(Boolean)
-        .slice(0, 2)
-        .map((part) => part[0]?.toUpperCase() || '')
-        .join('') || 'CG';
+    const userInitials =
+        displayName
+            .split(/\s+/)
+            .filter(Boolean)
+            .slice(0, 2)
+            .map((part) => part[0]?.toUpperCase() || '')
+            .join('') || 'CG';
+
+    const parsedPhishFindings = phishResult ? safeJsonParse(phishResult.findings_json, []) : [];
+    const parsedForensicsMeta = selectedForensics ? safeJsonParse(selectedForensics.metadata_json, {}) : {};
 
     return (
         <div className="min-h-screen bg-[#060A12] text-slate-100 flex overflow-x-hidden font-sans">
-            {/* Mobile Sidebar Backdrop */}
             {mobileMenuOpen && (
                 <div onClick={() => setMobileMenuOpen(false)} className="fixed inset-0 bg-black/60 backdrop-blur-sm z-40 lg:hidden" />
             )}
@@ -772,28 +1400,42 @@ export default function App() {
                         <button onClick={() => setMobileMenuOpen(true)} className="lg:hidden p-2 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800/60"><Menu className="w-5 h-5" /></button>
                         <button onClick={() => setSearchOpen(true)} className="flex items-center gap-2.5 px-3 py-1.5 rounded-lg bg-[#0B1120] border border-[#1E293B] text-slate-400 hover:border-slate-600 text-xs w-48 sm:w-72 transition cursor-pointer">
                             <Search className="w-3.5 h-3.5 shrink-0" />
-                            <span className="truncate">Search scans, CVEs, IPs...</span>
+                            <span className="truncate">Jump to module...</span>
                             <kbd className="ml-auto hidden sm:inline px-1.5 py-0.5 rounded bg-slate-800 text-[10px] font-mono text-slate-400">⌘K</kbd>
                         </button>
                     </div>
 
                     <div className="flex items-center gap-2 sm:gap-3 shrink-0">
-                        <div className="hidden md:flex items-center gap-2 px-2.5 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-[11px] font-mono text-emerald-400">
-                            <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                            API • Redis • DB Online
+                        <div className={`hidden md:flex items-center gap-2 px-2.5 py-1 rounded-full border text-[11px] font-mono ${apiHealthy ? 'bg-emerald-500/10 border-emerald-500/20 text-emerald-400' : 'bg-amber-500/10 border-amber-500/20 text-amber-400'}`}>
+                            <span className={`w-1.5 h-1.5 rounded-full ${apiHealthy ? 'bg-emerald-400 animate-pulse' : 'bg-amber-400'}`} />
+                            {apiHealthy ? 'API Connected' : 'API Unreachable'}
                         </div>
 
                         <div className="relative">
                             <button onClick={() => { setNotifOpen(!notifOpen); setProfileOpen(false); }} className="relative p-2 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800/60 cursor-pointer">
                                 <Bell className="w-4 h-4" />
-                                <span className="absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full bg-rose-500" />
+                                {(dashboardSummary?.critical_alerts > 0 || siemAlerts.length > 0) && (
+                                    <span className="absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full bg-rose-500" />
+                                )}
                             </button>
                             {notifOpen && (
-                                <div className="absolute right-0 mt-2 w-72 bg-[#0B1120] border border-[#1E293B] rounded-xl shadow-2xl p-3 z-50">
-                                    <div className="text-xs font-semibold text-white mb-2">Security Alerts</div>
-                                    <div className="space-y-2 text-xs">
-                                        <div className="p-2 rounded-lg bg-[#111827] border border-[#1E293B]"><span className="text-rose-400 font-medium">Critical:</span> SSH burst blocked on edge-fw-01</div>
-                                        <div className="p-2 rounded-lg bg-[#111827] border border-[#1E293B]"><span className="text-amber-400 font-medium">Warning:</span> TLS 1.1 detected on legacy-app</div>
+                                <div className="absolute right-0 mt-2 w-80 bg-[#0B1120] border border-[#1E293B] rounded-xl shadow-2xl p-3 z-50">
+                                    <div className="text-xs font-semibold text-white mb-2">Platform Activity</div>
+                                    <div className="space-y-2 text-xs max-h-60 overflow-y-auto">
+                                        {siemAlerts.slice(0, 3).map((a) => (
+                                            <div key={a.id} className="p-2 rounded-lg bg-[#111827] border border-[#1E293B]">
+                                                <span className="text-rose-400 font-medium uppercase">{a.severity}: </span>
+                                                <span className="text-slate-200">{a.title}</span>
+                                            </div>
+                                        ))}
+                                        {(dashboardSummary?.recent_activity || []).slice(0, 3).map((act, idx) => (
+                                            <div key={idx} className="p-2 rounded-lg bg-[#111827] border border-[#1E293B] text-slate-300">
+                                                Scan <span className="font-mono text-cyan-400">{act.target_url}</span> ({act.status})
+                                            </div>
+                                        ))}
+                                        {siemAlerts.length === 0 && !(dashboardSummary?.recent_activity?.length) && (
+                                            <div className="text-slate-400 py-2">No recent alerts or scan activity.</div>
+                                        )}
                                     </div>
                                 </div>
                             )}
@@ -828,25 +1470,29 @@ export default function App() {
                             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                                 <div>
                                     <h1 className="text-xl font-semibold text-white tracking-tight">Security Operations Overview</h1>
-                                    <p className="text-xs text-slate-400 mt-0.5">Real-time posture, threat telemetry, and active vulnerability metrics.</p>
+                                    <p className="text-xs text-slate-400 mt-0.5">Live security posture, vulnerability findings, and platform telemetry.</p>
                                 </div>
                                 <div className="flex items-center gap-2">
                                     <button onClick={() => setActiveNav('scanner')} className="px-3.5 py-2 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-[#060A12] text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition"><Radar className="w-3.5 h-3.5" />New Scan</button>
-                                    <button onClick={() => handleExport('json')} className="px-3.5 py-2 rounded-lg bg-[#0B1120] border border-[#1E293B] hover:border-slate-600 text-slate-200 text-xs font-medium flex items-center gap-1.5 cursor-pointer transition"><Download className="w-3.5 h-3.5" />Export</button>
+                                    <button onClick={() => handleExportReport('pdf')} disabled={downloadingReport === 'pdf'} className="px-3.5 py-2 rounded-lg bg-[#0B1120] border border-[#1E293B] hover:border-slate-600 text-slate-200 text-xs font-medium flex items-center gap-1.5 cursor-pointer transition disabled:opacity-60"><Download className="w-3.5 h-3.5" />{downloadingReport === 'pdf' ? 'Exporting...' : 'Export PDF'}</button>
                                 </div>
                             </div>
 
+                            <PanelNotice message={overviewError} />
+
                             <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
                                 <div className="lg:col-span-3 bg-[#0B1120] border border-[#1E293B] rounded-xl p-5 flex flex-col items-center justify-center">
-                                    <RadialGauge score={88} label="Posture" color="#06B6D4" />
-                                    <p className="text-xs text-emerald-400 mt-3 flex items-center gap-1 font-mono"><ArrowUpRight className="w-3.5 h-3.5" />+4.2 pts vs last 7d</p>
+                                    <RadialGauge score={dashboardSummary?.security_score ?? 0} label="Posture" color="#06B6D4" />
+                                    <p className="text-xs text-slate-400 mt-3 flex items-center gap-1 font-mono">
+                                        {overviewLoading ? 'Refreshing...' : `${dashboardSummary?.total_scans_run ?? 0} scan(s) completed`}
+                                    </p>
                                 </div>
                                 <div className="lg:col-span-9 grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
                                     {[
-                                        { label: 'Total Security Scans', val: '1,284', delta: '+12.4%', up: true, icon: Radar },
-                                        { label: 'Threats Detected', val: '342', delta: '-8.1%', up: false, icon: ShieldAlert },
-                                        { label: 'Critical Vulnerabilities', val: '5', delta: '-2 today', up: false, icon: AlertTriangle },
-                                        { label: 'Active Incidents', val: '3', delta: '1 Critical', up: true, icon: Activity },
+                                        { label: 'Total Security Scans', val: dashboardSummary?.total_scans_run ?? 0, sub: 'Your workspace', icon: Radar },
+                                        { label: 'Total Findings', val: dashboardSummary?.active_alerts ?? 0, sub: 'Across all scans', icon: ShieldAlert },
+                                        { label: 'Critical Findings', val: dashboardSummary?.critical_alerts ?? 0, sub: 'Immediate action', icon: AlertTriangle },
+                                        { label: 'Recent Activities', val: dashboardSummary?.recent_activity?.length ?? 0, sub: 'Latest events', icon: Activity },
                                     ].map((kpi) => {
                                         const Icon = kpi.icon;
                                         return (
@@ -857,7 +1503,7 @@ export default function App() {
                                                 </div>
                                                 <div className="mt-4">
                                                     <div className="text-2xl font-bold text-white font-mono">{kpi.val}</div>
-                                                    <div className={`text-[11px] font-mono mt-1 ${kpi.up && kpi.label === 'Total Security Scans' ? 'text-emerald-400' : !kpi.up ? 'text-emerald-400' : 'text-amber-400'}`}>{kpi.delta}</div>
+                                                    <div className="text-[11px] font-mono mt-1 text-slate-400">{kpi.sub}</div>
                                                 </div>
                                             </div>
                                         );
@@ -869,33 +1515,35 @@ export default function App() {
                                 <div className="lg:col-span-8 bg-[#0B1120] border border-[#1E293B] rounded-xl p-5">
                                     <div className="flex items-center justify-between mb-4">
                                         <div>
-                                            <h2 className="text-sm font-semibold text-white">Security Trends & Threat Activity</h2>
-                                            <p className="text-xs text-slate-400">Detected vs auto-mitigated threats</p>
+                                            <h2 className="text-sm font-semibold text-white">Security Trends & Activity</h2>
+                                            <p className="text-xs text-slate-400">{overviewChart.subtitle}</p>
                                         </div>
-                                        <div className="flex bg-[#060A12] border border-[#1E293B] rounded-lg p-0.5 text-xs font-mono">
-                                            {['24H', '7D', '30D'].map((r) => (
-                                                <button key={r} onClick={() => setTrendRange(r)} className={`px-2.5 py-1 rounded-md cursor-pointer transition ${trendRange === r ? 'bg-cyan-500/20 text-cyan-400' : 'text-slate-400 hover:text-white'}`}>{r}</button>
-                                            ))}
-                                        </div>
+                                        <button onClick={loadOverview} className="px-2.5 py-1 rounded-lg bg-[#060A12] border border-[#1E293B] text-xs font-mono text-slate-300 hover:text-white cursor-pointer flex items-center gap-1.5">
+                                            <RefreshCw className={`w-3 h-3 ${overviewLoading ? 'animate-spin' : ''}`} />Refresh
+                                        </button>
                                     </div>
-                                    <AreaLineChart data={TREND_DATA[trendRange]} />
+                                    <AreaLineChart labels={overviewChart.labels} primary={overviewChart.primary} secondary={overviewChart.secondary} />
                                 </div>
 
                                 <div className="lg:col-span-4 bg-[#0B1120] border border-[#1E293B] rounded-xl p-5">
-                                    <h2 className="text-sm font-semibold text-white mb-4">Threat Distribution</h2>
-                                    <div className="space-y-3.5 text-xs">
-                                        {[
-                                            { label: 'SSH Brute Force', pct: 44, color: 'bg-rose-500' },
-                                            { label: 'SQLi / Web Probes', pct: 28, color: 'bg-amber-500' },
-                                            { label: 'Credential Stuffing', pct: 18, color: 'bg-cyan-500' },
-                                            { label: 'Malware C2 Beacons', pct: 10, color: 'bg-emerald-500' },
-                                        ].map((bar) => (
-                                            <div key={bar.label}>
-                                                <div className="flex justify-between mb-1"><span className="text-slate-300">{bar.label}</span><span className="font-mono text-slate-400">{bar.pct}%</span></div>
-                                                <div className="h-2 rounded-full bg-[#111827] overflow-hidden"><div className={`h-full ${bar.color} rounded-full`} style={{ width: `${bar.pct}%` }} /></div>
-                                            </div>
-                                        ))}
-                                    </div>
+                                    <h2 className="text-sm font-semibold text-white mb-4">Finding Severity Distribution</h2>
+                                    {overviewDistribution.length > 0 ? (
+                                        <div className="space-y-3.5 text-xs">
+                                            {overviewDistribution.map((bar) => (
+                                                <div key={bar.label}>
+                                                    <div className="flex justify-between mb-1">
+                                                        <span className="text-slate-300">{bar.label} ({bar.count})</span>
+                                                        <span className="font-mono text-slate-400">{bar.pct}%</span>
+                                                    </div>
+                                                    <div className="h-2 rounded-full bg-[#111827] overflow-hidden">
+                                                        <div className={`h-full ${bar.color} rounded-full`} style={{ width: `${bar.pct}%` }} />
+                                                    </div>
+                                                </div>
+                                            ))}
+                                        </div>
+                                    ) : (
+                                        <EmptyPanel text={isAnalystOrAdmin ? 'Run scans to populate distribution.' : 'Platform-wide breakdown requires Analyst/Admin role.'} />
+                                    )}
                                 </div>
                             </div>
 
@@ -905,30 +1553,30 @@ export default function App() {
                                     <input value={scanSearch} onChange={(e) => setScanSearch(e.target.value)} placeholder="Filter targets..." className="px-3 py-1.5 rounded-lg bg-[#060A12] border border-[#1E293B] text-xs text-white font-mono focus:outline-none focus:border-cyan-500" />
                                 </div>
                                 <div className="overflow-x-auto">
-                                    <table className="w-full text-left text-xs">
-                                        <thead className="bg-[#111827] text-slate-400 uppercase font-mono text-[10px]">
-                                            <tr>
-                                                <th className="px-4 py-3">Scan ID</th>
-                                                <th className="px-4 py-3">Target</th>
-                                                <th className="px-4 py-3">Profile</th>
-                                                <th className="px-4 py-3">Score</th>
-                                                <th className="px-4 py-3">Status</th>
-                                                <th className="px-4 py-3">Date</th>
-                                            </tr>
-                                        </thead>
-                                        <tbody className="divide-y divide-[#1E293B]">
-                                            {filteredScans.map((s) => (
-                                                <tr key={s.id} className="hover:bg-slate-800/30 transition">
-                                                    <td className="px-4 py-3 font-mono text-cyan-400">{s.id}</td>
-                                                    <td className="px-4 py-3 font-mono text-white">{s.target}</td>
-                                                    <td className="px-4 py-3 text-slate-300">{s.profile}</td>
-                                                    <td className="px-4 py-3 font-mono text-emerald-400">{s.score}/100</td>
-                                                    <td className="px-4 py-3"><SeverityBadge level={s.status} /></td>
-                                                    <td className="px-4 py-3 font-mono text-slate-400">{s.date}</td>
+                                    {filteredScans.length === 0 ? (
+                                        <EmptyPanel text="No scans yet. Click 'New Scan' to analyze a target URL." />
+                                    ) : (
+                                        <table className="w-full text-left text-xs">
+                                            <thead className="bg-[#111827] text-slate-400 uppercase font-mono text-[10px]">
+                                                <tr>
+                                                    <th className="px-4 py-3">Target</th>
+                                                    <th className="px-4 py-3">Score</th>
+                                                    <th className="px-4 py-3">Status</th>
+                                                    <th className="px-4 py-3">Started</th>
                                                 </tr>
-                                            ))}
-                                        </tbody>
-                                    </table>
+                                            </thead>
+                                            <tbody className="divide-y divide-[#1E293B]">
+                                                {filteredScans.map((s) => (
+                                                    <tr key={s.id} onClick={() => { setActiveNav('scanner'); handleSelectScan(s.id); }} className="hover:bg-slate-800/30 transition cursor-pointer">
+                                                        <td className="px-4 py-3 font-mono text-cyan-400">{s.target_url}</td>
+                                                        <td className="px-4 py-3 font-mono text-emerald-400">{s.security_score ?? '—'}/100</td>
+                                                        <td className="px-4 py-3"><SeverityBadge level={s.status} /></td>
+                                                        <td className="px-4 py-3 font-mono text-slate-400">{formatDate(s.started_at)}</td>
+                                                    </tr>
+                                                ))}
+                                            </tbody>
+                                        </table>
+                                    )}
                                 </div>
                             </div>
                         </div>
@@ -940,65 +1588,94 @@ export default function App() {
                             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                                 <div>
                                     <h1 className="text-xl font-semibold text-white">Website Vulnerability Scanner</h1>
-                                    <p className="text-xs text-slate-400">Automated OWASP Top 10, TLS cipher, header audit, and CVE matching.</p>
+                                    <p className="text-xs text-slate-400">Passive security header audit, TLS certificate check, and robots.txt exposure analysis.</p>
                                 </div>
                                 <div className="flex gap-2">
-                                    <button onClick={() => handleExport('json')} className="px-3 py-1.5 rounded-lg bg-[#0B1120] border border-[#1E293B] text-xs text-slate-200 hover:border-cyan-500/50 cursor-pointer flex items-center gap-1.5"><Download className="w-3.5 h-3.5" />JSON</button>
-                                    <button onClick={() => handleExport('csv')} className="px-3 py-1.5 rounded-lg bg-[#0B1120] border border-[#1E293B] text-xs text-slate-200 hover:border-cyan-500/50 cursor-pointer flex items-center gap-1.5"><Download className="w-3.5 h-3.5" />CSV</button>
+                                    <button onClick={() => handleExportReport('pdf')} className="px-3 py-1.5 rounded-lg bg-[#0B1120] border border-[#1E293B] text-xs text-slate-200 hover:border-cyan-500/50 cursor-pointer flex items-center gap-1.5"><Download className="w-3.5 h-3.5" />PDF</button>
+                                    <button onClick={() => handleExportReport('scans')} className="px-3 py-1.5 rounded-lg bg-[#0B1120] border border-[#1E293B] text-xs text-slate-200 hover:border-cyan-500/50 cursor-pointer flex items-center gap-1.5"><Download className="w-3.5 h-3.5" />CSV</button>
                                 </div>
                             </div>
+
+                            <PanelNotice message={scannerError} />
 
                             <div className="bg-[#0B1120] border border-[#1E293B] rounded-xl p-5 space-y-4">
                                 <div className="flex flex-col md:flex-row gap-3">
                                     <input value={scanUrl} onChange={(e) => setScanUrl(e.target.value)} placeholder="https://example.com" className="flex-1 px-3.5 py-2.5 rounded-lg bg-[#060A12] border border-[#1E293B] text-sm font-mono text-white focus:outline-none focus:border-cyan-500" />
-                                    <select value={scanProfile} onChange={(e) => setScanProfile(e.target.value)} className="px-3.5 py-2.5 rounded-lg bg-[#060A12] border border-[#1E293B] text-sm text-white focus:outline-none focus:border-cyan-500">
-                                        <option>Quick Scan</option>
-                                        <option>Deep Scan</option>
-                                        <option>OWASP Top 10</option>
-                                    </select>
-                                    <button onClick={startScan} disabled={scanning} className="px-5 py-2.5 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-[#060A12] text-sm font-semibold flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60">
+                                    <button onClick={handleRunScan} disabled={scanning} className="px-5 py-2.5 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-[#060A12] text-sm font-semibold flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60">
                                         {scanning ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Play className="w-4 h-4" />}
                                         {scanning ? 'Scanning...' : 'Run Scan'}
                                     </button>
                                 </div>
-                                <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 pt-2">
-                                    {['DNS Recon', 'SSL/TLS Audit', 'Header Check', 'Endpoint Fuzz', 'CVE Match'].map((step, i) => {
-                                        const done = scanStage > i;
-                                        const active = scanStage === i;
-                                        return (
-                                            <div key={step} className={`p-2.5 rounded-lg border text-xs font-mono flex items-center gap-2 ${done ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-400' : active ? 'bg-cyan-500/10 border-cyan-500/40 text-cyan-400 animate-pulse' : 'bg-[#060A12] border-[#1E293B] text-slate-500'}`}>
-                                                {done ? <CheckCircle2 className="w-3.5 h-3.5" /> : <span className="w-3.5 h-3.5 rounded-full border border-current" />}
-                                                <span className="truncate">{step}</span>
-                                            </div>
-                                        );
-                                    })}
-                                </div>
+
+                                {selectedScan && (
+                                    <div className="pt-2 flex flex-wrap items-center justify-between gap-3 border-t border-[#1E293B] text-xs">
+                                        <div className="font-mono text-slate-300">
+                                            Target: <span className="text-cyan-400">{selectedScan.target_url}</span>
+                                        </div>
+                                        <div className="flex items-center gap-3">
+                                            <span className="font-mono text-emerald-400 font-semibold">Score: {selectedScan.security_score ?? 0}/100</span>
+                                            <SeverityBadge level={selectedScan.status} />
+                                        </div>
+                                    </div>
+                                )}
                             </div>
 
-                            <div className="space-y-3">
-                                {INITIAL_FINDINGS.map((f) => {
-                                    const open = expandedFinding === f.id;
-                                    return (
-                                        <div key={f.id} className="bg-[#0B1120] border border-[#1E293B] rounded-xl overflow-hidden">
-                                            <button onClick={() => setExpandedFinding(open ? null : f.id)} className="w-full p-4 flex flex-wrap items-center justify-between gap-3 text-left cursor-pointer hover:bg-slate-800/30">
-                                                <div className="flex items-center gap-3">
-                                                    <SeverityBadge level={f.severity} />
-                                                    <div>
-                                                        <div className="text-sm font-medium text-white">{f.title}</div>
-                                                        <div className="text-xs font-mono text-slate-400 mt-0.5">{f.cve} • CVSS {f.cvss} • {f.endpoint}</div>
-                                                    </div>
-                                                </div>
-                                                {open ? <ChevronUp className="w-4 h-4 text-slate-400" /> : <ChevronDown className="w-4 h-4 text-slate-400" />}
-                                            </button>
-                                            {open && (
-                                                <div className="px-4 pb-4 pt-2 border-t border-[#1E293B] space-y-3 text-xs">
-                                                    <p className="text-slate-300">{f.desc}</p>
-                                                    <div className="bg-[#060A12] border border-[#1E293B] rounded-lg p-3 font-mono text-cyan-300 overflow-x-auto whitespace-pre">{f.remediation}</div>
-                                                </div>
-                                            )}
+                            {selectedScan?.error_message && <PanelNotice type="warning" message={selectedScan.error_message} />}
+
+                            <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+                                <div className="lg:col-span-8 space-y-3">
+                                    <h2 className="text-sm font-semibold text-white">Findings ({selectedScan?.findings?.length ?? 0})</h2>
+                                    {scannerLoading && !selectedScan ? (
+                                        <EmptyPanel text="Loading scans..." />
+                                    ) : (selectedScan?.findings?.length || 0) === 0 ? (
+                                        <div className="bg-[#0B1120] border border-[#1E293B] rounded-xl">
+                                            <EmptyPanel text={selectedScan ? 'Zero findings reported for this scan.' : 'Run a scan or select one from history.'} />
                                         </div>
-                                    );
-                                })}
+                                    ) : (
+                                        selectedScan.findings.map((f) => {
+                                            const open = expandedFinding === f.id;
+                                            return (
+                                                <div key={f.id} className="bg-[#0B1120] border border-[#1E293B] rounded-xl overflow-hidden">
+                                                    <button onClick={() => setExpandedFinding(open ? null : f.id)} className="w-full p-4 flex flex-wrap items-center justify-between gap-3 text-left cursor-pointer hover:bg-slate-800/30">
+                                                        <div className="flex items-center gap-3">
+                                                            <SeverityBadge level={f.severity} />
+                                                            <div>
+                                                                <div className="text-sm font-medium text-white">{f.title}</div>
+                                                                <div className="text-xs font-mono text-slate-400 mt-0.5 uppercase">{f.category}</div>
+                                                            </div>
+                                                        </div>
+                                                        {open ? <ChevronUp className="w-4 h-4 text-slate-400" /> : <ChevronDown className="w-4 h-4 text-slate-400" />}
+                                                    </button>
+                                                    {open && (
+                                                        <div className="px-4 pb-4 pt-2 border-t border-[#1E293B] space-y-3 text-xs">
+                                                            <p className="text-slate-300">{f.description}</p>
+                                                            <div className="bg-[#060A12] border border-[#1E293B] rounded-lg p-3 font-mono text-cyan-300 whitespace-pre-wrap">{f.recommendation}</div>
+                                                        </div>
+                                                    )}
+                                                </div>
+                                            );
+                                        })
+                                    )}
+                                </div>
+
+                                <div className="lg:col-span-4 space-y-3">
+                                    <h2 className="text-sm font-semibold text-white">Scan History</h2>
+                                    <div className="bg-[#0B1120] border border-[#1E293B] rounded-xl divide-y divide-[#1E293B] max-h-[460px] overflow-y-auto">
+                                        {scans.length === 0 ? (
+                                            <EmptyPanel text="No previous scans." />
+                                        ) : (
+                                            scans.map((s) => (
+                                                <button key={s.id} onClick={() => handleSelectScan(s.id)} className={`w-full p-3 text-left hover:bg-slate-800/40 cursor-pointer flex items-center justify-between gap-2 ${selectedScan?.id === s.id ? 'bg-cyan-500/10' : ''}`}>
+                                                    <div className="min-w-0">
+                                                        <div className="text-xs font-mono text-white truncate">{s.target_url}</div>
+                                                        <div className="text-[11px] font-mono text-slate-400">{formatDate(s.started_at)}</div>
+                                                    </div>
+                                                    <span className="text-xs font-mono text-cyan-400 shrink-0">{s.security_score ?? '—'}</span>
+                                                </button>
+                                            ))
+                                        )}
+                                    </div>
+                                </div>
                             </div>
                         </div>
                     )}
@@ -1008,48 +1685,75 @@ export default function App() {
                         <div className="space-y-5">
                             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                                 <div>
-                                    <h1 className="text-xl font-semibold text-white">Mini SIEM — Live Event Stream</h1>
-                                    <p className="text-xs text-slate-400">Click any log entry to inspect raw JSON telemetry.</p>
+                                    <h1 className="text-xl font-semibold text-white">Mini SIEM — Security Alerts & Login Events</h1>
+                                    <p className="text-xs text-slate-400">Real-time brute-force detection alerts and authentication logs. Click any row to inspect JSON.</p>
                                 </div>
-                                <button onClick={() => setSiemLive(!siemLive)} className={`px-3.5 py-2 rounded-lg text-xs font-medium flex items-center gap-2 border cursor-pointer ${siemLive ? 'bg-emerald-500/15 border-emerald-500/30 text-emerald-400' : 'bg-[#0B1120] border-[#1E293B] text-slate-300'}`}>
-                                    {siemLive ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
-                                    {siemLive ? 'Live Stream ON' : 'Paused'}
-                                </button>
+                                <div className="flex items-center gap-2">
+                                    <button onClick={loadSiem} className="px-3 py-2 rounded-lg bg-[#0B1120] border border-[#1E293B] text-xs text-slate-200 cursor-pointer flex items-center gap-1.5"><RefreshCw className={`w-3.5 h-3.5 ${siemLoading ? 'animate-spin' : ''}`} />Refresh</button>
+                                    <button onClick={() => setSiemLive(!siemLive)} className={`px-3.5 py-2 rounded-lg text-xs font-medium flex items-center gap-2 border cursor-pointer ${siemLive ? 'bg-emerald-500/15 border-emerald-500/30 text-emerald-400' : 'bg-[#0B1120] border-[#1E293B] text-slate-300'}`}>
+                                        {siemLive ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
+                                        {siemLive ? 'Auto-Poll ON' : 'Auto-Poll OFF'}
+                                    </button>
+                                </div>
                             </div>
 
+                            <PanelNotice message={siemError} />
+
                             <div className="flex flex-wrap items-center justify-between gap-3">
-                                <div className="flex gap-1.5">
-                                    {['All', 'Critical', 'Warning', 'Info'].map((chip) => (
-                                        <button key={chip} onClick={() => setSiemFilter(chip)} className={`px-3 py-1.5 rounded-lg text-xs font-medium border cursor-pointer ${siemFilter === chip ? 'bg-cyan-500/15 border-cyan-500/40 text-cyan-400' : 'bg-[#0B1120] border-[#1E293B] text-slate-400 hover:text-white'}`}>{chip}</button>
-                                    ))}
+                                <div className="flex gap-2">
+                                    <button onClick={() => { setSiemTab('alerts'); setSiemFilter('All'); }} className={`px-3.5 py-1.5 rounded-lg text-xs font-medium border cursor-pointer ${siemTab === 'alerts' ? 'bg-cyan-500/15 border-cyan-500/40 text-cyan-400' : 'bg-[#0B1120] border-[#1E293B] text-slate-400'}`}>Alerts ({siemAlerts.length})</button>
+                                    <button onClick={() => { setSiemTab('events'); setSiemFilter('All'); }} className={`px-3.5 py-1.5 rounded-lg text-xs font-medium border cursor-pointer ${siemTab === 'events' ? 'bg-cyan-500/15 border-cyan-500/40 text-cyan-400' : 'bg-[#0B1120] border-[#1E293B] text-slate-400'}`}>Login Events ({siemEvents.length})</button>
                                 </div>
-                                <input value={siemSearch} onChange={(e) => setSiemSearch(e.target.value)} placeholder="Search IP or rule..." className="px-3 py-1.5 rounded-lg bg-[#0B1120] border border-[#1E293B] text-xs font-mono text-white focus:outline-none focus:border-cyan-500" />
+                                <div className="flex flex-wrap gap-1.5">
+                                    {(siemTab === 'alerts' ? ['All', 'critical', 'high', 'medium', 'low'] : ['All', 'Success', 'Failed']).map((chip) => (
+                                        <button key={chip} onClick={() => setSiemFilter(chip)} className={`px-3 py-1.5 rounded-lg text-xs font-medium border capitalize cursor-pointer ${siemFilter === chip ? 'bg-cyan-500/15 border-cyan-500/40 text-cyan-400' : 'bg-[#0B1120] border-[#1E293B] text-slate-400 hover:text-white'}`}>{chip}</button>
+                                    ))}
+                                    <input value={siemSearch} onChange={(e) => setSiemSearch(e.target.value)} placeholder="Search IP, title, email..." className="px-3 py-1.5 rounded-lg bg-[#0B1120] border border-[#1E293B] text-xs font-mono text-white focus:outline-none focus:border-cyan-500" />
+                                </div>
                             </div>
 
                             <div className="bg-[#0B1120] border border-[#1E293B] rounded-xl overflow-hidden">
                                 <div className="overflow-x-auto">
-                                    <table className="w-full text-left text-xs">
-                                        <thead className="bg-[#111827] text-slate-400 uppercase font-mono text-[10px]">
-                                            <tr>
-                                                <th className="px-4 py-3">Time</th>
-                                                <th className="px-4 py-3">Severity</th>
-                                                <th className="px-4 py-3">Source IP</th>
-                                                <th className="px-4 py-3">Rule</th>
-                                                <th className="px-4 py-3">Action</th>
-                                            </tr>
-                                        </thead>
-                                        <tbody className="divide-y divide-[#1E293B]">
-                                            {filteredSiem.map((log) => (
-                                                <tr key={log.id} onClick={() => setSelectedLog(log)} className="hover:bg-slate-800/40 cursor-pointer transition">
-                                                    <td className="px-4 py-2.5 font-mono text-slate-400">{log.ts}</td>
-                                                    <td className="px-4 py-2.5"><SeverityBadge level={log.severity} /></td>
-                                                    <td className="px-4 py-2.5 font-mono text-cyan-400">{log.source}</td>
-                                                    <td className="px-4 py-2.5 text-white">{log.rule}</td>
-                                                    <td className="px-4 py-2.5"><SeverityBadge level={log.action} /></td>
-                                                </tr>
-                                            ))}
-                                        </tbody>
-                                    </table>
+                                    {siemTab === 'alerts' ? (
+                                        filteredSiemAlerts.length === 0 ? (
+                                            <EmptyPanel text="No security alerts recorded." />
+                                        ) : (
+                                            <table className="w-full text-left text-xs">
+                                                <thead className="bg-[#111827] text-slate-400 uppercase font-mono text-[10px]">
+                                                    <tr><th className="px-4 py-3">Time</th><th className="px-4 py-3">Severity</th><th className="px-4 py-3">Source IP</th><th className="px-4 py-3">Title</th><th className="px-4 py-3">Status</th></tr>
+                                                </thead>
+                                                <tbody className="divide-y divide-[#1E293B]">
+                                                    {filteredSiemAlerts.map((a) => (
+                                                        <tr key={a.id} onClick={() => setSelectedLog(a)} className="hover:bg-slate-800/40 cursor-pointer transition">
+                                                            <td className="px-4 py-2.5 font-mono text-slate-400">{formatDate(a.created_at)}</td>
+                                                            <td className="px-4 py-2.5"><SeverityBadge level={a.severity} /></td>
+                                                            <td className="px-4 py-2.5 font-mono text-cyan-400">{a.source_ip}</td>
+                                                            <td className="px-4 py-2.5 text-white">{a.title}</td>
+                                                            <td className="px-4 py-2.5"><SeverityBadge level={a.is_resolved ? 'resolved' : 'open'} /></td>
+                                                        </tr>
+                                                    ))}
+                                                </tbody>
+                                            </table>
+                                        )
+                                    ) : filteredSiemEvents.length === 0 ? (
+                                        <EmptyPanel text="No login events recorded." />
+                                    ) : (
+                                        <table className="w-full text-left text-xs">
+                                            <thead className="bg-[#111827] text-slate-400 uppercase font-mono text-[10px]">
+                                                <tr><th className="px-4 py-3">Time</th><th className="px-4 py-3">Outcome</th><th className="px-4 py-3">Source IP</th><th className="px-4 py-3">Email Attempted</th></tr>
+                                            </thead>
+                                            <tbody className="divide-y divide-[#1E293B]">
+                                                {filteredSiemEvents.map((ev) => (
+                                                    <tr key={ev.id} onClick={() => setSelectedLog(ev)} className="hover:bg-slate-800/40 cursor-pointer transition">
+                                                        <td className="px-4 py-2.5 font-mono text-slate-400">{formatDate(ev.created_at)}</td>
+                                                        <td className="px-4 py-2.5"><SeverityBadge level={ev.success ? 'success' : 'failed'} /></td>
+                                                        <td className="px-4 py-2.5 font-mono text-cyan-400">{ev.ip_address}</td>
+                                                        <td className="px-4 py-2.5 font-mono text-white">{ev.email_attempted}</td>
+                                                    </tr>
+                                                ))}
+                                            </tbody>
+                                        </table>
+                                    )}
                                 </div>
                             </div>
                         </div>
@@ -1060,47 +1764,76 @@ export default function App() {
                         <div className="space-y-6">
                             <div>
                                 <h1 className="text-xl font-semibold text-white">Threat Intelligence</h1>
-                                <p className="text-xs text-slate-400">IP, domain, and SHA-256 reputation lookup powered by multi-engine feeds.</p>
+                                <p className="text-xs text-slate-400">IP, domain, URL, and file-hash reputation lookup powered by VirusTotal + Redis cache.</p>
                             </div>
+
+                            <PanelNotice message={iocError} />
+
                             <div className="bg-[#0B1120] border border-[#1E293B] rounded-xl p-5 flex flex-col sm:flex-row gap-3">
-                                <input value={iocInput} onChange={(e) => setIocInput(e.target.value)} placeholder="Enter IP, domain, or SHA-256 hash..." className="flex-1 px-3.5 py-2.5 rounded-lg bg-[#060A12] border border-[#1E293B] text-sm font-mono text-white focus:outline-none focus:border-cyan-500" />
-                                <button onClick={runIocLookup} className="px-5 py-2.5 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-[#060A12] text-sm font-semibold cursor-pointer">Lookup IOC</button>
+                                <select value={iocType} onChange={(e) => setIocType(e.target.value)} className="px-3.5 py-2.5 rounded-lg bg-[#060A12] border border-[#1E293B] text-sm text-white focus:outline-none focus:border-cyan-500">
+                                    <option value="auto">Auto-detect</option>
+                                    <option value="ip">IP</option>
+                                    <option value="domain">Domain</option>
+                                    <option value="url">URL</option>
+                                    <option value="hash">File Hash</option>
+                                </select>
+                                <input value={iocInput} onChange={(e) => setIocInput(e.target.value)} placeholder="Enter IP, domain, URL, or SHA-256 hash..." className="flex-1 px-3.5 py-2.5 rounded-lg bg-[#060A12] border border-[#1E293B] text-sm font-mono text-white focus:outline-none focus:border-cyan-500" />
+                                <button onClick={handleIocLookup} disabled={iocLoading} className="px-5 py-2.5 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-[#060A12] text-sm font-semibold cursor-pointer disabled:opacity-60 flex items-center gap-2">
+                                    {iocLoading && <RefreshCw className="w-4 h-4 animate-spin" />}
+                                    Lookup IOC
+                                </button>
                             </div>
-                            <div className="bg-[#0B1120] border border-[#1E293B] rounded-xl p-5 grid grid-cols-1 md:grid-cols-3 gap-6">
-                                <div>
-                                    <div className="text-xs text-slate-400 mb-1">Indicator ({iocResult.type})</div>
-                                    <div className="text-lg font-mono text-white break-all">{iocResult.query}</div>
-                                    <div className="mt-2"><SeverityBadge level={iocResult.verdict === 'Malicious' ? 'Critical' : 'Online'} /></div>
+
+                            {iocResult && (
+                                <div className="bg-[#0B1120] border border-[#1E293B] rounded-xl p-5 grid grid-cols-1 md:grid-cols-3 gap-6">
+                                    <div>
+                                        <div className="text-xs text-slate-400 mb-1 uppercase font-mono">Indicator ({iocResult.lookup_type})</div>
+                                        <div className="text-sm font-mono text-white break-all">{iocResult.query_value}</div>
+                                        <div className="mt-2"><SeverityBadge level={iocResult.verdict} /></div>
+                                    </div>
+                                    <div>
+                                        <div className="flex justify-between text-xs mb-2">
+                                            <span className="text-slate-400">Malicious / Total Engines</span>
+                                            <span className="font-mono text-rose-400">{iocResult.malicious_count} / {iocResult.total_engines}</span>
+                                        </div>
+                                        <div className="h-3 rounded-full bg-[#111827] overflow-hidden">
+                                            <div
+                                                className={`h-full ${iocResult.malicious_count > 0 ? 'bg-rose-500' : 'bg-emerald-500'}`}
+                                                style={{ width: `${iocResult.total_engines ? Math.min(100, (iocResult.malicious_count / iocResult.total_engines) * 100) : 0}%` }}
+                                            />
+                                        </div>
+                                        <div className="text-[11px] font-mono text-slate-400 mt-2">Suspicious: {iocResult.suspicious_count}</div>
+                                    </div>
+                                    <div className="text-xs space-y-1.5">
+                                        <div className="text-slate-400 font-mono">Summary</div>
+                                        <p className="text-slate-200">{iocResult.summary}</p>
+                                    </div>
                                 </div>
-                                <div>
-                                    <div className="flex justify-between text-xs mb-2"><span className="text-slate-400">Engine Detection Ratio</span><span className="font-mono text-rose-400">{iocResult.detections} / {iocResult.total}</span></div>
-                                    <div className="h-3 rounded-full bg-[#111827] overflow-hidden"><div className={`h-full ${iocResult.detections > 20 ? 'bg-rose-500' : 'bg-emerald-500'}`} style={{ width: `${(iocResult.detections / iocResult.total) * 100}%` }} /></div>
-                                </div>
-                                <div className="text-xs space-y-1.5 font-mono">
-                                    <div className="text-slate-400">ASN: <span className="text-white">{iocResult.asn}</span></div>
-                                    <div className="text-slate-400">Org: <span className="text-white">{iocResult.org}</span></div>
-                                    <div className="text-slate-400">Geo: <span className="text-white">{iocResult.country}</span></div>
-                                </div>
-                            </div>
+                            )}
+
                             <div className="bg-[#0B1120] border border-[#1E293B] rounded-xl overflow-hidden">
-                                <div className="p-4 border-b border-[#1E293B] text-sm font-semibold text-white">Active IOC Threat Feed</div>
+                                <div className="p-4 border-b border-[#1E293B] text-sm font-semibold text-white">Lookup History</div>
                                 <div className="overflow-x-auto">
-                                    <table className="w-full text-left text-xs">
-                                        <thead className="bg-[#111827] text-slate-400 font-mono text-[10px] uppercase">
-                                            <tr><th className="px-4 py-3">Indicator</th><th className="px-4 py-3">Type</th><th className="px-4 py-3">Classification</th><th className="px-4 py-3">Ratio</th><th className="px-4 py-3">Seen</th></tr>
-                                        </thead>
-                                        <tbody className="divide-y divide-[#1E293B]">
-                                            {IOC_FEED.map((row) => (
-                                                <tr key={row.indicator} className="hover:bg-slate-800/30">
-                                                    <td className="px-4 py-3 font-mono text-cyan-400">{row.indicator}</td>
-                                                    <td className="px-4 py-3 text-slate-300">{row.type}</td>
-                                                    <td className="px-4 py-3 text-white">{row.threat}</td>
-                                                    <td className="px-4 py-3 font-mono text-rose-400">{row.ratio}</td>
-                                                    <td className="px-4 py-3 font-mono text-slate-400">{row.seen}</td>
-                                                </tr>
-                                            ))}
-                                        </tbody>
-                                    </table>
+                                    {iocHistory.length === 0 ? (
+                                        <EmptyPanel text="No threat intelligence lookups yet." />
+                                    ) : (
+                                        <table className="w-full text-left text-xs">
+                                            <thead className="bg-[#111827] text-slate-400 font-mono text-[10px] uppercase">
+                                                <tr><th className="px-4 py-3">Indicator</th><th className="px-4 py-3">Type</th><th className="px-4 py-3">Verdict</th><th className="px-4 py-3">Detections</th><th className="px-4 py-3">Date</th></tr>
+                                            </thead>
+                                            <tbody className="divide-y divide-[#1E293B]">
+                                                {iocHistory.map((row) => (
+                                                    <tr key={row.id} onClick={() => setIocResult(row)} className="hover:bg-slate-800/30 cursor-pointer">
+                                                        <td className="px-4 py-3 font-mono text-cyan-400 max-w-xs truncate">{row.query_value}</td>
+                                                        <td className="px-4 py-3 text-slate-300 uppercase font-mono">{row.lookup_type}</td>
+                                                        <td className="px-4 py-3"><SeverityBadge level={row.verdict} /></td>
+                                                        <td className="px-4 py-3 font-mono text-rose-400">{row.malicious_count}/{row.total_engines}</td>
+                                                        <td className="px-4 py-3 font-mono text-slate-400">{formatDate(row.created_at)}</td>
+                                                    </tr>
+                                                ))}
+                                            </tbody>
+                                        </table>
+                                    )}
                                 </div>
                             </div>
                         </div>
@@ -1109,28 +1842,72 @@ export default function App() {
                     {/* DIGITAL FORENSICS */}
                     {activeNav === 'forensics' && (
                         <div className="space-y-6">
-                            <div>
-                                <h1 className="text-xl font-semibold text-white">Digital Forensics Workspace</h1>
-                                <p className="text-xs text-slate-400">Chain-of-custody evidence locker, SHA-256 verification, and timeline analysis.</p>
-                            </div>
-                            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                                {EVIDENCE_ITEMS.map((item) => (
-                                    <div key={item.id} className="bg-[#0B1120] border border-[#1E293B] rounded-xl p-5 space-y-3">
-                                        <div className="flex items-center justify-between"><span className="font-mono text-xs text-cyan-400">{item.id}</span><SeverityBadge level={item.status} /></div>
-                                        <div className="text-sm font-semibold text-white font-mono truncate">{item.name}</div>
-                                        <div className="text-xs text-slate-400">{item.type} • {item.size} • Custodian: {item.custodian}</div>
-                                        <div className="p-2 rounded bg-[#060A12] border border-[#1E293B] font-mono text-[10px] text-slate-400 break-all">SHA-256: {item.hash}</div>
-                                    </div>
-                                ))}
-                            </div>
-                            <div className="bg-[#0B1120] border border-[#1E293B] rounded-xl p-5">
-                                <h2 className="text-sm font-semibold text-white mb-4">Hex / Binary Summary (suspect_binary_svc.exe)</h2>
-                                <div className="bg-[#060A12] border border-[#1E293B] rounded-lg p-4 font-mono text-xs text-cyan-300/90 overflow-x-auto leading-relaxed">
-                                    {`00000000  4d 5a 90 00 03 00 00 00  04 00 00 00 ff ff 00 00  |MZ..............|
-00000010  b8 00 00 00 00 00 00 00  40 00 00 00 00 00 00 00  |........@.......|
-00000020  50 45 00 00 64 86 06 00  21 a8 7c 65 00 00 00 00  |PE..d...!.|e....|`}
+                            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                                <div>
+                                    <h1 className="text-xl font-semibold text-white">Digital Forensics Workspace</h1>
+                                    <p className="text-xs text-slate-400">Upload files (max 25MB) for MD5/SHA-1/SHA-256 hashing, EXIF/GPS inspection, and integrity verification.</p>
+                                </div>
+                                <div>
+                                    <input ref={forensicsInputRef} type="file" className="hidden" onChange={handleForensicsUpload} />
+                                    <button onClick={() => forensicsInputRef.current?.click()} disabled={forensicsUploading} className="px-4 py-2 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-[#060A12] text-xs font-semibold flex items-center gap-2 cursor-pointer disabled:opacity-60">
+                                        {forensicsUploading ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Upload className="w-4 h-4" />}
+                                        {forensicsUploading ? 'Analyzing...' : 'Analyze File'}
+                                    </button>
                                 </div>
                             </div>
+
+                            <PanelNotice message={forensicsError} />
+
+                            {forensicsLoading && forensicsRecords.length === 0 ? (
+                                <EmptyPanel text="Loading forensics records..." />
+                            ) : forensicsRecords.length === 0 ? (
+                                <div className="bg-[#0B1120] border border-[#1E293B] rounded-xl">
+                                    <EmptyPanel text="No files analyzed yet. Upload a file to compute hashes and inspect metadata." />
+                                </div>
+                            ) : (
+                                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                                    {forensicsRecords.map((item) => (
+                                        <div key={item.id} onClick={() => { setSelectedForensics(item); setVerifyResult(null); }} className={`bg-[#0B1120] border rounded-xl p-5 space-y-3 cursor-pointer transition ${selectedForensics?.id === item.id ? 'border-cyan-500/60' : 'border-[#1E293B] hover:border-slate-600'}`}>
+                                            <div className="flex items-center justify-between gap-2">
+                                                <span className="font-mono text-[11px] text-slate-400">{formatDate(item.created_at)}</span>
+                                                <div className="flex items-center gap-1.5">
+                                                    {item.has_gps_data && <SeverityBadge level="warning" />}
+                                                    {item.threat_verdict && <SeverityBadge level={item.threat_verdict} />}
+                                                </div>
+                                            </div>
+                                            <div className="text-sm font-semibold text-white font-mono truncate">{item.filename}</div>
+                                            <div className="text-xs text-slate-400">{item.mime_type} • {formatBytes(item.file_size_bytes)}</div>
+                                            <div className="p-2 rounded bg-[#060A12] border border-[#1E293B] font-mono text-[10px] text-slate-400 break-all">SHA-256: {item.sha256_hash}</div>
+                                        </div>
+                                    ))}
+                                </div>
+                            )}
+
+                            {selectedForensics && (
+                                <div className="bg-[#0B1120] border border-[#1E293B] rounded-xl p-5 space-y-4">
+                                    <div className="flex flex-wrap items-center justify-between gap-3">
+                                        <div>
+                                            <h2 className="text-sm font-semibold text-white font-mono">{selectedForensics.filename}</h2>
+                                            <p className="text-xs text-slate-400">MD5: {selectedForensics.md5_hash} • SHA-1: {selectedForensics.sha1_hash}</p>
+                                        </div>
+                                        <div>
+                                            <input ref={verifyInputRef} type="file" className="hidden" onChange={handleVerifyUpload} />
+                                            <button onClick={() => verifyInputRef.current?.click()} className="px-3.5 py-2 rounded-lg bg-[#111827] border border-[#1E293B] hover:border-cyan-500/40 text-xs text-cyan-400 flex items-center gap-1.5 cursor-pointer">
+                                                <ShieldCheck className="w-3.5 h-3.5" />Verify Integrity
+                                            </button>
+                                        </div>
+                                    </div>
+                                    {selectedForensics.has_gps_data && (
+                                        <PanelNotice type="warning" message="Privacy alert: EXIF GPS location coordinates were detected in this file's metadata." />
+                                    )}
+                                    {verifyResult && (
+                                        <div className={`p-3 rounded-lg border text-xs font-mono ${verifyResult.is_match ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300' : 'bg-rose-500/10 border-rose-500/30 text-rose-300'}`}>
+                                            {verifyResult.is_match ? 'MATCH: Uploaded file SHA-256 matches original evidence.' : `MISMATCH: Expected ${verifyResult.original_sha256}, got ${verifyResult.uploaded_sha256}`}
+                                        </div>
+                                    )}
+                                    <pre className="bg-[#060A12] border border-[#1E293B] rounded-lg p-4 font-mono text-xs text-cyan-300/90 overflow-x-auto">{JSON.stringify(parsedForensicsMeta, null, 2)}</pre>
+                                </div>
+                            )}
                         </div>
                     )}
 
@@ -1139,29 +1916,80 @@ export default function App() {
                         <div className="space-y-6">
                             <div>
                                 <h1 className="text-xl font-semibold text-white">Phishing Detection</h1>
-                                <p className="text-xs text-slate-400">Analyze suspicious URLs and email headers for spoofed indicators.</p>
+                                <p className="text-xs text-slate-400">Analyze suspicious URLs and raw email headers/bodies for phishing heuristics and AI explanations.</p>
                             </div>
+
+                            <PanelNotice message={phishError} />
+
                             <div className="flex gap-2">
                                 {['url', 'email'].map((m) => (
                                     <button key={m} onClick={() => setPhishMode(m)} className={`px-4 py-2 rounded-lg text-xs font-medium uppercase border cursor-pointer ${phishMode === m ? 'bg-cyan-500/15 border-cyan-500/40 text-cyan-400' : 'bg-[#0B1120] border-[#1E293B] text-slate-400'}`}>{m} Analysis</button>
                                 ))}
                             </div>
+
                             <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
                                 <div className="lg:col-span-8 bg-[#0B1120] border border-[#1E293B] rounded-xl p-5 space-y-4">
-                                    <textarea rows={4} value={phishInput} onChange={(e) => setPhishInput(e.target.value)} className="w-full px-3.5 py-2.5 rounded-lg bg-[#060A12] border border-[#1E293B] text-xs font-mono text-white focus:outline-none focus:border-cyan-500" />
-                                    <button onClick={() => { setPhishAnalyzed(true); showToast('Phishing analysis completed'); }} className="px-5 py-2 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-[#060A12] text-xs font-semibold cursor-pointer">Analyze Payload</button>
-                                    {phishAnalyzed && (
-                                        <div className="space-y-2 pt-2">
-                                            {['SPF / DKIM Signature Mismatch', 'Lookalike Homograph Domain (.xyz)', 'Urgency Keyword Pattern Detected'].map((flag) => (
-                                                <div key={flag} className="flex items-center gap-2 p-2.5 rounded-lg bg-rose-500/10 border border-rose-500/20 text-xs text-rose-300"><AlertTriangle className="w-4 h-4 shrink-0" />{flag}</div>
-                                            ))}
+                                    <textarea
+                                        rows={4}
+                                        value={phishInput}
+                                        onChange={(e) => setPhishInput(e.target.value)}
+                                        placeholder={phishMode === 'url' ? 'https://secure-login-verify.example/auth' : 'Paste raw email source (From, Reply-To, Subject, body)...'}
+                                        className="w-full px-3.5 py-2.5 rounded-lg bg-[#060A12] border border-[#1E293B] text-xs font-mono text-white focus:outline-none focus:border-cyan-500"
+                                    />
+                                    <button onClick={handlePhishingAnalyze} disabled={phishLoading} className="px-5 py-2 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-[#060A12] text-xs font-semibold cursor-pointer disabled:opacity-60 flex items-center gap-2">
+                                        {phishLoading && <RefreshCw className="w-3.5 h-3.5 animate-spin" />}
+                                        {phishLoading ? 'Analyzing...' : 'Analyze Payload'}
+                                    </button>
+
+                                    {phishResult && (
+                                        <div className="space-y-2.5 pt-2 border-t border-[#1E293B]">
+                                            {phishResult.ai_explanation && (
+                                                <div className="p-3 rounded-lg bg-[#111827] border border-[#1E293B] text-xs text-slate-200">{phishResult.ai_explanation}</div>
+                                            )}
+                                            {parsedPhishFindings.length === 0 ? (
+                                                <div className="text-xs text-emerald-400 font-mono">No suspicious phishing indicators detected.</div>
+                                            ) : (
+                                                parsedPhishFindings.map((flag, i) => (
+                                                    <div key={i} className="flex items-start gap-2 p-2.5 rounded-lg bg-rose-500/10 border border-rose-500/20 text-xs text-rose-300">
+                                                        <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                                                        <div>
+                                                            <div className="font-semibold">{flag.title}</div>
+                                                            {flag.description && <div className="text-rose-200/80 mt-0.5">{flag.description}</div>}
+                                                        </div>
+                                                    </div>
+                                                ))
+                                            )}
                                         </div>
                                     )}
                                 </div>
                                 <div className="lg:col-span-4 bg-[#0B1120] border border-[#1E293B] rounded-xl p-5 flex flex-col items-center justify-center">
-                                    <RadialGauge score={91} label="Risk Score" color="#EF4444" />
-                                    <span className="mt-3 text-xs font-mono text-rose-400 font-semibold">VERDICT: HIGH RISK PHISHING</span>
+                                    <RadialGauge score={phishResult?.risk_score ?? 0} label="Risk Score" color={(phishResult?.risk_score ?? 0) >= 60 ? '#EF4444' : '#06B6D4'} />
+                                    <span className="mt-3 text-xs font-mono text-slate-300 uppercase font-semibold">
+                                        {phishResult ? `VERDICT: ${phishResult.risk_level}` : 'Awaiting analysis'}
+                                    </span>
                                 </div>
+                            </div>
+
+                            <div className="bg-[#0B1120] border border-[#1E293B] rounded-xl overflow-hidden">
+                                <div className="p-4 border-b border-[#1E293B] text-sm font-semibold text-white">Recent Phishing Analyses</div>
+                                {phishHistory.length === 0 ? (
+                                    <EmptyPanel text="No phishing analyses recorded yet." />
+                                ) : (
+                                    <div className="divide-y divide-[#1E293B]">
+                                        {phishHistory.map((item) => (
+                                            <button key={item.id} onClick={() => setPhishResult(item)} className="w-full p-3.5 text-left hover:bg-slate-800/30 flex items-center justify-between gap-3 cursor-pointer text-xs">
+                                                <div className="min-w-0">
+                                                    <div className="font-mono text-white truncate">{item.input_preview}</div>
+                                                    <div className="text-slate-400 font-mono text-[11px] uppercase">{item.analysis_type} • {formatDate(item.created_at)}</div>
+                                                </div>
+                                                <div className="flex items-center gap-2 shrink-0">
+                                                    <span className="font-mono text-slate-300">{item.risk_score}/100</span>
+                                                    <SeverityBadge level={item.risk_level} />
+                                                </div>
+                                            </button>
+                                        ))}
+                                    </div>
+                                )}
                             </div>
                         </div>
                     )}
@@ -1171,31 +1999,73 @@ export default function App() {
                         <div className="space-y-6">
                             <div>
                                 <h1 className="text-xl font-semibold text-white">Network Monitoring</h1>
-                                <p className="text-xs text-slate-400">Live throughput, connected infrastructure hosts, and suspicious connections.</p>
+                                <p className="text-xs text-slate-400">TCP connect port & host discovery (private RFC1918 / loopback targets only).</p>
                             </div>
-                            <div className="bg-[#0B1120] border border-[#1E293B] rounded-xl p-5">
-                                <h2 className="text-sm font-semibold text-white mb-3">Throughput (Mbps)</h2>
-                                <AreaLineChart data={TREND_DATA['24H']} height={160} />
-                            </div>
-                            <div className="bg-[#0B1120] border border-[#1E293B] rounded-xl overflow-hidden">
-                                <table className="w-full text-left text-xs">
-                                    <thead className="bg-[#111827] text-slate-400 font-mono text-[10px] uppercase">
-                                        <tr><th className="px-4 py-3">Host</th><th className="px-4 py-3">IP</th><th className="px-4 py-3">Role</th><th className="px-4 py-3">Status</th><th className="px-4 py-3">Latency</th><th className="px-4 py-3">Action</th></tr>
-                                    </thead>
-                                    <tbody className="divide-y divide-[#1E293B]">
-                                        {CONNECTED_HOSTS.map((h) => (
-                                            <tr key={h.ip} className="hover:bg-slate-800/30">
-                                                <td className="px-4 py-3 font-mono text-white">{h.host}</td>
-                                                <td className="px-4 py-3 font-mono text-cyan-400">{h.ip}</td>
-                                                <td className="px-4 py-3 text-slate-300">{h.role}</td>
-                                                <td className="px-4 py-3"><SeverityBadge level={h.status} /></td>
-                                                <td className="px-4 py-3 font-mono text-slate-300">{h.latency}</td>
-                                                <td className="px-4 py-3"><button onClick={() => showToast(`Isolated suspicious traffic on ${h.ip}`, 'warning')} className="px-2.5 py-1 rounded bg-rose-500/15 border border-rose-500/30 text-rose-400 text-[11px] hover:bg-rose-500/25 cursor-pointer">Block IP</button></td>
-                                            </tr>
-                                        ))}
-                                    </tbody>
-                                </table>
-                            </div>
+
+                            <PanelNotice message={netError} />
+
+                            {isAnalystOrAdmin && (
+                                <div className="bg-[#0B1120] border border-[#1E293B] rounded-xl p-5 flex flex-col sm:flex-row gap-3">
+                                    <input value={netRange} onChange={(e) => setNetRange(e.target.value)} placeholder="127.0.0.1 or 192.168.1.0/28" className="flex-1 px-3.5 py-2.5 rounded-lg bg-[#060A12] border border-[#1E293B] text-sm font-mono text-white focus:outline-none focus:border-cyan-500" />
+                                    <button onClick={handleRunNetworkScan} disabled={netScanning} className="px-5 py-2.5 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-[#060A12] text-sm font-semibold cursor-pointer disabled:opacity-60 flex items-center gap-2">
+                                        {netScanning && <RefreshCw className="w-4 h-4 animate-spin" />}
+                                        {netScanning ? 'Scanning...' : 'Run Network Scan'}
+                                    </button>
+                                </div>
+                            )}
+
+                            {selectedNetScan && (
+                                <div className="bg-[#0B1120] border border-[#1E293B] rounded-xl overflow-hidden">
+                                    <div className="p-4 border-b border-[#1E293B] flex items-center justify-between text-xs">
+                                        <span className="font-mono text-white">Target: <span className="text-cyan-400">{selectedNetScan.target_range}</span> ({selectedNetScan.hosts_up}/{selectedNetScan.hosts_scanned} up)</span>
+                                        <SeverityBadge level={selectedNetScan.status} />
+                                    </div>
+                                    {(selectedNetScan.hosts?.length || 0) === 0 ? (
+                                        <EmptyPanel text="No live hosts discovered in this scan." />
+                                    ) : (
+                                        <div className="overflow-x-auto">
+                                            <table className="w-full text-left text-xs">
+                                                <thead className="bg-[#111827] text-slate-400 font-mono text-[10px] uppercase">
+                                                    <tr><th className="px-4 py-3">IP Address</th><th className="px-4 py-3">Hostname</th><th className="px-4 py-3">Status</th><th className="px-4 py-3">Open Ports</th></tr>
+                                                </thead>
+                                                <tbody className="divide-y divide-[#1E293B]">
+                                                    {selectedNetScan.hosts.map((h) => {
+                                                        const ports = safeJsonParse(h.open_ports_json, []);
+                                                        return (
+                                                            <tr key={h.id} className="hover:bg-slate-800/30">
+                                                                <td className="px-4 py-3 font-mono text-cyan-400">{h.ip_address}</td>
+                                                                <td className="px-4 py-3 font-mono text-white">{h.hostname || '—'}</td>
+                                                                <td className="px-4 py-3"><SeverityBadge level={h.is_up ? 'online' : 'closed'} /></td>
+                                                                <td className="px-4 py-3 font-mono text-slate-300">{Array.isArray(ports) && ports.length ? ports.join(', ') : 'None'}</td>
+                                                            </tr>
+                                                        );
+                                                    })}
+                                                </tbody>
+                                            </table>
+                                        </div>
+                                    )}
+                                </div>
+                            )}
+
+                            {isAnalystOrAdmin && (
+                                <div className="bg-[#0B1120] border border-[#1E293B] rounded-xl overflow-hidden">
+                                    <div className="p-4 border-b border-[#1E293B] text-sm font-semibold text-white">Network Scan History</div>
+                                    {netLoading && netScans.length === 0 ? (
+                                        <EmptyPanel text="Loading network scans..." />
+                                    ) : netScans.length === 0 ? (
+                                        <EmptyPanel text="No network scans recorded yet." />
+                                    ) : (
+                                        <div className="divide-y divide-[#1E293B]">
+                                            {netScans.map((s) => (
+                                                <button key={s.id} onClick={() => handleSelectNetScan(s.id)} className="w-full p-3.5 text-left hover:bg-slate-800/30 flex items-center justify-between text-xs cursor-pointer">
+                                                    <span className="font-mono text-cyan-400">{s.target_range}</span>
+                                                    <span className="font-mono text-slate-300">{s.hosts_up}/{s.hosts_scanned} up • {formatDate(s.created_at)}</span>
+                                                </button>
+                                            ))}
+                                        </div>
+                                    )}
+                                </div>
+                            )}
                         </div>
                     )}
 
@@ -1204,34 +2074,49 @@ export default function App() {
                         <div className="bg-[#0B1120] border border-[#1E293B] rounded-xl flex flex-col h-[calc(100vh-140px)] min-h-[520px] overflow-hidden">
                             <div className="p-4 border-b border-[#1E293B] flex items-center justify-between">
                                 <div className="flex items-center gap-2"><Sparkles className="w-4 h-4 text-cyan-400" /><span className="text-sm font-semibold text-white">AI Security Assistant</span></div>
-                                <button onClick={() => setChatMessages([{ role: 'assistant', text: 'Conversation cleared. How can I assist your SOC workflow?', code: null }])} className="text-xs text-slate-400 hover:text-rose-400 flex items-center gap-1 cursor-pointer"><Trash2 className="w-3.5 h-3.5" />Clear</button>
+                                <button onClick={handleClearChat} className="text-xs text-slate-400 hover:text-rose-400 flex items-center gap-1 cursor-pointer"><Trash2 className="w-3.5 h-3.5" />Clear</button>
                             </div>
+                            {chatError && <div className="p-3"><PanelNotice message={chatError} /></div>}
                             <div className="flex-1 overflow-y-auto p-4 space-y-4">
-                                {chatMessages.map((m, idx) => (
-                                    <div key={idx} className={`flex ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}>
-                                        <div className={`max-w-[85%] rounded-xl p-3.5 text-xs space-y-2 ${m.role === 'user' ? 'bg-cyan-500/20 border border-cyan-500/30 text-white' : 'bg-[#111827] border border-[#1E293B] text-slate-200'}`}>
-                                            <p>{m.text}</p>
-                                            {m.code && (
-                                                <div className="relative bg-[#060A12] border border-[#1E293B] rounded-lg p-3 font-mono text-cyan-300 overflow-x-auto whitespace-pre">
-                                                    <button onClick={() => { navigator.clipboard?.writeText(m.code); setCopiedIdx(idx); setTimeout(() => setCopiedIdx(null), 1500); showToast('Copied command'); }} className="absolute top-2 right-2 p-1 rounded bg-slate-800 text-slate-300 hover:text-white cursor-pointer">
-                                                        {copiedIdx === idx ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
-                                                    </button>
-                                                    {m.code}
+                                {chatLoading ? (
+                                    <EmptyPanel text="Loading conversation history..." />
+                                ) : chatMessages.length === 0 ? (
+                                    <EmptyPanel text="Ask about your live scan findings, SIEM alerts, threat intel verdicts, or remediation steps." />
+                                ) : (
+                                    chatMessages.map((m, idx) => {
+                                        const blocks = parseMessageBlocks(m.content);
+                                        return (
+                                            <div key={m.id || idx} className={`flex ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}>
+                                                <div className={`max-w-[85%] rounded-xl p-3.5 text-xs space-y-2 ${m.role === 'user' ? 'bg-cyan-500/20 border border-cyan-500/30 text-white' : 'bg-[#111827] border border-[#1E293B] text-slate-200'}`}>
+                                                    {blocks.map((blk, bIdx) =>
+                                                        blk.type === 'code' ? (
+                                                            <div key={bIdx} className="relative bg-[#060A12] border border-[#1E293B] rounded-lg p-3 font-mono text-cyan-300 overflow-x-auto whitespace-pre">
+                                                                <button onClick={() => { navigator.clipboard?.writeText(blk.value); setCopiedIdx(`${idx}-${bIdx}`); setTimeout(() => setCopiedIdx(null), 1500); showToast('Copied command'); }} className="absolute top-2 right-2 p-1 rounded bg-slate-800 text-slate-300 hover:text-white cursor-pointer">
+                                                                    {copiedIdx === `${idx}-${bIdx}` ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+                                                                </button>
+                                                                {blk.value}
+                                                            </div>
+                                                        ) : (
+                                                            <p key={bIdx} className="whitespace-pre-wrap leading-relaxed">{blk.value}</p>
+                                                        )
+                                                    )}
                                                 </div>
-                                            )}
-                                        </div>
-                                    </div>
-                                ))}
+                                            </div>
+                                        );
+                                    })
+                                )}
                             </div>
                             <div className="p-3 border-t border-[#1E293B] space-y-2.5">
                                 <div className="flex flex-wrap gap-1.5">
-                                    {['Analyze CVE-2024-3094', 'Write UFW rule', 'Triage failed SSH'].map((chip) => (
-                                        <button key={chip} onClick={() => sendAiPrompt(chip)} className="px-2.5 py-1 rounded-full bg-[#111827] border border-[#1E293B] hover:border-cyan-500/40 text-[11px] text-slate-300 cursor-pointer">{chip}</button>
+                                    {['Summarize my latest scan posture', 'Review open SIEM alerts', 'Recommend top remediations'].map((chip) => (
+                                        <button key={chip} onClick={() => handleSendAiPrompt(chip)} className="px-2.5 py-1 rounded-full bg-[#111827] border border-[#1E293B] hover:border-cyan-500/40 text-[11px] text-slate-300 cursor-pointer">{chip}</button>
                                     ))}
                                 </div>
                                 <div className="flex gap-2">
-                                    <input value={chatInput} onChange={(e) => setChatInput(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && sendAiPrompt()} placeholder="Ask about CVEs, firewall rules, or logs..." className="flex-1 px-3.5 py-2.5 rounded-lg bg-[#060A12] border border-[#1E293B] text-xs text-white focus:outline-none focus:border-cyan-500" />
-                                    <button onClick={() => sendAiPrompt()} className="px-4 py-2.5 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-[#060A12] cursor-pointer"><Send className="w-4 h-4" /></button>
+                                    <input value={chatInput} onChange={(e) => setChatInput(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && handleSendAiPrompt()} placeholder="Ask about your live security telemetry..." className="flex-1 px-3.5 py-2.5 rounded-lg bg-[#060A12] border border-[#1E293B] text-xs text-white focus:outline-none focus:border-cyan-500" />
+                                    <button onClick={() => handleSendAiPrompt()} disabled={chatSending} className="px-4 py-2.5 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-[#060A12] cursor-pointer disabled:opacity-60">
+                                        {chatSending ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
+                                    </button>
                                 </div>
                             </div>
                         </div>
@@ -1240,24 +2125,49 @@ export default function App() {
                     {/* INCIDENTS */}
                     {activeNav === 'incidents' && (
                         <div className="space-y-5">
-                            <div><h1 className="text-xl font-semibold text-white">Incident Management</h1><p className="text-xs text-slate-400">Click status badges to cycle triage state (Open → Investigating → Resolved).</p></div>
+                            <div>
+                                <h1 className="text-xl font-semibold text-white">Incident Management</h1>
+                                <p className="text-xs text-slate-400">Create incidents, inspect investigation notes, and transition workflow status.</p>
+                            </div>
+
+                            <PanelNotice message={incError} />
+
+                            <form onSubmit={handleCreateIncident} className="bg-[#0B1120] border border-[#1E293B] rounded-xl p-4 grid grid-cols-1 md:grid-cols-12 gap-3">
+                                <input value={newIncTitle} onChange={(e) => setNewIncTitle(e.target.value)} required placeholder="Incident title..." className="md:col-span-4 px-3 py-2 rounded-lg bg-[#060A12] border border-[#1E293B] text-xs text-white focus:outline-none focus:border-cyan-500" />
+                                <input value={newIncDesc} onChange={(e) => setNewIncDesc(e.target.value)} required placeholder="Description..." className="md:col-span-5 px-3 py-2 rounded-lg bg-[#060A12] border border-[#1E293B] text-xs text-white focus:outline-none focus:border-cyan-500" />
+                                <select value={newIncSeverity} onChange={(e) => setNewIncSeverity(e.target.value)} className="md:col-span-1 px-2.5 py-2 rounded-lg bg-[#060A12] border border-[#1E293B] text-xs text-white">
+                                    <option value="low">Low</option>
+                                    <option value="medium">Medium</option>
+                                    <option value="high">High</option>
+                                    <option value="critical">Critical</option>
+                                </select>
+                                <button type="submit" disabled={creatingInc} className="md:col-span-2 px-4 py-2 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-[#060A12] text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60">
+                                    <Plus className="w-3.5 h-3.5" />Create
+                                </button>
+                            </form>
+
                             <div className="bg-[#0B1120] border border-[#1E293B] rounded-xl overflow-hidden">
-                                <table className="w-full text-left text-xs">
-                                    <thead className="bg-[#111827] text-slate-400 font-mono text-[10px] uppercase">
-                                        <tr><th className="px-4 py-3">ID</th><th className="px-4 py-3">Title</th><th className="px-4 py-3">Severity</th><th className="px-4 py-3">Owner</th><th className="px-4 py-3">Status</th></tr>
-                                    </thead>
-                                    <tbody className="divide-y divide-[#1E293B]">
-                                        {incidents.map((inc) => (
-                                            <tr key={inc.id} className="hover:bg-slate-800/30">
-                                                <td className="px-4 py-3 font-mono text-cyan-400">{inc.id}</td>
-                                                <td className="px-4 py-3 text-white">{inc.title}</td>
-                                                <td className="px-4 py-3"><SeverityBadge level={inc.severity} /></td>
-                                                <td className="px-4 py-3 text-slate-300">{inc.owner}</td>
-                                                <td className="px-4 py-3"><button onClick={() => cycleIncidentStatus(inc.id)} className="cursor-pointer"><SeverityBadge level={inc.status} /></button></td>
-                                            </tr>
-                                        ))}
-                                    </tbody>
-                                </table>
+                                {incLoading && incidents.length === 0 ? (
+                                    <EmptyPanel text="Loading incidents..." />
+                                ) : incidents.length === 0 ? (
+                                    <EmptyPanel text="No incidents created yet." />
+                                ) : (
+                                    <table className="w-full text-left text-xs">
+                                        <thead className="bg-[#111827] text-slate-400 font-mono text-[10px] uppercase">
+                                            <tr><th className="px-4 py-3">Title</th><th className="px-4 py-3">Severity</th><th className="px-4 py-3">Status</th><th className="px-4 py-3">Created</th></tr>
+                                        </thead>
+                                        <tbody className="divide-y divide-[#1E293B]">
+                                            {incidents.map((inc) => (
+                                                <tr key={inc.id} onClick={() => handleOpenIncident(inc.id)} className="hover:bg-slate-800/30 cursor-pointer">
+                                                    <td className="px-4 py-3 text-white font-medium">{inc.title}</td>
+                                                    <td className="px-4 py-3"><SeverityBadge level={inc.severity} /></td>
+                                                    <td className="px-4 py-3"><SeverityBadge level={inc.status} /></td>
+                                                    <td className="px-4 py-3 font-mono text-slate-400">{formatDate(inc.created_at)}</td>
+                                                </tr>
+                                            ))}
+                                        </tbody>
+                                    </table>
+                                )}
                             </div>
                         </div>
                     )}
@@ -1265,12 +2175,53 @@ export default function App() {
                     {/* REPORTS */}
                     {activeNav === 'reports' && (
                         <div className="space-y-5">
-                            <div><h1 className="text-xl font-semibold text-white">Security Reports</h1><p className="text-xs text-slate-400">Generate executive and technical compliance exports.</p></div>
-                            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                                {['Executive SOC Summary', 'OWASP Top 10 Audit', 'ISO 27001 Readiness'].map((r) => (
-                                    <div key={r} className="bg-[#0B1120] border border-[#1E293B] rounded-xl p-5 flex flex-col justify-between gap-4">
-                                        <div><FileText className="w-5 h-5 text-cyan-400 mb-3" /><h3 className="text-sm font-semibold text-white">{r}</h3><p className="text-xs text-slate-400 mt-1">Last generated today • PDF / JSON / CSV</p></div>
-                                        <button onClick={() => handleExport('json')} className="w-full py-2 rounded-lg bg-[#111827] border border-[#1E293B] hover:border-cyan-500/40 text-xs text-white cursor-pointer">Download Report</button>
+                            <div>
+                                <h1 className="text-xl font-semibold text-white">Security Reports</h1>
+                                <p className="text-xs text-slate-400">Generate executive PDF security summaries and CSV exports from live platform data.</p>
+                            </div>
+
+                            <PanelNotice message={reportsError} />
+
+                            {reportsLoading && !reportSummary ? (
+                                <EmptyPanel text="Loading report summary..." />
+                            ) : reportSummary && (
+                                <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
+                                    {[
+                                        { l: 'Avg Score', v: reportSummary.average_security_score ?? '—' },
+                                        { l: 'Total Scans', v: reportSummary.total_scans },
+                                        { l: 'Total Alerts', v: reportSummary.total_alerts },
+                                        { l: 'Unresolved Alerts', v: reportSummary.unresolved_alerts },
+                                        { l: 'Total Incidents', v: reportSummary.total_incidents },
+                                        { l: 'Open Incidents', v: reportSummary.open_incidents },
+                                    ].map((stat) => (
+                                        <div key={stat.l} className="bg-[#0B1120] border border-[#1E293B] rounded-xl p-4">
+                                            <div className="text-[11px] text-slate-400">{stat.l}</div>
+                                            <div className="text-xl font-bold font-mono text-white mt-1">{stat.v}</div>
+                                        </div>
+                                    ))}
+                                </div>
+                            )}
+
+                            <div className="bg-[#0B1120] border border-[#1E293B] rounded-xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                                <div>
+                                    <h3 className="text-sm font-semibold text-white">Executive Security Audit Report (PDF)</h3>
+                                    <p className="text-xs text-slate-400 mt-0.5">Comprehensive PDF summary across scans, SIEM alerts, and incidents.</p>
+                                </div>
+                                <button onClick={() => handleExportReport('pdf')} disabled={downloadingReport === 'pdf'} className="px-4 py-2 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-[#060A12] text-xs font-semibold flex items-center gap-2 cursor-pointer disabled:opacity-60">
+                                    <Download className="w-3.5 h-3.5" />{downloadingReport === 'pdf' ? 'Generating...' : 'Download PDF'}
+                                </button>
+                            </div>
+
+                            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                                {REPORT_CSV_TYPES.map((rep) => (
+                                    <div key={rep.id} className="bg-[#0B1120] border border-[#1E293B] rounded-xl p-5 flex flex-col justify-between gap-4">
+                                        <div>
+                                            <FileText className="w-5 h-5 text-cyan-400 mb-2" />
+                                            <h3 className="text-sm font-semibold text-white">{rep.label}</h3>
+                                        </div>
+                                        <button onClick={() => handleExportReport(rep.id)} disabled={downloadingReport === rep.id} className="w-full py-2 rounded-lg bg-[#111827] border border-[#1E293B] hover:border-cyan-500/40 text-xs text-white cursor-pointer disabled:opacity-60">
+                                            {downloadingReport === rep.id ? 'Exporting...' : 'Download CSV'}
+                                        </button>
                                     </div>
                                 ))}
                             </div>
@@ -1280,53 +2231,204 @@ export default function App() {
                     {/* ANALYTICS */}
                     {activeNav === 'analytics' && (
                         <div className="space-y-5">
-                            <div><h1 className="text-xl font-semibold text-white">Security Analytics</h1><p className="text-xs text-slate-400">Long-term MTTD, MTTR, and posture velocity metrics.</p></div>
-                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                                {[{ l: 'Mean Time to Detect (MTTD)', v: '4.2 min' }, { l: 'Mean Time to Respond (MTTR)', v: '18.5 min' }, { l: 'Auto-Mitigation Rate', v: '94.6%' }].map((m) => (
-                                    <div key={m.l} className="bg-[#0B1120] border border-[#1E293B] rounded-xl p-5"><div className="text-xs text-slate-400">{m.l}</div><div className="text-2xl font-bold font-mono text-white mt-2">{m.v}</div></div>
-                                ))}
+                            <div className="flex flex-wrap items-center justify-between gap-3">
+                                <div>
+                                    <h1 className="text-xl font-semibold text-white">Security Analytics</h1>
+                                    <p className="text-xs text-slate-400">Platform-wide executive KPIs, alert/incident trends, and severity distributions.</p>
+                                </div>
+                                {isAnalystOrAdmin && (
+                                    <div className="flex bg-[#0B1120] border border-[#1E293B] rounded-lg p-0.5 text-xs font-mono">
+                                        {[7, 30, 90].map((d) => (
+                                            <button key={d} onClick={() => setAnalyticsDays(d)} className={`px-2.5 py-1 rounded-md cursor-pointer ${analyticsDays === d ? 'bg-cyan-500/20 text-cyan-400' : 'text-slate-400 hover:text-white'}`}>{d}D</button>
+                                        ))}
+                                    </div>
+                                )}
                             </div>
-                            <div className="bg-[#0B1120] border border-[#1E293B] rounded-xl p-5"><AreaLineChart data={TREND_DATA['30D']} /></div>
+
+                            <PanelNotice message={analyticsError} />
+
+                            {analyticsLoading && !analyticsData ? (
+                                <EmptyPanel text="Loading analytics..." />
+                            ) : analyticsData && (
+                                <>
+                                    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+                                        {[
+                                            { l: 'Total Users', v: analyticsData.executive_summary?.total_users ?? 0 },
+                                            { l: 'Completed Scans', v: analyticsData.executive_summary?.total_scans ?? 0 },
+                                            { l: 'Avg Score', v: analyticsData.executive_summary?.average_security_score ?? '—' },
+                                            { l: 'Total Alerts', v: analyticsData.executive_summary?.total_alerts ?? 0 },
+                                            { l: 'Total Incidents', v: analyticsData.executive_summary?.total_incidents ?? 0 },
+                                            { l: 'Resolution Rate', v: analyticsData.executive_summary?.incident_resolution_rate_percent != null ? `${analyticsData.executive_summary.incident_resolution_rate_percent}%` : '—' },
+                                        ].map((m) => (
+                                            <div key={m.l} className="bg-[#0B1120] border border-[#1E293B] rounded-xl p-4">
+                                                <div className="text-[11px] text-slate-400">{m.l}</div>
+                                                <div className="text-xl font-bold font-mono text-white mt-1.5">{m.v}</div>
+                                            </div>
+                                        ))}
+                                    </div>
+
+                                    <div className="bg-[#0B1120] border border-[#1E293B] rounded-xl p-5">
+                                        <h2 className="text-sm font-semibold text-white mb-3">Alerts vs Incidents ({analyticsDays}d)</h2>
+                                        <AreaLineChart
+                                            labels={(analyticsData.alert_trend || []).map((d) => d.date.slice(5))}
+                                            primary={(analyticsData.alert_trend || []).map((d) => d.count)}
+                                            secondary={(analyticsData.incident_trend || []).map((d) => d.count)}
+                                        />
+                                    </div>
+
+                                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                                        {[
+                                            { title: 'Scan Score Distribution', data: analyticsData.scan_score_distribution },
+                                            { title: 'Finding Severities', data: analyticsData.finding_severity_distribution },
+                                            { title: 'Alert Severities', data: analyticsData.alert_severity_distribution },
+                                            { title: 'Phishing Risk Levels', data: analyticsData.phishing_risk_distribution },
+                                        ].map((dist) => {
+                                            const entries = Object.entries(dist.data || {});
+                                            const total = entries.reduce((acc, [, v]) => acc + v, 0) || 1;
+                                            return (
+                                                <div key={dist.title} className="bg-[#0B1120] border border-[#1E293B] rounded-xl p-5 space-y-3">
+                                                    <h3 className="text-sm font-semibold text-white">{dist.title}</h3>
+                                                    {entries.length === 0 ? (
+                                                        <EmptyPanel text="No data yet." />
+                                                    ) : (
+                                                        entries.map(([k, v]) => (
+                                                            <div key={k} className="text-xs">
+                                                                <div className="flex justify-between mb-1"><span className="text-slate-300 capitalize">{k}</span><span className="font-mono text-slate-400">{v}</span></div>
+                                                                <div className="h-2 rounded-full bg-[#111827] overflow-hidden"><div className="h-full bg-cyan-500 rounded-full" style={{ width: `${Math.round((v / total) * 100)}%` }} /></div>
+                                                            </div>
+                                                        ))
+                                                    )}
+                                                </div>
+                                            );
+                                        })}
+                                    </div>
+                                </>
+                            )}
                         </div>
                     )}
 
                     {/* ADMINISTRATION */}
                     {activeNav === 'admin' && (
                         <div className="space-y-5">
-                            <div><h1 className="text-xl font-semibold text-white">Administration & RBAC</h1><p className="text-xs text-slate-400">Manage analysts, roles, and MFA enforcement.</p></div>
-                            <div className="bg-[#0B1120] border border-[#1E293B] rounded-xl overflow-hidden">
-                                <table className="w-full text-left text-xs">
-                                    <thead className="bg-[#111827] text-slate-400 font-mono text-[10px] uppercase">
-                                        <tr><th className="px-4 py-3">User</th><th className="px-4 py-3">Role</th><th className="px-4 py-3">MFA</th><th className="px-4 py-3">Status</th></tr>
-                                    </thead>
-                                    <tbody className="divide-y divide-[#1E293B]">
-                                        {TEAM_USERS.map((u) => (
-                                            <tr key={u.email} className="hover:bg-slate-800/30">
-                                                <td className="px-4 py-3"><div className="text-white font-medium">{u.name}</div><div className="font-mono text-slate-400 text-[11px]">{u.email}</div></td>
-                                                <td className="px-4 py-3 text-slate-300">{u.role}</td>
-                                                <td className="px-4 py-3 font-mono text-slate-300">{u.mfa}</td>
-                                                <td className="px-4 py-3"><SeverityBadge level={u.status} /></td>
-                                            </tr>
-                                        ))}
-                                    </tbody>
-                                </table>
+                            <div>
+                                <h1 className="text-xl font-semibold text-white">Administration & RBAC</h1>
+                                <p className="text-xs text-slate-400">Manage user roles, account status, and review the administrative audit log.</p>
                             </div>
+
+                            <PanelNotice message={adminError} />
+
+                            {isAdmin && (
+                                <>
+                                    <div className="bg-[#0B1120] border border-[#1E293B] rounded-xl overflow-hidden">
+                                        <div className="p-4 border-b border-[#1E293B] text-sm font-semibold text-white">Users ({adminUsers.length})</div>
+                                        {adminLoading && adminUsers.length === 0 ? (
+                                            <EmptyPanel text="Loading users..." />
+                                        ) : (
+                                            <div className="overflow-x-auto">
+                                                <table className="w-full text-left text-xs">
+                                                    <thead className="bg-[#111827] text-slate-400 font-mono text-[10px] uppercase">
+                                                        <tr><th className="px-4 py-3">User</th><th className="px-4 py-3">Role</th><th className="px-4 py-3">Status</th><th className="px-4 py-3">Action</th></tr>
+                                                    </thead>
+                                                    <tbody className="divide-y divide-[#1E293B]">
+                                                        {adminUsers.map((u) => {
+                                                            const isSelf = u.id === currentUser?.id;
+                                                            return (
+                                                                <tr key={u.id} className="hover:bg-slate-800/30">
+                                                                    <td className="px-4 py-3"><div className="text-white font-medium">{u.full_name}</div><div className="font-mono text-slate-400 text-[11px]">{u.email}</div></td>
+                                                                    <td className="px-4 py-3">
+                                                                        <select
+                                                                            value={u.role}
+                                                                            disabled={isSelf}
+                                                                            onChange={(e) => handleUpdateUser(u.id, { role: e.target.value })}
+                                                                            className="px-2.5 py-1 rounded bg-[#060A12] border border-[#1E293B] text-xs text-white disabled:opacity-50"
+                                                                        >
+                                                                            <option value="viewer">viewer</option>
+                                                                            <option value="analyst">analyst</option>
+                                                                            <option value="admin">admin</option>
+                                                                        </select>
+                                                                    </td>
+                                                                    <td className="px-4 py-3"><SeverityBadge level={u.is_active ? 'active' : 'disabled'} /></td>
+                                                                    <td className="px-4 py-3">
+                                                                        <button
+                                                                            disabled={isSelf}
+                                                                            onClick={() => handleUpdateUser(u.id, { is_active: !u.is_active })}
+                                                                            className="px-2.5 py-1 rounded bg-[#111827] border border-[#1E293B] hover:border-cyan-500/40 text-xs text-slate-200 cursor-pointer disabled:opacity-40"
+                                                                        >
+                                                                            {isSelf ? 'Current Admin' : u.is_active ? 'Deactivate' : 'Activate'}
+                                                                        </button>
+                                                                    </td>
+                                                                </tr>
+                                                            );
+                                                        })}
+                                                    </tbody>
+                                                </table>
+                                            </div>
+                                        )}
+                                    </div>
+
+                                    <div className="bg-[#0B1120] border border-[#1E293B] rounded-xl overflow-hidden">
+                                        <div className="p-4 border-b border-[#1E293B] text-sm font-semibold text-white">Audit Log</div>
+                                        {auditLogs.length === 0 ? (
+                                            <EmptyPanel text="No administrative actions logged yet." />
+                                        ) : (
+                                            <div className="divide-y divide-[#1E293B] max-h-72 overflow-y-auto">
+                                                {auditLogs.map((log) => (
+                                                    <div key={log.id} className="p-3.5 text-xs flex flex-wrap items-center justify-between gap-2">
+                                                        <div>
+                                                            <span className="font-mono text-cyan-400">{log.action}</span>
+                                                            <span className="text-slate-300 ml-2">{log.details}</span>
+                                                        </div>
+                                                        <span className="font-mono text-slate-400 text-[11px]">{formatDate(log.created_at)}</span>
+                                                    </div>
+                                                ))}
+                                            </div>
+                                        )}
+                                    </div>
+                                </>
+                            )}
                         </div>
                     )}
 
                     {/* SETTINGS */}
                     {activeNav === 'settings' && (
                         <div className="space-y-5 max-w-2xl">
-                            <div><h1 className="text-xl font-semibold text-white">Platform Settings</h1><p className="text-xs text-slate-400">API integrations, alert thresholds, and notification preferences.</p></div>
-                            <div className="bg-[#0B1120] border border-[#1E293B] rounded-xl p-5 space-y-4">
-                                <div className="flex items-center justify-between gap-3">
-                                    <div><div className="text-xs font-semibold text-white">VirusTotal API Key</div><div className="text-[11px] font-mono text-slate-400">Managed via backend .env (VIRUSTOTAL_API_KEY)</div></div>
-                                    <button onClick={() => showToast('API key rotated successfully')} className="px-3 py-1.5 rounded-lg bg-[#111827] border border-[#1E293B] text-xs text-cyan-400 hover:border-cyan-500/40 cursor-pointer">Rotate Key</button>
+                            <div>
+                                <h1 className="text-xl font-semibold text-white">Platform Settings</h1>
+                                <p className="text-xs text-slate-400">Admin-configurable SIEM thresholds and platform metadata.</p>
+                            </div>
+
+                            <PanelNotice message={adminError} />
+
+                            {isAdmin && (
+                                <div className="bg-[#0B1120] border border-[#1E293B] rounded-xl p-5 space-y-4">
+                                    {adminSettings.length === 0 ? (
+                                        <EmptyPanel text={adminLoading ? 'Loading settings...' : 'No platform settings found.'} />
+                                    ) : (
+                                        adminSettings.map((s) => (
+                                            <div key={s.key} className="space-y-1.5 pb-4 border-b border-[#1E293B] last:border-b-0 last:pb-0">
+                                                <div className="flex items-center justify-between">
+                                                    <span className="text-xs font-mono font-semibold text-white">{s.key}</span>
+                                                    <span className="text-[11px] text-slate-400">{formatDate(s.updated_at)}</span>
+                                                </div>
+                                                <p className="text-[11px] text-slate-400">{s.description}</p>
+                                                <div className="flex gap-2 pt-1">
+                                                    <input
+                                                        value={settingDrafts[s.key] ?? ''}
+                                                        onChange={(e) => setSettingDrafts((prev) => ({ ...prev, [s.key]: e.target.value }))}
+                                                        className="flex-1 px-3 py-1.5 rounded-lg bg-[#060A12] border border-[#1E293B] text-xs font-mono text-white focus:outline-none focus:border-cyan-500"
+                                                    />
+                                                    <button onClick={() => handleSaveSetting(s.key)} className="px-3.5 py-1.5 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-[#060A12] text-xs font-semibold cursor-pointer">Save</button>
+                                                </div>
+                                            </div>
+                                        ))
+                                    )}
                                 </div>
-                                <div className="flex items-center justify-between gap-3 pt-4 border-t border-[#1E293B]">
-                                    <div><div className="text-xs font-semibold text-white">OpenAI Assistant Key</div><div className="text-[11px] font-mono text-slate-400">Managed via backend .env (OPENAI_API_KEY)</div></div>
-                                    <button onClick={() => showToast('OpenAI integration verified')} className="px-3 py-1.5 rounded-lg bg-[#111827] border border-[#1E293B] text-xs text-emerald-400 cursor-pointer">Test Connection</button>
-                                </div>
+                            )}
+
+                            <div className="bg-[#0B1120] border border-[#1E293B] rounded-xl p-5 space-y-3 text-xs">
+                                <div className="font-semibold text-white">External Integrations (Configured via Server Environment)</div>
+                                <div className="flex justify-between text-slate-400 font-mono"><span>VirusTotal API</span><span>VIRUSTOTAL_API_KEY</span></div>
+                                <div className="flex justify-between text-slate-400 font-mono"><span>OpenAI API</span><span>OPENAI_API_KEY</span></div>
                             </div>
                         </div>
                     )}
@@ -1343,7 +2445,7 @@ export default function App() {
                             <button onClick={() => setSearchOpen(false)} className="text-slate-400 hover:text-white"><X className="w-4 h-4" /></button>
                         </div>
                         <div className="p-2 max-h-64 overflow-y-auto space-y-1">
-                            {NAV_GROUPS.flatMap(g => g.items).filter(i => i.label.toLowerCase().includes(searchQuery.toLowerCase())).map((i) => {
+                            {NAV_GROUPS.flatMap((g) => g.items).filter((i) => i.label.toLowerCase().includes(searchQuery.toLowerCase())).map((i) => {
                                 const Icon = i.icon;
                                 return (
                                     <button key={i.id} onClick={() => { setActiveNav(i.id); setSearchOpen(false); setSearchQuery(''); }} className="w-full flex items-center gap-3 px-3 py-2 rounded-lg text-xs text-slate-200 hover:bg-slate-800 cursor-pointer">
@@ -1361,19 +2463,65 @@ export default function App() {
                 <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex justify-end" onClick={() => setSelectedLog(null)}>
                     <div className="w-full max-w-md bg-[#0B1120] border-l border-[#1E293B] h-full p-5 overflow-y-auto space-y-4" onClick={(e) => e.stopPropagation()}>
                         <div className="flex items-center justify-between">
-                            <h3 className="text-sm font-semibold text-white font-mono">{selectedLog.id}</h3>
+                            <h3 className="text-sm font-semibold text-white font-mono truncate">{selectedLog.id}</h3>
                             <button onClick={() => setSelectedLog(null)} className="text-slate-400 hover:text-white"><X className="w-5 h-5" /></button>
                         </div>
-                        <SeverityBadge level={selectedLog.severity} />
+                        <SeverityBadge level={selectedLog.severity || (selectedLog.success ? 'success' : 'failed')} />
                         <pre className="p-4 rounded-xl bg-[#060A12] border border-[#1E293B] text-xs font-mono text-cyan-300 overflow-x-auto">{JSON.stringify(selectedLog, null, 2)}</pre>
+                    </div>
+                </div>
+            )}
+
+            {/* INCIDENT DETAIL DRAWER */}
+            {selectedIncident && (
+                <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex justify-end" onClick={() => setSelectedIncident(null)}>
+                    <div className="w-full max-w-lg bg-[#0B1120] border-l border-[#1E293B] h-full p-5 overflow-y-auto space-y-4" onClick={(e) => e.stopPropagation()}>
+                        <div className="flex items-center justify-between gap-2">
+                            <h3 className="text-sm font-semibold text-white">{selectedIncident.title}</h3>
+                            <button onClick={() => setSelectedIncident(null)} className="text-slate-400 hover:text-white"><X className="w-5 h-5" /></button>
+                        </div>
+                        <div className="flex items-center gap-2">
+                            <SeverityBadge level={selectedIncident.severity} />
+                            <SeverityBadge level={selectedIncident.status} />
+                        </div>
+                        <p className="text-xs text-slate-300 whitespace-pre-wrap">{selectedIncident.description}</p>
+
+                        {isAnalystOrAdmin && (
+                            <div className="pt-3 border-t border-[#1E293B] space-y-2">
+                                <div className="text-[11px] font-mono text-slate-400 uppercase">Transition Status</div>
+                                <div className="flex flex-wrap gap-2">
+                                    {(INCIDENT_TRANSITIONS[selectedIncident.status] || []).map((next) => (
+                                        <button key={next} onClick={() => handleIncidentTransition(selectedIncident.id, next)} className="px-3 py-1.5 rounded-lg bg-[#111827] border border-[#1E293B] hover:border-cyan-500/40 text-xs text-cyan-400 capitalize cursor-pointer">
+                                            Move to {next}
+                                        </button>
+                                    ))}
+                                </div>
+                            </div>
+                        )}
+
+                        <div className="pt-3 border-t border-[#1E293B] space-y-3">
+                            <div className="text-[11px] font-mono text-slate-400 uppercase">Investigation Notes ({selectedIncident.notes?.length ?? 0})</div>
+                            <div className="space-y-2">
+                                {(selectedIncident.notes || []).map((n) => (
+                                    <div key={n.id} className="p-3 rounded-lg bg-[#060A12] border border-[#1E293B] text-xs space-y-1">
+                                        <div className="text-slate-200 whitespace-pre-wrap">{n.content}</div>
+                                        <div className="text-[10px] font-mono text-slate-500">{formatDate(n.created_at)}</div>
+                                    </div>
+                                ))}
+                            </div>
+                            <form onSubmit={handleAddIncidentNote} className="flex gap-2">
+                                <input value={noteInput} onChange={(e) => setNoteInput(e.target.value)} placeholder="Add investigation note..." className="flex-1 px-3 py-2 rounded-lg bg-[#060A12] border border-[#1E293B] text-xs text-white focus:outline-none focus:border-cyan-500" />
+                                <button type="submit" className="px-3.5 py-2 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-[#060A12] text-xs font-semibold cursor-pointer">Add</button>
+                            </form>
+                        </div>
                     </div>
                 </div>
             )}
 
             {/* TOAST */}
             {toast && (
-                <div className="fixed bottom-5 right-5 z-50 px-4 py-2.5 rounded-xl bg-[#111827] border border-cyan-500/40 text-xs text-white shadow-2xl flex items-center gap-2">
-                    <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+                <div className={`fixed bottom-5 right-5 z-50 px-4 py-2.5 rounded-xl bg-[#111827] border text-xs text-white shadow-2xl flex items-center gap-2 ${toast.type === 'error' ? 'border-rose-500/40' : toast.type === 'warning' ? 'border-amber-500/40' : 'border-cyan-500/40'}`}>
+                    {toast.type === 'error' ? <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" /> : <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />}
                     <span>{toast.message}</span>
                 </div>
             )}

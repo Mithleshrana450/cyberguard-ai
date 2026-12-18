@@ -32,6 +32,7 @@ class Settings(BaseSettings):
     JWT_SECRET: str = ""
     ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 30
+    ADMIN_EMAIL: str = ""
 
     # --- CORS ---
     # Set as a comma-separated string on cloud platforms (Render, Fly, Railway):

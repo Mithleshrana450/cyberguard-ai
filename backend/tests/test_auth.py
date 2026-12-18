@@ -87,3 +87,20 @@ def test_logout_revokes_refresh_token(client):
     # The revoked refresh token should no longer work
     response = client.post("/api/v1/auth/refresh", json={"refresh_token": tokens["refresh_token"]})
     assert response.status_code == 401
+
+
+def test_register_with_admin_email_grants_admin_role(client, monkeypatch):
+    from app.core.config import settings
+
+    monkeypatch.setattr(settings, "ADMIN_EMAIL", "Boss@Example.com")
+    response = client.post(
+        "/api/v1/auth/register",
+        json={
+            "email": "boss@example.com",
+            "password": "StrongPassword123!",
+            "full_name": "SOC Admin",
+        },
+    )
+    assert response.status_code == 201
+    assert response.json()["role"] == "admin"
+
