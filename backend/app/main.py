@@ -11,11 +11,31 @@ As we add modules (auth, scanner, SIEM, etc.), each gets its own router
 file in app/api/v1/ and gets included below with one line.
 """
 
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.core.config import settings
 from app.api.v1 import health, auth, dashboard, scanner, siem, threat_intel, forensics, phishing, network, assistant, incidents, reports, admin, analytics
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    if settings.DATABASE_URL.startswith("sqlite"):
+        import app.models as _models  # noqa: F401
+        from app.db.base import Base
+        from app.db.session import SessionLocal, engine
+        from app.services.platform_settings import seed_default_settings
+
+        Base.metadata.create_all(bind=engine)
+        db = SessionLocal()
+        try:
+            seed_default_settings(db)
+        finally:
+            db.close()
+    yield
+
 
 app = FastAPI(
     title=settings.APP_NAME,
@@ -24,15 +44,26 @@ app = FastAPI(
     docs_url="/api/docs",       # Swagger UI
     redoc_url="/api/redoc",     # ReDoc alternative UI
     openapi_url="/api/openapi.json",
+    lifespan=lifespan,
 )
 
 # CORS: without this, the React frontend (running on a different port/origin)
 # would be blocked by the browser from calling this API. We restrict allowed
 # origins via settings rather than using "*", which is an OWASP-flagged
 # misconfiguration in production.
+DEFAULT_ALLOWED_ORIGINS = [
+    "http://localhost:5173",
+    "http://127.0.0.1:5173",
+    "http://localhost:5174",
+    "http://127.0.0.1:5174",
+    "https://cyberguard-ai-steel.vercel.app",
+]
+configured_origins = [o.strip() for o in settings.CORS_ORIGINS.split(",") if o.strip()]
+allowed_origins = list(dict.fromkeys([*configured_origins, *DEFAULT_ALLOWED_ORIGINS]))
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[o.strip() for o in settings.CORS_ORIGINS.split(",") if o.strip()],
+    allow_origins=allowed_origins,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],

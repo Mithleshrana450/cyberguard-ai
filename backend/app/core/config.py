@@ -11,6 +11,7 @@ This means:
   3. There is ONE place to see every config value the app depends on.
 """
 
+from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -26,8 +27,9 @@ class Settings(BaseSettings):
     # --- Redis ---
     REDIS_URL: str = "redis://redis:6379/0"
 
-    # --- Security (placeholders for Module 1 - Authentication) ---
+    # --- Security (JWT Authentication) ---
     SECRET_KEY: str = "change-me-in-env-file"
+    JWT_SECRET: str = ""
     ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 30
 
@@ -36,7 +38,7 @@ class Settings(BaseSettings):
     #   CORS_ORIGINS=https://myapp.vercel.app,http://localhost:5173
     # pydantic-settings reads this as a plain str (no JSON parsing).
     # main.py splits it into a list before passing to CORSMiddleware.
-    CORS_ORIGINS: str = "http://localhost:5173"
+    CORS_ORIGINS: str = "http://localhost:5173,http://localhost:5174,https://cyberguard-ai-steel.vercel.app"
 
     # --- Threat Intelligence (Module 5) ---
     # Free tier key from https://www.virustotal.com/gui/join-us - never
@@ -49,7 +51,13 @@ class Settings(BaseSettings):
     # back to heuristics-only phishing analysis rather than crashing.
     OPENAI_API_KEY: str = ""
 
-    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8")
+    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
+
+    @model_validator(mode="after")
+    def _fallback_jwt_secret(self) -> "Settings":
+        if self.SECRET_KEY == "change-me-in-env-file" and self.JWT_SECRET.strip():
+            self.SECRET_KEY = self.JWT_SECRET.strip()
+        return self
 
 
 # Instantiated once, imported everywhere else. This is the "Singleton" pattern -

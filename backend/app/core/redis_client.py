@@ -15,11 +15,61 @@ the normal pattern here - unlike Postgres sessions, Redis connections
 don't need per-request isolation.
 """
 
+import threading
+import time
+
 import redis
 
 from app.core.config import settings
 
-redis_client = redis.from_url(settings.REDIS_URL, decode_responses=True)
+
+class _InMemoryRedis:
+    """Thread-safe in-memory Redis stand-in for local dev when REDIS_URL=memory://."""
+
+    def __init__(self):
+        self._lock = threading.Lock()
+        self._store: dict[str, str] = {}
+        self._expiry: dict[str, float] = {}
+
+    def _prune(self, key: str) -> None:
+        if key in self._expiry and time.time() > self._expiry[key]:
+            self._store.pop(key, None)
+            self._expiry.pop(key, None)
+
+    def incr(self, key: str) -> int:
+        with self._lock:
+            self._prune(key)
+            current = int(self._store.get(key, 0))
+            self._store[key] = str(current + 1)
+            return current + 1
+
+    def expire(self, key: str, seconds: int) -> None:
+        with self._lock:
+            self._expiry[key] = time.time() + seconds
+
+    def delete(self, key: str) -> None:
+        with self._lock:
+            self._store.pop(key, None)
+            self._expiry.pop(key, None)
+
+    def get(self, key: str):
+        with self._lock:
+            self._prune(key)
+            return self._store.get(key)
+
+    def setex(self, key: str, seconds: int, value: str) -> None:
+        with self._lock:
+            self._store[key] = value
+            self._expiry[key] = time.time() + seconds
+
+    def ping(self) -> bool:
+        return True
+
+
+if settings.REDIS_URL.startswith("memory://"):
+    redis_client = _InMemoryRedis()
+else:
+    redis_client = redis.from_url(settings.REDIS_URL, decode_responses=True)
 
 
 def get_redis():
