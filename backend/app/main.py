@@ -64,6 +64,7 @@ allowed_origins = list(dict.fromkeys([*configured_origins, *DEFAULT_ALLOWED_ORIG
 app.add_middleware(
     CORSMiddleware,
     allow_origins=allowed_origins,
+    allow_origin_regex=r"https://cyberguard-ai(-[a-z0-9-]+)?\.vercel\.app",
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],

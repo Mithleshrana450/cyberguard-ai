@@ -1,5 +1,9 @@
 // frontend/src/api.js
-const API_BASE = (import.meta.env.VITE_API_BASE_URL || 'http://127.0.0.1:8000').replace(/\/+$/, '');
+const rawApiBase =
+    import.meta.env.VITE_API_BASE_URL ||
+    import.meta.env.VITE_API_URL ||
+    'http://127.0.0.1:8000';
+const API_BASE = rawApiBase.replace(/\/+$/, '').replace(/\/api\/v1$/, '');
 
 export const TOKEN_KEY = 'cyberguard_token';
 export const REFRESH_TOKEN_KEY = 'cyberguard_refresh_token';
@@ -32,10 +36,27 @@ export async function apiRequest(endpoint, options = {}) {
         ...options.headers,
     };
 
-    const response = await fetch(`${API_BASE}${endpoint}`, {
-        ...options,
-        headers,
-    });
+    let response;
+    try {
+        response = await fetch(`${API_BASE}${endpoint}`, {
+            ...options,
+            headers,
+        });
+    } catch {
+        const isLocalTarget = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(API_BASE);
+        const isRemotePage =
+            typeof window !== 'undefined' &&
+            !/^(localhost|127\.0\.0\.1)$/i.test(window.location.hostname);
+
+        if (isLocalTarget && isRemotePage) {
+            throw new Error(
+                'Backend API URL is not configured for this deployment. Set VITE_API_BASE_URL (or VITE_API_URL) in Vercel and redeploy.'
+            );
+        }
+        throw new Error(
+            `Unable to reach backend server (${API_BASE}). If hosted on Render free tier, wait ~30s for wake-up and try again.`
+        );
+    }
 
     if (response.status === 401) {
         // Attempt silent token refresh once for authenticated requests (skip for auth endpoints themselves)
