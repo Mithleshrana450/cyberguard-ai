@@ -12,17 +12,21 @@ file in app/api/v1/ and gets included below with one line.
 """
 
 from contextlib import asynccontextmanager
+import logging
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
 from app.core.config import settings
 from app.api.v1 import health, auth, dashboard, scanner, siem, threat_intel, forensics, phishing, network, assistant, incidents, reports, admin, analytics
 
+logger = logging.getLogger(__name__)
+
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    if settings.DATABASE_URL.startswith("sqlite"):
+    try:
         import app.models as _models  # noqa: F401
         from app.db.base import Base
         from app.db.session import SessionLocal, engine
@@ -34,6 +38,8 @@ async def lifespan(_app: FastAPI):
             seed_default_settings(db)
         finally:
             db.close()
+    except Exception as exc:
+        logger.warning("Startup DB initialization skipped/failed: %s", exc)
     yield
 
 
@@ -85,6 +91,15 @@ app.include_router(incidents.router, prefix="/api/v1")
 app.include_router(reports.router, prefix="/api/v1")
 app.include_router(admin.router, prefix="/api/v1")
 app.include_router(analytics.router, prefix="/api/v1")
+
+
+@app.exception_handler(Exception)
+async def unhandled_exception_handler(_request: Request, exc: Exception):
+    logger.exception("Unhandled server exception: %s", exc)
+    return JSONResponse(
+        status_code=500,
+        content={"detail": "Internal server error. Please check server configuration and logs."},
+    )
 
 
 @app.get("/", tags=["Root"])

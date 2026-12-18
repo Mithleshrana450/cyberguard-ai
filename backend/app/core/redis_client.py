@@ -15,16 +15,20 @@ the normal pattern here - unlike Postgres sessions, Redis connections
 don't need per-request isolation.
 """
 
+import logging
 import threading
 import time
 
 import redis
+from redis.exceptions import RedisError
 
 from app.core.config import settings
 
+logger = logging.getLogger(__name__)
+
 
 class _InMemoryRedis:
-    """Thread-safe in-memory Redis stand-in for local dev when REDIS_URL=memory://."""
+    """Thread-safe in-memory Redis stand-in for local dev or when Redis is unavailable."""
 
     def __init__(self):
         self._lock = threading.Lock()
@@ -66,10 +70,54 @@ class _InMemoryRedis:
         return True
 
 
-if settings.REDIS_URL.startswith("memory://"):
+class _ResilientRedis:
+    """
+    Delegates to real Redis and falls back to _InMemoryRedis if Redis is
+    unreachable (e.g. a cloud deployment without a provisioned Redis add-on).
+    """
+
+    def __init__(self, url: str):
+        self._primary = redis.from_url(
+            url,
+            decode_responses=True,
+            socket_connect_timeout=2,
+            socket_timeout=2,
+        )
+        self._fallback = _InMemoryRedis()
+        self._warned = False
+
+    def _call(self, method: str, *args, **kwargs):
+        try:
+            return getattr(self._primary, method)(*args, **kwargs)
+        except RedisError as exc:
+            if not self._warned:
+                logger.warning("Redis unavailable (%s); falling back to in-memory store.", exc)
+                self._warned = True
+            return getattr(self._fallback, method)(*args, **kwargs)
+
+    def incr(self, key: str) -> int:
+        return self._call("incr", key)
+
+    def expire(self, key: str, seconds: int) -> None:
+        return self._call("expire", key, seconds)
+
+    def delete(self, key: str) -> None:
+        return self._call("delete", key)
+
+    def get(self, key: str):
+        return self._call("get", key)
+
+    def setex(self, key: str, seconds: int, value: str) -> None:
+        return self._call("setex", key, seconds, value)
+
+    def ping(self) -> bool:
+        return self._call("ping")
+
+
+if not settings.REDIS_URL or settings.REDIS_URL.startswith("memory://"):
     redis_client = _InMemoryRedis()
 else:
-    redis_client = redis.from_url(settings.REDIS_URL, decode_responses=True)
+    redis_client = _ResilientRedis(settings.REDIS_URL)
 
 
 def get_redis():
