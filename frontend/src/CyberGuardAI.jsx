@@ -51,6 +51,7 @@ import {
     listAdminSettings,
     updateAdminSetting,
 } from './api';
+import { ThemeDropdown, AppearanceSettings } from './components/ThemeSwitcher';
 
 // ============================================================================
 // HELPERS & CONSTANTS
@@ -186,7 +187,7 @@ function EmptyPanel({ text }) {
     );
 }
 
-function RadialGauge({ score = 0, label = 'Security Score', color = '#06B6D4', size = 148 }) {
+function RadialGauge({ score = 0, label = 'Security Score', color = 'var(--accent)', size = 148 }) {
     const safeScore = Math.max(0, Math.min(100, Number(score) || 0));
     const stroke = 10;
     const r = (size - stroke) / 2;
@@ -195,7 +196,7 @@ function RadialGauge({ score = 0, label = 'Security Score', color = '#06B6D4', s
     return (
         <div className="relative flex flex-col items-center justify-center" style={{ width: size, height: size }}>
             <svg width={size} height={size} className="-rotate-90">
-                <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="#1E293B" strokeWidth={stroke} />
+                <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="var(--border-subtle)" strokeWidth={stroke} />
                 <circle
                     cx={size / 2} cy={size / 2} r={r} fill="none" stroke={color} strokeWidth={stroke}
                     strokeDasharray={circ} strokeDashoffset={offset} strokeLinecap="round"
@@ -203,7 +204,7 @@ function RadialGauge({ score = 0, label = 'Security Score', color = '#06B6D4', s
                 />
             </svg>
             <div className="absolute inset-0 flex flex-col items-center justify-center">
-                <span className="text-3xl font-bold text-white font-mono">{safeScore}</span>
+                <span className="text-3xl font-bold text-white font-mono cg-metric">{safeScore}</span>
                 <span className="text-[11px] text-slate-400 uppercase tracking-wider mt-0.5">{label}</span>
             </div>
         </div>
@@ -243,26 +244,26 @@ function AreaLineChart({ labels = [], primary = [], secondary = [], height = 200
             <svg viewBox={`0 0 ${w} ${h}`} className="w-full h-auto">
                 <defs>
                     <linearGradient id="cgThreatGrad" x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="0%" stopColor="#06B6D4" stopOpacity="0.32" />
-                        <stop offset="100%" stopColor="#06B6D4" stopOpacity="0.0" />
+                        <stop offset="0%" style={{ stopColor: 'var(--accent)', stopOpacity: 0.32 }} />
+                        <stop offset="100%" style={{ stopColor: 'var(--accent)', stopOpacity: 0 }} />
                     </linearGradient>
                     <linearGradient id="cgBlockGrad" x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="0%" stopColor="#10B981" stopOpacity="0.22" />
-                        <stop offset="100%" stopColor="#10B981" stopOpacity="0.0" />
+                        <stop offset="0%" style={{ stopColor: 'var(--status-safe)', stopOpacity: 0.22 }} />
+                        <stop offset="100%" style={{ stopColor: 'var(--status-safe)', stopOpacity: 0 }} />
                     </linearGradient>
                 </defs>
                 {[0.25, 0.5, 0.75].map((pct) => (
-                    <line key={pct} x1={padX} x2={w - padX} y1={padY + (h - padY * 2) * pct} y2={padY + (h - padY * 2) * pct} stroke="#1E293B" strokeDasharray="4 4" />
+                    <line key={pct} x1={padX} x2={w - padX} y1={padY + (h - padY * 2) * pct} y2={padY + (h - padY * 2) * pct} style={{ stroke: 'var(--chart-grid)' }} strokeDasharray="4 4" />
                 ))}
                 {tPts.length > 1 && <path d={areaPath(tPts)} fill="url(#cgThreatGrad)" />}
-                {tPts.length > 1 && <path d={linePath(tPts)} fill="none" stroke="#06B6D4" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />}
+                {tPts.length > 1 && <path d={linePath(tPts)} fill="none" style={{ stroke: 'var(--accent)' }} strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />}
                 {bPts.length > 1 && <path d={areaPath(bPts)} fill="url(#cgBlockGrad)" />}
-                {bPts.length > 1 && <path d={linePath(bPts)} fill="none" stroke="#10B981" strokeWidth="2" strokeDasharray="5 3" strokeLinecap="round" strokeLinejoin="round" />}
+                {bPts.length > 1 && <path d={linePath(bPts)} fill="none" style={{ stroke: 'var(--status-safe)' }} strokeWidth="2" strokeDasharray="5 3" strokeLinecap="round" strokeLinejoin="round" />}
                 {tPts.map((p, i) => (
                     <g key={i}>
-                        <circle cx={p.x} cy={p.y} r="3.5" fill="#060A12" stroke="#06B6D4" strokeWidth="2" />
+                        <circle cx={p.x} cy={p.y} r="3.5" style={{ fill: 'var(--bg-base)', stroke: 'var(--accent)' }} strokeWidth="2" />
                         {(i % labelStep === 0 || i === tPts.length - 1) && (
-                            <text x={p.x} y={h - 4} textAnchor="middle" fill="#64748B" fontSize="10" fontFamily="monospace">
+                            <text x={p.x} y={h - 4} textAnchor="middle" style={{ fill: 'var(--chart-label)' }} fontSize="10" fontFamily="monospace">
                                 {labels[i]}
                             </text>
                         )}
@@ -416,6 +417,7 @@ function AuthView({ onLoginSuccess }) {
 
         const draw = () => {
             ctx.clearRect(0, 0, width, height);
+            const accent = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#64FFDA';
             for (let i = 0; i < nodes.length; i++) {
                 const n = nodes[i];
                 n.x += n.vx;
@@ -425,7 +427,8 @@ function AuthView({ onLoginSuccess }) {
 
                 ctx.beginPath();
                 ctx.arc(n.x, n.y, n.r, 0, Math.PI * 2);
-                ctx.fillStyle = 'rgba(6, 182, 212, 0.55)';
+                ctx.globalAlpha = 0.55;
+                ctx.fillStyle = accent;
                 ctx.fill();
 
                 for (let j = i + 1; j < nodes.length; j++) {
@@ -437,12 +440,14 @@ function AuthView({ onLoginSuccess }) {
                         ctx.beginPath();
                         ctx.moveTo(n.x, n.y);
                         ctx.lineTo(m.x, m.y);
-                        ctx.strokeStyle = `rgba(6, 182, 212, ${0.14 * (1 - dist / 140)})`;
+                        ctx.globalAlpha = 0.16 * (1 - dist / 140);
+                        ctx.strokeStyle = accent;
                         ctx.lineWidth = 1;
                         ctx.stroke();
                     }
                 }
             }
+            ctx.globalAlpha = 1;
             animId = requestAnimationFrame(draw);
         };
         draw();
@@ -564,7 +569,10 @@ function AuthView({ onLoginSuccess }) {
     return (
         <div className="relative min-h-screen w-full bg-[#060A12] text-slate-100 flex items-center justify-center p-4 overflow-hidden">
             <canvas ref={canvasRef} className="absolute inset-0 pointer-events-none" />
-            <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_top,_rgba(6,182,212,0.12),_transparent_55%)] pointer-events-none" />
+            <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_top,_var(--accent-soft),_transparent_55%)] pointer-events-none" />
+            <div className="absolute top-4 right-4 z-20">
+                <ThemeDropdown />
+            </div>
 
             <div className="relative z-10 w-full max-w-md bg-[#0B1120]/90 backdrop-blur-xl border border-[#1E293B] rounded-2xl p-6 sm:p-8 shadow-2xl">
                 <div className="flex items-center gap-3 mb-6">
@@ -1636,6 +1644,7 @@ export default function App() {
                     </div>
 
                     <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+                        <ThemeDropdown />
                         <div ref={notifMenuRef} className="relative">
                             <button onClick={() => { setNotifOpen(!notifOpen); setProfileOpen(false); }} className="relative p-2 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800/60 cursor-pointer">
                                 <Bell className="w-4 h-4" />
@@ -1707,7 +1716,7 @@ export default function App() {
 
                             <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
                                 <div className="lg:col-span-3 bg-[#0B1120] border border-[#1E293B] rounded-xl p-5 flex flex-col items-center justify-center">
-                                    <RadialGauge score={dashboardSummary?.security_score ?? 0} label="Posture" color="#06B6D4" />
+                                    <RadialGauge score={dashboardSummary?.security_score ?? 0} label="Posture" color="var(--accent)" />
                                     <p className="text-xs text-slate-400 mt-3 flex items-center gap-1 font-mono">
                                         {overviewLoading ? 'Refreshing...' : `${dashboardSummary?.total_scans_run ?? 0} scan(s) completed`}
                                     </p>
@@ -2616,11 +2625,13 @@ export default function App() {
 
                     {/* SETTINGS */}
                     {activeNav === 'settings' && (
-                        <div className="space-y-5 max-w-2xl">
+                        <div className="space-y-5 max-w-4xl">
                             <div>
                                 <h1 className="text-xl font-semibold text-white">Platform Settings</h1>
-                                <p className="text-xs text-slate-400">Admin-configurable SIEM thresholds and platform metadata.</p>
+                                <p className="text-xs text-slate-400">Personal appearance preferences, SIEM thresholds, and platform metadata.</p>
                             </div>
+
+                            <AppearanceSettings />
 
                             <PanelNotice message={adminError} />
 

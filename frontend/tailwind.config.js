@@ -5,32 +5,33 @@ export default {
   theme: {
     extend: {
       colors: {
-        background: "#0A0E14",
-        surface: "#131820",
-        "surface-elevated": "#1B2230",
-        border: "#232B3A",
-        "text-primary": "#E7EAF0",
-        "text-secondary": "#8892A6",
-        accent: "#4FD1C5",
-        "accent-dim": "#2C5F5A",
-        safe: "#4ADE80",
-        warning: "#FBBF24",
-        critical: "#F87171",
+        background: "var(--bg-base)",
+        surface: "var(--bg-surface)",
+        "surface-elevated": "var(--bg-elevated)",
+        "surface-hover": "var(--bg-hover)",
+        border: "var(--border-subtle)",
+        "border-strong": "var(--border-strong)",
+        "text-primary": "var(--text-primary)",
+        "text-secondary": "var(--text-secondary)",
+        "text-muted": "var(--text-muted)",
+        accent: "var(--accent)",
+        "accent-hover": "var(--accent-hover)",
+        "accent-soft": "var(--accent-soft)",
+        "accent-dim": "var(--accent-soft)",
+        safe: "var(--status-safe)",
+        warning: "var(--status-medium)",
+        high: "var(--status-high)",
+        critical: "var(--status-critical)",
       },
       fontFamily: {
         sans: ["Inter", "system-ui", "sans-serif"],
         mono: ["'JetBrains Mono'", "'Fira Code'", "monospace"],
       },
       borderRadius: {
-        // Overrides Tailwind's default 'lg' (8px) globally - every
-        // existing `rounded-lg` class across the app becomes a
-        // consistent 12px without editing each component individually.
         lg: "12px",
         xl: "14px",
       },
       boxShadow: {
-        // Soft, diffuse shadows rather than Tailwind's sharper defaults -
-        // reads as "elevated surface" rather than "cut-out sticker."
         soft: "0 8px 30px -12px rgba(0, 0, 0, 0.55)",
         "soft-sm": "0 4px 16px -6px rgba(0, 0, 0, 0.4)",
       },

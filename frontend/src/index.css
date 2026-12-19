@@ -2,8 +2,326 @@
 @tailwind components;
 @tailwind utilities;
 
+/* ============================================================================
+ * CYBERGUARD AI — MULTI-MODE SEMANTIC THEME VARIABLES
+ * Supported modes: dark (default), light, dim, high-contrast, terminal, oled
+ * ("system" resolves dynamically to "dark" or "light" via ThemeContext)
+ * ============================================================================ */
+
+:root,
+[data-theme="dark"] {
+  color-scheme: dark;
+  --bg-base: #0A192F;
+  --bg-surface: #112240;
+  --bg-elevated: #172A45;
+  --bg-hover: #1D3557;
+  --bg-header: rgba(10, 25, 47, 0.88);
+  --border-subtle: #233554;
+  --border-strong: #3B557E;
+  --text-primary: #CCD6F6;
+  --text-secondary: #9AA6C7;
+  --text-muted: #7080A3;
+  --accent: #64FFDA;
+  --accent-hover: #4DE8C5;
+  --accent-soft: rgba(100, 255, 218, 0.14);
+  --accent-contrast: #0A192F;
+  --status-critical: #F87171;
+  --status-high: #FB923C;
+  --status-medium: #FBBF24;
+  --status-safe: #4ADE80;
+  --chart-grid: #233554;
+  --chart-label: #8892B0;
+  --code-text: #64FFDA;
+}
+
+[data-theme="light"] {
+  color-scheme: light;
+  --bg-base: #F8FAFC;
+  --bg-surface: #FFFFFF;
+  --bg-elevated: #F1F5F9;
+  --bg-hover: #E2E8F0;
+  --bg-header: rgba(255, 255, 255, 0.9);
+  --border-subtle: #E2E8F0;
+  --border-strong: #CBD5E1;
+  --text-primary: #0F172A;
+  --text-secondary: #334155;
+  --text-muted: #64748B;
+  --accent: #0F766E;
+  --accent-hover: #0D9488;
+  --accent-soft: rgba(15, 118, 110, 0.12);
+  --accent-contrast: #FFFFFF;
+  --status-critical: #DC2626;
+  --status-high: #C2410C;
+  --status-medium: #B45309;
+  --status-safe: #15803D;
+  --chart-grid: #CBD5E1;
+  --chart-label: #475569;
+  --code-text: #0F766E;
+}
+
+[data-theme="dim"] {
+  color-scheme: dark;
+  --bg-base: #161B22;
+  --bg-surface: #1F242C;
+  --bg-elevated: #262C36;
+  --bg-hover: #2D333B;
+  --bg-header: rgba(22, 27, 34, 0.88);
+  --border-subtle: #30363D;
+  --border-strong: #484F58;
+  --text-primary: #D1D5DB;
+  --text-secondary: #9CA3AF;
+  --text-muted: #768390;
+  --accent: #38BDF8;
+  --accent-hover: #7DD3FC;
+  --accent-soft: rgba(56, 189, 248, 0.14);
+  --accent-contrast: #0B1120;
+  --status-critical: #F87171;
+  --status-high: #FB923C;
+  --status-medium: #FBBF24;
+  --status-safe: #4ADE80;
+  --chart-grid: #30363D;
+  --chart-label: #9CA3AF;
+  --code-text: #7DD3FC;
+}
+
+[data-theme="high-contrast"] {
+  color-scheme: dark;
+  --bg-base: #000000;
+  --bg-surface: #0A0A0A;
+  --bg-elevated: #141414;
+  --bg-hover: #1F1F1F;
+  --bg-header: rgba(0, 0, 0, 0.96);
+  --border-subtle: #FFFFFF;
+  --border-strong: #FFFFFF;
+  --text-primary: #FFFFFF;
+  --text-secondary: #E5E7EB;
+  --text-muted: #D1D5DB;
+  --accent: #00E5FF;
+  --accent-hover: #67E8F9;
+  --accent-soft: rgba(0, 229, 255, 0.2);
+  --accent-contrast: #000000;
+  --status-critical: #FF5252;
+  --status-high: #FFA726;
+  --status-medium: #FFD740;
+  --status-safe: #69F0AE;
+  --chart-grid: #737373;
+  --chart-label: #FFFFFF;
+  --code-text: #00E5FF;
+}
+
+[data-theme="terminal"] {
+  color-scheme: dark;
+  --bg-base: #050805;
+  --bg-surface: #0A120A;
+  --bg-elevated: #0F1B0F;
+  --bg-hover: #142614;
+  --bg-header: rgba(5, 8, 5, 0.92);
+  --border-subtle: #163A22;
+  --border-strong: #00FF66;
+  --text-primary: #D1FAE5;
+  --text-secondary: #6EE7B7;
+  --text-muted: #34D399;
+  --accent: #00FF66;
+  --accent-hover: #4ADE80;
+  --accent-soft: rgba(0, 255, 102, 0.14);
+  --accent-contrast: #050805;
+  --status-critical: #FF5F56;
+  --status-high: #FFBD2E;
+  --status-medium: #FACC15;
+  --status-safe: #00FF66;
+  --chart-grid: #163A22;
+  --chart-label: #6EE7B7;
+  --code-text: #00FF66;
+}
+
+[data-theme="oled"] {
+  color-scheme: dark;
+  --bg-base: #000000;
+  --bg-surface: #09090B;
+  --bg-elevated: #111113;
+  --bg-hover: #18181B;
+  --bg-header: rgba(0, 0, 0, 0.94);
+  --border-subtle: #18181B;
+  --border-strong: #27272A;
+  --text-primary: #F4F4F5;
+  --text-secondary: #A1A1AA;
+  --text-muted: #71717A;
+  --accent: #22D3EE;
+  --accent-hover: #67E8F9;
+  --accent-soft: rgba(34, 211, 238, 0.14);
+  --accent-contrast: #000000;
+  --status-critical: #F87171;
+  --status-high: #FB923C;
+  --status-medium: #FBBF24;
+  --status-safe: #4ADE80;
+  --chart-grid: #27272A;
+  --chart-label: #A1A1AA;
+  --code-text: #22D3EE;
+}
+
 body {
   font-family: "Inter", system-ui, sans-serif;
+  background-color: var(--bg-base);
+  color: var(--text-primary);
+  transition: background-color 180ms ease, color 180ms ease;
+}
+
+[data-theme="terminal"] h1,
+[data-theme="terminal"] h2,
+[data-theme="terminal"] h3,
+[data-theme="terminal"] .cg-metric {
+  font-family: "JetBrains Mono", "Fira Code", monospace;
+}
+
+/* ============================================================================
+ * AUTOMATIC THEME ADAPTATION FOR EXISTING UTILITY CLASSES IN CyberGuardAI.jsx
+ * Keeps all cards, sidebars, navbars, inputs, modals, drawers, and tables
+ * seamlessly reactive across all 7 appearance modes.
+ * ============================================================================ */
+
+[data-theme] .bg-\[\#060A12\],
+[data-theme] .bg-\[\#060A12\]\/85 {
+  background-color: var(--bg-base);
+}
+
+[data-theme] header.bg-\[\#060A12\]\/85 {
+  background-color: var(--bg-header);
+}
+
+[data-theme] .bg-\[\#0B1120\],
+[data-theme] .bg-\[\#0B1120\]\/90 {
+  background-color: var(--bg-surface);
+}
+
+[data-theme] .bg-\[\#111827\] {
+  background-color: var(--bg-elevated);
+}
+
+[data-theme] .border-\[\#1E293B\] {
+  border-color: var(--border-subtle);
+}
+
+[data-theme] .divide-\[\#1E293B\] > :not([hidden]) ~ :not([hidden]) {
+  border-color: var(--border-subtle);
+}
+
+[data-theme] .hover\:border-slate-600:hover {
+  border-color: var(--border-strong);
+}
+
+[data-theme] .hover\:bg-slate-800:hover,
+[data-theme] .hover\:bg-slate-800\/30:hover,
+[data-theme] .hover\:bg-slate-800\/40:hover,
+[data-theme] .hover\:bg-slate-800\/50:hover,
+[data-theme] .hover\:bg-slate-800\/60:hover {
+  background-color: var(--bg-hover);
+}
+
+/* Primary text */
+[data-theme] .text-white,
+[data-theme] .text-slate-100 {
+  color: var(--text-primary);
+}
+
+/* Keep crisp white text inside avatar/gradient pills and solid status pills */
+[data-theme] .from-cyan-500.to-blue-600,
+[data-theme] .from-cyan-500.to-blue-600 * {
+  color: #FFFFFF;
+}
+
+[data-theme] .text-slate-200,
+[data-theme] .text-slate-300 {
+  color: var(--text-secondary);
+}
+
+[data-theme] .text-slate-400,
+[data-theme] .text-slate-500 {
+  color: var(--text-muted);
+}
+
+[data-theme] .hover\:text-white:hover,
+[data-theme] .hover\:text-slate-100:hover,
+[data-theme] .hover\:text-slate-200:hover {
+  color: var(--text-primary);
+}
+
+/* Accent adaptation */
+[data-theme] .text-cyan-400,
+[data-theme] .text-cyan-300,
+[data-theme] .text-cyan-300\/90 {
+  color: var(--accent);
+}
+
+[data-theme] .hover\:text-cyan-300:hover {
+  color: var(--accent-hover);
+}
+
+[data-theme] .bg-cyan-500 {
+  background-color: var(--accent);
+}
+
+[data-theme] .hover\:bg-cyan-400:hover {
+  background-color: var(--accent-hover);
+}
+
+[data-theme] .text-\[\#060A12\] {
+  color: var(--accent-contrast);
+}
+
+[data-theme] .bg-cyan-500\/10,
+[data-theme] .bg-cyan-500\/15,
+[data-theme] .bg-cyan-500\/20 {
+  background-color: var(--accent-soft);
+}
+
+[data-theme] .border-cyan-500\/20,
+[data-theme] .border-cyan-500\/30,
+[data-theme] .border-cyan-500\/40,
+[data-theme] .hover\:border-cyan-500\/40:hover,
+[data-theme] .hover\:border-cyan-500\/50:hover,
+[data-theme] .focus\:border-cyan-500:focus {
+  border-color: var(--accent);
+}
+
+[data-theme] .bg-slate-800 {
+  background-color: var(--bg-elevated);
+}
+
+/* Light-mode legibility for status badges & alert banners */
+[data-theme="light"] .text-rose-400,
+[data-theme="light"] .text-rose-300 {
+  color: var(--status-critical);
+}
+
+[data-theme="light"] .text-rose-200\/80 {
+  color: #991B1B;
+}
+
+[data-theme="light"] .text-orange-400 {
+  color: var(--status-high);
+}
+
+[data-theme="light"] .text-amber-400,
+[data-theme="light"] .text-amber-300 {
+  color: var(--status-medium);
+}
+
+[data-theme="light"] .text-emerald-400,
+[data-theme="light"] .text-emerald-300 {
+  color: var(--status-safe);
+}
+
+[data-theme="light"] .text-purple-300 {
+  color: #6D28D9;
+}
+
+[data-theme="light"] .shadow-2xl {
+  box-shadow: 0 12px 32px -12px rgba(15, 23, 42, 0.16);
+}
+
+[data-theme="light"] input::placeholder,
+[data-theme="light"] textarea::placeholder {
+  color: var(--text-muted);
 }
 
 @layer components {
