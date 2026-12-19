@@ -23,7 +23,7 @@
   <img src="https://img.shields.io/badge/FastAPI-009688?style=flat-square&logo=fastapi&logoColor=white" />
   <img src="https://img.shields.io/badge/PostgreSQL-316192?style=flat-square&logo=postgresql&logoColor=white" />
   <img src="https://img.shields.io/badge/Redis-DC382D?style=flat-square&logo=redis&logoColor=white" />
-  <img src="https://img.shields.io/badge/OpenAI-412991?style=flat-square&logo=openai&logoColor=white" />
+  <img src="https://img.shields.io/badge/Groq_AI-F55036?style=flat-square&logo=lightning&logoColor=white" />
   <img src="https://img.shields.io/badge/VirusTotal-394EFF?style=flat-square&logo=virustotal&logoColor=white" />
 </p>
 
@@ -42,11 +42,19 @@
 
 ## 🌐 Platform Overview
 
-**CyberGuard AI** is a full-stack, dark-mode **Security Operations Center (SOC) & Threat Intelligence SaaS Platform** built to unify vulnerability scanning, live event monitoring, IOC enrichment, digital forensics, phishing analysis, and AI-assisted incident triage inside one cohesive interface.
+**CyberGuard AI** is a full-stack, multi-theme **Security Operations Center (SOC) & Threat Intelligence SaaS Platform** built to unify vulnerability scanning, live event monitoring, IOC enrichment, digital forensics, phishing analysis, and AI-assisted incident triage inside one cohesive interface.
 
-Designed with enterprise aesthetics inspired by **Linear, Vercel, CrowdStrike, and Grafana**, it replaces fragmented security scripts with a responsive, production-ready workspace secured by **JWT authentication, Cloudflare Turnstile CAPTCHA, and 6-digit email OTP verification**.
+Designed with enterprise aesthetics inspired by **Linear, Vercel, CrowdStrike, and Grafana**, it replaces fragmented security scripts with a responsive, production-ready workspace featuring a **split-screen auth showcase**, **7 appearance modes**, **JWT authentication with Cloudflare Turnstile CAPTCHA**, **6-digit email OTP verification**, and **self-service password reset**.
 
 > **Live Platform:** [https://cyberguard-ai-steel.vercel.app](https://cyberguard-ai-steel.vercel.app)
+
+### ✨ Latest Platform Highlights
+
+- **Groq-Powered AI Security Assistant:** Migrated to an OpenAI-compatible client driven by `AI_API_KEY`, `AI_BASE_URL` (`https://api.groq.com/openai/v1`), and `AI_MODEL` (`openai/gpt-oss-20b`) for fast triage, remediation guidance, and phishing analysis.
+- **7 Appearance Modes:** Switch effortlessly from the top navbar or Settings between **Dark (default)**, **Light**, **System (Auto)**, **Dim**, **High Contrast**, **Terminal (CLI)**, and **OLED Black**—powered by semantic CSS custom properties (`data-theme`) with zero-flash `localStorage` persistence (`cyberguard-theme`).
+- **Modern Typography:** Pairs **Inter** (with `tabular-nums` for crisp KPI alignment) with **JetBrains Mono** for raw logs, IP addresses, SHA-256 hashes, code blocks, and Terminal mode.
+- **Split-Screen Auth Showcase:** Redesigned responsive login experience presenting the 6 core SOC modules alongside the sign-in form, protected by JWT auth, Cloudflare Turnstile CAPTCHA, and 6-digit SMTP email verification.
+- **Self-Service Password Reset:** End-to-end 6-digit recovery code flow (`POST /api/auth/forgot-password` and `POST /api/auth/reset-password`) with anti-enumeration responses, hashed expiring codes (15 min), and automatic refresh-token revocation.
 
 ---
 
@@ -120,8 +128,9 @@ Designed with enterprise aesthetics inspired by **Linear, Vercel, CrowdStrike, a
 
 | Module | Capability |
 | :--- | :--- |
-| **Command Center** | Real-time security posture gauge, threat trend charts, KPIs, and recent scan history |
-| **Authentication** | Animated network-node login/signup with Cloudflare Turnstile & email OTP verification |
+| **Command Center** | Real-time security posture gauge, threat trend charts, KPIs (`tabular-nums`), and recent scan history |
+| **Split-Screen Auth** | Enterprise two-column login showcasing 6 core modules with Cloudflare Turnstile, email OTP & password reset |
+| **Theme Engine** | 7 appearance modes (`Dark`, `Light`, `System`, `Dim`, `High Contrast`, `Terminal`, `OLED Black`) |
 | **Global Search** | Instant `Cmd / Ctrl + K` command palette to jump across modules and telemetry |
 
 ---
@@ -198,10 +207,11 @@ Designed with enterprise aesthetics inspired by **Linear, Vercel, CrowdStrike, a
       </ul>
     </td>
     <td width="50%" valign="top">
-      <h3>🤖 AI Security Assistant</h3>
+      <h3>🤖 AI Security Assistant (Groq)</h3>
       <ul>
-        <li>Context-aware SOC copilot powered by OpenAI</li>
-        <li>Prompt chips for CVE analysis, UFW rules & SSH triage</li>
+        <li>OpenAI-compatible SOC copilot powered by <b>Groq</b> (<code>openai/gpt-oss-20b</code>)</li>
+        <li>Configurable via <code>AI_API_KEY</code>, <code>AI_BASE_URL</code> &amp; <code>AI_MODEL</code></li>
+        <li>Prompt chips for CVE analysis, UFW rules &amp; SSH triage</li>
         <li>Syntax-formatted code blocks with one-click copy</li>
       </ul>
     </td>
@@ -219,9 +229,9 @@ flowchart LR
     C --> D[(PostgreSQL\nNeon DB)]
     C --> E[(Redis Cache\n/ Memory Fallback)]
     C --> F[Cloudflare Turnstile\nSiteverify API]
-    C --> G[Gmail SMTP\n6-Digit Email OTP]
+    C --> G[SMTP / Email API\nOTP & Password Reset]
     C --> H[VirusTotal API\nIOC Enrichment]
-    C --> I[OpenAI API\nAI Security Copilot]
+    C --> I[Groq API\nAI Security Copilot]
 ```
 
 ---
@@ -261,11 +271,13 @@ SECRET_KEY=replace_with_a_strong_random_secret
 ENVIRONMENT=development
 DEBUG=true
 
-# Integrations
-OPENAI_API_KEY=your_openai_api_key
-VIRUSTOTAL_API_KEY=your_virustotal_api_key
+# Integrations (Groq OpenAI-compatible AI & VirusTotal)
+AI_API_KEY=your_groq_api_key
+AI_BASE_URL=https://api.groq.com/openai/v1
+AI_MODEL=openai/gpt-oss-20b
+VIRUS_TOTAL_API_KEY=your_virustotal_api_key
 
-# Cloudflare Turnstile & Email Verification
+# Cloudflare Turnstile & Email Verification / Password Reset
 TURNSTILE_SECRET_KEY=your_cloudflare_turnstile_secret_key
 SMTP_SERVER=smtp.gmail.com
 SMTP_PORT=587
@@ -290,7 +302,7 @@ cp .env.example .env
 
 Edit `frontend/.env`:
 ```env
-VITE_API_BASE_URL=http://127.0.0.1:8000
+VITE_API_URL=http://127.0.0.1:8000
 VITE_TURNSTILE_SITE_KEY=your_cloudflare_turnstile_site_key
 ```
 
@@ -306,8 +318,8 @@ Open **`http://localhost:5173`** in your browser.
 
 | Layer | Host | Key Environment Variables |
 | :--- | :--- | :--- |
-| **Frontend** | **Vercel** | `VITE_API_BASE_URL`, `VITE_TURNSTILE_SITE_KEY` |
-| **Backend** | **Render** | `DATABASE_URL`, `REDIS_URL`, `SECRET_KEY`, `ENVIRONMENT=production`, `DEBUG=false`, `OPENAI_API_KEY`, `VIRUSTOTAL_API_KEY`, `TURNSTILE_SECRET_KEY`, `SMTP_SERVER`, `SMTP_PORT`, `SMTP_SENDER`, `SMTP_PASSWORD`, `FRONTEND_URL` |
+| **Frontend** | **Vercel** | `VITE_API_URL`, `VITE_TURNSTILE_SITE_KEY` |
+| **Backend** | **Render** | `DATABASE_URL`, `REDIS_URL`, `SECRET_KEY`, `ENVIRONMENT=production`, `DEBUG=false`, `AI_API_KEY`, `AI_BASE_URL`, `AI_MODEL`, `VIRUS_TOTAL_API_KEY`, `TURNSTILE_SECRET_KEY`, `SMTP_SERVER`, `SMTP_PORT`, `SMTP_SENDER`, `SMTP_PASSWORD`, `FRONTEND_URL` |
 | **Database** | **Neon (PostgreSQL)** | Pooled PostgreSQL connection string (`sslmode=require`) |
 
 > **CORS Note:** Ensure your FastAPI `CORSMiddleware` allows both `http://localhost:5173` / `5174` and your live Vercel domain (`https://cyberguard-ai-steel.vercel.app`).
@@ -318,7 +330,8 @@ Open **`http://localhost:5173`** in your browser.
 
 * **Zero-Trust Auth:** Passwords hashed with `bcrypt`, short-lived JWT access tokens + refresh token rotation.
 * **Bot Protection:** Server-side **Cloudflare Turnstile** verification enforced on login and signup.
-* **Email Verification:** 6-digit expiring OTP codes sent via TLS SMTP before activating new accounts.
+* **Email Verification:** 6-digit expiring OTP codes sent via TLS SMTP (or Brevo/Resend HTTPS API) before activating new accounts.
+* **Self-Service Password Reset:** Anti-enumeration `POST /api/auth/forgot-password` and `POST /api/auth/reset-password` flow using SHA-256-hashed 6-digit recovery codes (15-min expiry) that automatically revoke all existing refresh tokens on reset.
 * **Secret Hygiene:** All API keys stay strictly on the backend and are excluded via `.gitignore`.
 
 ---
