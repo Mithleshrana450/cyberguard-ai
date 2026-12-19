@@ -52,11 +52,71 @@ Designed with enterprise aesthetics inspired by **Linear, Vercel, CrowdStrike, a
 
 ## 📸 Interface Preview
 
-> *Replace the placeholder path below with your actual screenshot stored at `docs/dashboard.png`.*
+### Security Operations Overview
+![Security Operations Overview](docs/screenshots/Overview.png)
 
-```text
-![CyberGuard AI Dashboard](docs/dashboard.png)
-```
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <b>Website Vulnerability Scanner</b><br/>
+      <img src="docs/screenshots/Security_Scanner.png" alt="Website Vulnerability Scanner" width="100%" />
+    </td>
+    <td width="50%" align="center">
+      <b>Mini SIEM</b><br/>
+      <img src="docs/screenshots/Mini_SIEM.png" alt="Mini SIEM" width="100%" />
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <b>Threat Intelligence</b><br/>
+      <img src="docs/screenshots/Threat_Intelligence.png" alt="Threat Intelligence" width="100%" />
+    </td>
+    <td width="50%" align="center">
+      <b>Digital Forensics Workspace</b><br/>
+      <img src="docs/screenshots/Digital_Forensics.png" alt="Digital Forensics Workspace" width="100%" />
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <b>Phishing Detection</b><br/>
+      <img src="docs/screenshots/Phising_Detection.png" alt="Phishing Detection" width="100%" />
+    </td>
+    <td width="50%" align="center">
+      <b>Network Monitoring</b><br/>
+      <img src="docs/screenshots/Network_monitoring.png" alt="Network Monitoring" width="100%" />
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <b>AI Security Assistant</b><br/>
+      <img src="docs/screenshots/AI_Security_Scanner.png" alt="AI Security Assistant" width="100%" />
+    </td>
+    <td width="50%" align="center">
+      <b>Incident Management</b><br/>
+      <img src="docs/screenshots/Incident_Management.png" alt="Incident Management" width="100%" />
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <b>Security Reports</b><br/>
+      <img src="docs/screenshots/Security_Report.png" alt="Security Reports" width="100%" />
+    </td>
+    <td width="50%" align="center">
+      <b>Security Analytics</b><br/>
+      <img src="docs/screenshots/Security_analyics.png" alt="Security Analytics" width="100%" />
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <b>Administration &amp; RBAC</b><br/>
+      <img src="docs/screenshots/Administration_.png" alt="Administration and RBAC" width="100%" />
+    </td>
+    <td width="50%" align="center">
+      <b>Platform Settings</b><br/>
+      <img src="docs/screenshots/Platform_Settings.png" alt="Platform Settings" width="100%" />
+    </td>
+  </tr>
+</table>
 
 | Module | Capability |
 | :--- | :--- |
