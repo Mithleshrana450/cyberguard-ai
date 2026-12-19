@@ -104,3 +104,59 @@ def test_chat_passes_context_summary_to_ai_call(mock_reply, client):
     call_args = mock_reply.call_args
     context_summary_arg = call_args[0][0]
     assert "security context" in context_summary_arg.lower()
+
+
+def test_ai_client_uses_groq_config_and_strips_trailing_slash(monkeypatch):
+    from app.core.config import settings
+    from app.services import ai_client, assistant_ai
+
+    captured = {}
+
+    class FakeResp:
+        status_code = 200
+        text = '{"choices":[{"message":{"content":"Groq reply"}}]}'
+
+        def json(self):
+            return {"choices": [{"message": {"content": "Groq reply"}}]}
+
+    def fake_post(url, headers=None, json=None, timeout=None):
+        captured["url"] = url
+        captured["headers"] = headers
+        captured["json"] = json
+        return FakeResp()
+
+    monkeypatch.setattr(settings, "AI_API_KEY", "gsk_test_key")
+    monkeypatch.setattr(settings, "AI_BASE_URL", "https://api.groq.com/openai/v1/")
+    monkeypatch.setattr(settings, "AI_MODEL", "openai/gpt-oss-20b")
+    monkeypatch.setattr(ai_client.requests, "post", fake_post)
+
+    reply = assistant_ai.generate_assistant_reply("context", [{"role": "user", "content": "hi"}])
+    assert reply == "Groq reply"
+    assert captured["url"] == "https://api.groq.com/openai/v1/chat/completions"
+    assert captured["headers"]["Authorization"] == "Bearer gsk_test_key"
+    assert captured["json"]["model"] == "openai/gpt-oss-20b"
+
+
+def test_ai_client_logs_and_returns_helpful_error_on_non_200(monkeypatch):
+    import pytest
+    from fastapi import HTTPException
+    from app.core.config import settings
+    from app.services import ai_client, assistant_ai
+
+    class FakeErrorResp:
+        status_code = 429
+        text = '{"error":{"message":"Rate limit reached"}}'
+
+        def json(self):
+            return {"error": {"message": "Rate limit reached"}}
+
+    monkeypatch.setattr(settings, "AI_API_KEY", "")
+    monkeypatch.setattr(settings, "OPENAI_API_KEY", "sk-fallback")
+    monkeypatch.setattr(ai_client.requests, "post", lambda *a, **kw: FakeErrorResp())
+
+    with pytest.raises(HTTPException) as exc_info:
+        assistant_ai.generate_assistant_reply("context", [{"role": "user", "content": "hi"}])
+    assert exc_info.value.status_code == 502
+    assert "429" in exc_info.value.detail
+    assert "Rate limit reached" in exc_info.value.detail
+

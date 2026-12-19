@@ -59,9 +59,11 @@ class Settings(BaseSettings):
     # a clear "not configured" error instead of crashing.
     VIRUSTOTAL_API_KEY: str = ""
 
-    # --- AI Security Assistant / Phishing Detection (Module 7) ---
-    # Paid API, small usage-based cost. Empty string means the app falls
-    # back to heuristics-only phishing analysis rather than crashing.
+    # --- AI Security Assistant / Phishing Detection (Groq / OpenAI-compatible) ---
+    # Uses Groq by default; falls back to OPENAI_API_KEY only if AI_API_KEY is unset.
+    AI_API_KEY: str = ""
+    AI_BASE_URL: str = "https://api.groq.com/openai/v1"
+    AI_MODEL: str = "openai/gpt-oss-20b"
     OPENAI_API_KEY: str = ""
 
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")

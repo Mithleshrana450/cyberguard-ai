@@ -2653,7 +2653,7 @@ export default function App() {
                             <div className="bg-[#0B1120] border border-[#1E293B] rounded-xl p-5 space-y-3 text-xs">
                                 <div className="font-semibold text-white">External Integrations (Configured via Server Environment)</div>
                                 <div className="flex justify-between text-slate-400 font-mono"><span>VirusTotal API</span><span>VIRUSTOTAL_API_KEY</span></div>
-                                <div className="flex justify-between text-slate-400 font-mono"><span>OpenAI API</span><span>OPENAI_API_KEY</span></div>
+                                <div className="flex justify-between text-slate-400 font-mono"><span>AI Provider (Groq / OpenAI-compatible)</span><span>AI_API_KEY</span></div>
                             </div>
                         </div>
                     )}

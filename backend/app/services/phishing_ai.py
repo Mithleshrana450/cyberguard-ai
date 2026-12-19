@@ -1,10 +1,8 @@
 """
 AI-generated phishing explanation.
 
-Called via `requests` directly against OpenAI's REST API, rather than the
-official `openai` SDK - keeps the dependency footprint identical to
-Module 5's VirusTotal integration (one `requests` call, mockable in tests
-the same way) instead of introducing a second, differently-versioned SDK.
+Called via our shared `ai_client` against the configured OpenAI-compatible REST
+API (Groq by default), keeping the dependency footprint minimal and easily mockable.
 
 This function is intentionally BEST-EFFORT: any failure (no API key,
 network issue, rate limit) returns None rather than raising, so a
@@ -12,11 +10,15 @@ phishing analysis is never blocked by the AI layer being unavailable -
 the heuristic findings alone are still a complete, useful result.
 """
 
-import requests
+import logging
+
+from fastapi import HTTPException
 
 from app.core.config import settings
+from app.services.ai_client import request_chat_completion
 
-OPENAI_URL = "https://api.openai.com/v1/chat/completions"
+logger = logging.getLogger(__name__)
+
 REQUEST_TIMEOUT = 15
 
 SYSTEM_PROMPT = (
@@ -28,31 +30,24 @@ SYSTEM_PROMPT = (
 
 
 def generate_explanation(findings_summary: str, risk_score: int) -> str | None:
-    if not settings.OPENAI_API_KEY:
+    if not (settings.AI_API_KEY or settings.OPENAI_API_KEY or "").strip():
         return None
 
+    messages = [
+        {"role": "system", "content": SYSTEM_PROMPT},
+        {
+            "role": "user",
+            "content": f"Risk score: {risk_score}/100\nFindings:\n{findings_summary}",
+        },
+    ]
+
     try:
-        response = requests.post(
-            OPENAI_URL,
-            headers={
-                "Authorization": f"Bearer {settings.OPENAI_API_KEY}",
-                "Content-Type": "application/json",
-            },
-            json={
-                "model": "gpt-4o-mini",
-                "messages": [
-                    {"role": "system", "content": SYSTEM_PROMPT},
-                    {
-                        "role": "user",
-                        "content": f"Risk score: {risk_score}/100\nFindings:\n{findings_summary}",
-                    },
-                ],
-                "max_tokens": 200,
-                "temperature": 0.3,
-            },
+        return request_chat_completion(
+            messages,
+            max_tokens=200,
+            temperature=0.3,
             timeout=REQUEST_TIMEOUT,
         )
-        response.raise_for_status()
-        return response.json()["choices"][0]["message"]["content"].strip()
-    except (requests.RequestException, KeyError, IndexError):
+    except HTTPException as exc:
+        logger.warning("Best-effort phishing AI explanation skipped: %s", exc.detail)
         return None

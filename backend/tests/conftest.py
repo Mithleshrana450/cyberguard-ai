@@ -109,6 +109,8 @@ def setup_db(request, monkeypatch):
     monkeypatch.setattr(settings, "BREVO_API_KEY", "")
     monkeypatch.setattr(settings, "RESEND_API_KEY", "")
     monkeypatch.setattr(settings, "SMTP_SERVER", "")
+    monkeypatch.setattr(settings, "AI_API_KEY", "")
+    monkeypatch.setattr(settings, "OPENAI_API_KEY", "")
 
     if request.module.__name__ != "tests.test_auth":
         from app.services import auth_service
