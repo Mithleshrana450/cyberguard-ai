@@ -20,9 +20,11 @@ from app.core.turnstile import verify_turnstile_token
 from app.db.session import get_db
 from app.models.user import User
 from app.schemas.auth import (
+    ForgotPasswordRequest,
     MessageResponse,
     RefreshRequest,
     ResendVerificationRequest,
+    ResetPasswordRequest,
     TokenResponse,
     UserCreate,
     UserLogin,
@@ -56,6 +58,18 @@ def resend_verification(
 ):
     auth_service.resend_verification_code(db, redis_client, payload.email)
     return MessageResponse(message="If the account exists and is unverified, a new verification code has been sent.")
+
+
+@router.post("/forgot-password", response_model=MessageResponse)
+def forgot_password(payload: ForgotPasswordRequest, db: Session = Depends(get_db)):
+    auth_service.request_password_reset(db, payload.email)
+    return MessageResponse(message="If an account exists for that email, a reset code has been sent.")
+
+
+@router.post("/reset-password", response_model=MessageResponse)
+def reset_password(payload: ResetPasswordRequest, db: Session = Depends(get_db)):
+    auth_service.reset_password_with_code(db, payload.email, payload.code, payload.new_password)
+    return MessageResponse(message="Password updated successfully. You may now sign in.")
 
 
 @router.post("/login", response_model=TokenResponse)

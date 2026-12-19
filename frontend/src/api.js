@@ -173,6 +173,20 @@ export async function resendVerification(email) {
     });
 }
 
+export async function forgotPassword(email) {
+    return apiRequest('/api/auth/forgot-password', {
+        method: 'POST',
+        body: JSON.stringify({ email }),
+    });
+}
+
+export async function resetPassword(email, code, newPassword) {
+    return apiRequest('/api/auth/reset-password', {
+        method: 'POST',
+        body: JSON.stringify({ email, code, new_password: newPassword }),
+    });
+}
+
 export async function fetchCurrentUser() {
     return apiRequest('/api/v1/auth/me', { method: 'GET' });
 }

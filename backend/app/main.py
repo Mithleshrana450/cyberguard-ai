@@ -44,6 +44,10 @@ def _ensure_user_verification_columns(engine) -> None:
             conn.execute(text("ALTER TABLE users ADD COLUMN verification_code VARCHAR(64)"))
         if "verification_expires_at" not in existing_cols:
             conn.execute(text(f"ALTER TABLE users ADD COLUMN verification_expires_at {ts_type}"))
+        if "reset_code" not in existing_cols:
+            conn.execute(text("ALTER TABLE users ADD COLUMN reset_code VARCHAR(64)"))
+        if "reset_expires_at" not in existing_cols:
+            conn.execute(text(f"ALTER TABLE users ADD COLUMN reset_expires_at {ts_type}"))
 
 
 @asynccontextmanager

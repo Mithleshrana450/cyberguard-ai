@@ -12,6 +12,8 @@ import {
     registerUser,
     verifyEmail,
     resendVerification,
+    forgotPassword,
+    resetPassword,
     fetchCurrentUser,
     logoutUser,
     TOKEN_KEY,
@@ -366,8 +368,10 @@ function AuthView({ onLoginSuccess }) {
     const [resendCooldown, setResendCooldown] = useState(0);
     const [email, setEmail] = useState('');
     const [password, setPassword] = useState('');
+    const [confirmPassword, setConfirmPassword] = useState('');
     const [name, setName] = useState('');
     const [verifyCode, setVerifyCode] = useState('');
+    const [resetCode, setResetCode] = useState('');
     const [turnstileToken, setTurnstileToken] = useState('');
     const [turnstileReset, setTurnstileReset] = useState(0);
     const [showVerifyLink, setShowVerifyLink] = useState(false);
@@ -470,12 +474,51 @@ function AuthView({ onLoginSuccess }) {
         }
 
         if (mode === 'forgot') {
-            setErr('Self-service password reset is not enabled. Contact your SOC administrator.');
+            setLoading(true);
+            try {
+                const res = await forgotPassword(trimmedEmail);
+                setResetCode('');
+                setPassword('');
+                setConfirmPassword('');
+                setMode('reset');
+                setMsg(res?.message || 'If an account exists for that email, a reset code has been sent.');
+            } catch (error) {
+                setErr(error?.message || 'Unable to request a password reset code. Please try again.');
+            } finally {
+                setLoading(false);
+            }
             return;
         }
 
         if (mode === 'reset') {
-            setErr('Password reset tokens are managed by your SOC administrator.');
+            const cleanCode = resetCode.trim();
+            if (!/^\d{6}$/.test(cleanCode)) {
+                setErr('Please enter the 6-digit recovery code from your email.');
+                return;
+            }
+            if (password.length < 8) {
+                setErr('New password must be at least 8 characters long.');
+                return;
+            }
+            if (password !== confirmPassword) {
+                setErr('New password and confirmation do not match.');
+                return;
+            }
+            setLoading(true);
+            try {
+                const res = await resetPassword(trimmedEmail, cleanCode, password);
+                setResetCode('');
+                setPassword('');
+                setConfirmPassword('');
+                setShowPass(false);
+                resetCaptcha();
+                setMode('login');
+                setMsg(res?.message || 'Password updated successfully. You may now sign in.');
+            } catch (error) {
+                setErr(error?.message || 'Failed to reset password. Please check the code and try again.');
+            } finally {
+                setLoading(false);
+            }
             return;
         }
 
@@ -712,14 +755,14 @@ function AuthView({ onLoginSuccess }) {
                             {mode === 'register' && 'Create Analyst Account'}
                             {mode === 'verify' && 'Verify Your Email'}
                             {mode === 'forgot' && 'Reset your password'}
-                            {mode === 'reset' && 'Set a new password'}
+                            {mode === 'reset' && 'Enter Reset Code'}
                         </h3>
                         <p className="text-xs text-slate-400 mb-6">
                             {mode === 'login' && 'Zero-trust SSO & JWT authentication protected.'}
                             {mode === 'register' && 'Request access to your organization security tenant.'}
                             {mode === 'verify' && 'Enter the 6-digit security code sent to your inbox.'}
-                            {mode === 'forgot' && 'Enter your work email to receive a recovery token.'}
-                            {mode === 'reset' && 'Choose a strong password with 12+ characters.'}
+                            {mode === 'forgot' && 'Enter your work email to receive a 6-digit recovery code.'}
+                            {mode === 'reset' && 'Enter your 6-digit recovery code and choose a new password.'}
                         </p>
 
                         {err && (
@@ -766,6 +809,25 @@ function AuthView({ onLoginSuccess }) {
                                 </div>
                             )}
 
+                            {mode === 'reset' && (
+                                <div>
+                                    <div className="flex items-center justify-between mb-1.5">
+                                        <label className="text-xs font-medium text-slate-300">6-Digit Recovery Code</label>
+                                        <span className="text-[11px] font-mono text-slate-400">Expires in 15m</span>
+                                    </div>
+                                    <input
+                                        type="text"
+                                        inputMode="numeric"
+                                        maxLength={6}
+                                        value={resetCode}
+                                        onChange={(e) => setResetCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                                        required
+                                        placeholder="000000"
+                                        className="w-full px-3.5 py-3 rounded-lg bg-[#060A12] border border-[#1E293B] text-lg text-center tracking-[0.45em] text-cyan-300 font-mono placeholder-slate-600 focus:outline-none focus:border-cyan-500 transition"
+                                    />
+                                </div>
+                            )}
+
                             {(mode === 'login' || mode === 'register' || mode === 'reset') && (
                                 <div>
                                     <div className="flex items-center justify-between mb-1.5">
@@ -783,6 +845,19 @@ function AuthView({ onLoginSuccess }) {
                                 </div>
                             )}
 
+                            {mode === 'reset' && (
+                                <div>
+                                    <label className="block text-xs font-medium text-slate-300 mb-1.5">Confirm New Password</label>
+                                    <input
+                                        type={showPass ? 'text' : 'password'}
+                                        value={confirmPassword}
+                                        onChange={(e) => setConfirmPassword(e.target.value)}
+                                        required
+                                        className="w-full px-3.5 py-2.5 rounded-lg bg-[#060A12] border border-[#1E293B] text-sm text-white font-mono focus:outline-none focus:border-cyan-500 transition"
+                                    />
+                                </div>
+                            )}
+
                             {(mode === 'login' || mode === 'register') && (
                                 <TurnstileWidget
                                     siteKey={TURNSTILE_SITE_KEY}
@@ -793,15 +868,20 @@ function AuthView({ onLoginSuccess }) {
 
                             <button
                                 type="submit"
-                                disabled={loading || ((mode === 'login' || mode === 'register') && captchaPending) || (mode === 'verify' && verifyCode.length !== 6)}
+                                disabled={
+                                    loading ||
+                                    ((mode === 'login' || mode === 'register') && captchaPending) ||
+                                    (mode === 'verify' && verifyCode.length !== 6) ||
+                                    (mode === 'reset' && resetCode.length !== 6)
+                                }
                                 className="w-full py-2.5 px-4 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-[#060A12] font-semibold text-sm flex items-center justify-center gap-2 transition cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
                             >
                                 {loading ? <RefreshCw className="w-4 h-4 animate-spin" /> : mode === 'verify' ? <ShieldCheck className="w-4 h-4" /> : <Lock className="w-4 h-4" />}
                                 {mode === 'login' && (loading ? 'Authenticating...' : 'Enter SOC Workspace')}
                                 {mode === 'register' && (loading ? 'Provisioning...' : 'Create Account')}
                                 {mode === 'verify' && (loading ? 'Verifying...' : 'Verify Account')}
-                                {mode === 'forgot' && 'Send Reset Link'}
-                                {mode === 'reset' && 'Update Password'}
+                                {mode === 'forgot' && (loading ? 'Sending...' : 'Send Reset Code')}
+                                {mode === 'reset' && (loading ? 'Updating...' : 'Update Password')}
                             </button>
 
                             {mode === 'verify' && (

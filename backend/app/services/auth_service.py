@@ -9,20 +9,25 @@ requests and calls these functions. This means:
 """
 
 import hashlib
+import logging
 import secrets
 import uuid
 from datetime import datetime, timedelta, timezone
 
 from fastapi import HTTPException, status
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.core.security import create_access_token, hash_password, verify_password
 from app.models.refresh_token import RefreshToken
 from app.models.user import User, UserRole
-from app.services.email_service import send_verification_email
+from app.services.email_service import send_password_reset_email, send_verification_email
+
+logger = logging.getLogger(__name__)
 
 VERIFICATION_CODE_TTL_MINUTES = 15
+RESET_CODE_TTL_MINUTES = 15
 RESEND_COOLDOWN_SECONDS = 60
 RESEND_MAX_PER_WINDOW = 5
 RESEND_WINDOW_SECONDS = 900
@@ -30,6 +35,10 @@ RESEND_WINDOW_SECONDS = 900
 
 def _generate_verification_code() -> str:
     return f"{secrets.randbelow(1_000_000):06d}"
+
+
+def _hash_code(code: str) -> str:
+    return hashlib.sha256(code.encode("utf-8")).hexdigest()
 
 
 def _normalize_utc(dt: datetime) -> datetime:
@@ -236,3 +245,56 @@ def resend_verification_code(db: Session, redis_client, email: str) -> None:
     user.verification_expires_at = datetime.now(timezone.utc) + timedelta(minutes=VERIFICATION_CODE_TTL_MINUTES)
     db.commit()
     send_verification_email(user.email, user.full_name, code)
+
+
+def request_password_reset(db: Session, email: str) -> None:
+    """
+    Generate and email a 6-digit password reset code if the account exists.
+    Never raises for missing accounts so callers cannot enumerate users.
+    """
+    normalized = email.strip().lower()
+    user = db.query(User).filter(func.lower(User.email) == normalized).first()
+    if not user or not user.is_active:
+        return
+
+    code = _generate_verification_code()
+    user.reset_code = _hash_code(code)
+    user.reset_expires_at = datetime.now(timezone.utc) + timedelta(minutes=RESET_CODE_TTL_MINUTES)
+    db.commit()
+
+    try:
+        send_password_reset_email(user.email, user.full_name, code)
+    except Exception as exc:
+        logger.warning("Failed to deliver password reset email to %s: %s", user.email, exc)
+
+
+def reset_password_with_code(db: Session, email: str, code: str, new_password: str) -> None:
+    """Verify the 6-digit reset code, update the password, and revoke existing sessions."""
+    normalized = email.strip().lower()
+    user = db.query(User).filter(func.lower(User.email) == normalized).first()
+    if not user or not user.is_active:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Invalid or expired reset code.")
+
+    if not user.reset_code or not user.reset_expires_at:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Invalid or expired reset code.")
+
+    if _normalize_utc(user.reset_expires_at) < datetime.now(timezone.utc):
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            "Reset code has expired. Please request a new code.",
+        )
+
+    if not secrets.compare_digest(user.reset_code, _hash_code(code.strip())):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Invalid or expired reset code.")
+
+    user.hashed_password = hash_password(new_password)
+    user.reset_code = None
+    user.reset_expires_at = None
+
+    # Revoke all active refresh tokens for this user so old sessions cannot be reused.
+    db.query(RefreshToken).filter(
+        RefreshToken.user_id == user.id,
+        RefreshToken.revoked.is_(False),
+    ).update({"revoked": True}, synchronize_session=False)
+
+    db.commit()
