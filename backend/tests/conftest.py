@@ -106,6 +106,8 @@ def setup_db(request, monkeypatch):
 
     monkeypatch.setattr(settings, "ENVIRONMENT", "test")
     monkeypatch.setattr(settings, "TURNSTILE_SECRET_KEY", "")
+    monkeypatch.setattr(settings, "BREVO_API_KEY", "")
+    monkeypatch.setattr(settings, "RESEND_API_KEY", "")
     monkeypatch.setattr(settings, "SMTP_SERVER", "")
 
     if request.module.__name__ != "tests.test_auth":

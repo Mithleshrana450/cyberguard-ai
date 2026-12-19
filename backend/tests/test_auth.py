@@ -221,3 +221,30 @@ def test_turnstile_enforced_when_secret_configured(client, monkeypatch):
         },
     )
     assert login_ok.status_code == 200
+
+
+def test_brevo_https_email_delivery_on_register(client, monkeypatch):
+    from app.core.config import settings
+    from app.services import email_service
+
+    sent = []
+
+    class FakeResp:
+        def raise_for_status(self):
+            return None
+
+    def fake_post(url, headers=None, json=None, timeout=None):
+        sent.append((url, headers, json))
+        return FakeResp()
+
+    monkeypatch.setattr(settings, "BREVO_API_KEY", "xkeysib-test-key")
+    monkeypatch.setattr(settings, "SMTP_SENDER", "sender@example.com")
+    monkeypatch.setattr(email_service.requests, "post", fake_post)
+
+    res = client.post("/api/v1/auth/register", json=TEST_USER)
+    assert res.status_code == 201
+    assert len(sent) == 1
+    assert sent[0][0] == email_service.BREVO_API_URL
+    assert sent[0][1]["api-key"] == "xkeysib-test-key"
+    assert sent[0][2]["to"][0]["email"] == TEST_USER["email"]
+

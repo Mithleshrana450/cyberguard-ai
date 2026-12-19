@@ -1,4 +1,4 @@
-"""SMTP email helper for account verification."""
+"""Email delivery helper for account verification (HTTPS APIs + SMTP fallback)."""
 
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
@@ -8,10 +8,14 @@ import smtplib
 import ssl
 
 from fastapi import HTTPException, status
+import requests
 
 from app.core.config import settings
 
 logger = logging.getLogger(__name__)
+
+BREVO_API_URL = "https://api.brevo.com/v3/smtp/email"
+RESEND_API_URL = "https://api.resend.com/emails"
 
 
 def _build_verification_html(full_name: str, code: str) -> str:
@@ -60,39 +64,79 @@ def _build_verification_html(full_name: str, code: str) -> str:
 """
 
 
-def send_verification_email(to_email: str, full_name: str, code: str) -> None:
-    """
-    Sends a 6-digit HTML verification email via SMTP using settings from .env.
-    """
+def _send_via_brevo(to_email: str, full_name: str, subject: str, plain_body: str, html_body: str) -> None:
+    sender = settings.SMTP_SENDER.strip()
+    if not sender:
+        raise HTTPException(
+            status.HTTP_503_SERVICE_UNAVAILABLE,
+            "SMTP_SENDER must be set to your verified Brevo sender email.",
+        )
+
+    try:
+        resp = requests.post(
+            BREVO_API_URL,
+            headers={
+                "api-key": settings.BREVO_API_KEY.strip(),
+                "Content-Type": "application/json",
+                "accept": "application/json",
+            },
+            json={
+                "sender": {"name": settings.APP_NAME, "email": sender},
+                "to": [{"email": to_email, "name": full_name or to_email}],
+                "subject": subject,
+                "htmlContent": html_body,
+                "textContent": plain_body,
+            },
+            timeout=15,
+        )
+        resp.raise_for_status()
+    except requests.RequestException as exc:
+        logger.exception("Brevo email delivery failed for %s: %s", to_email, exc)
+        raise HTTPException(
+            status.HTTP_502_BAD_GATEWAY,
+            "Failed to send verification email via Brevo API.",
+        )
+
+
+def _send_via_resend(to_email: str, subject: str, plain_body: str, html_body: str) -> None:
+    sender = settings.SMTP_SENDER.strip() or f"{settings.APP_NAME} <onboarding@resend.dev>"
+    try:
+        resp = requests.post(
+            RESEND_API_URL,
+            headers={
+                "Authorization": f"Bearer {settings.RESEND_API_KEY.strip()}",
+                "Content-Type": "application/json",
+            },
+            json={
+                "from": sender,
+                "to": [to_email],
+                "subject": subject,
+                "html": html_body,
+                "text": plain_body,
+            },
+            timeout=15,
+        )
+        resp.raise_for_status()
+    except requests.RequestException as exc:
+        logger.exception("Resend email delivery failed for %s: %s", to_email, exc)
+        raise HTTPException(
+            status.HTTP_502_BAD_GATEWAY,
+            "Failed to send verification email via Resend API.",
+        )
+
+
+def _send_via_smtp(to_email: str, subject: str, plain_body: str, html_body: str) -> None:
     server = settings.SMTP_SERVER.strip()
     sender = settings.SMTP_SENDER.strip()
     password = settings.SMTP_PASSWORD
     port = int(settings.SMTP_PORT or 587)
 
-    if not server or not sender or not password:
-        if settings.ENVIRONMENT.lower() == "production":
-            raise HTTPException(
-                status.HTTP_503_SERVICE_UNAVAILABLE,
-                "Email delivery is not configured on the server.",
-            )
-        logger.warning(
-            "SMTP not configured (SMTP_SERVER/SMTP_SENDER/SMTP_PASSWORD); skipping email to %s.",
-            to_email,
-        )
-        return
-
     msg = MIMEMultipart("alternative")
-    msg["Subject"] = "Verify your CyberGuard AI account"
+    msg["Subject"] = subject
     msg["From"] = sender
     msg["To"] = to_email
-
-    plain_body = (
-        f"Hello {full_name or 'Analyst'},\n\n"
-        f"Your CyberGuard AI verification code is: {code}\n"
-        f"This code expires in 15 minutes.\n"
-    )
     msg.attach(MIMEText(plain_body, "plain", "utf-8"))
-    msg.attach(MIMEText(_build_verification_html(full_name, code), "html", "utf-8"))
+    msg.attach(MIMEText(html_body, "html", "utf-8"))
 
     try:
         context = ssl.create_default_context()
@@ -108,8 +152,44 @@ def send_verification_email(to_email: str, full_name: str, code: str) -> None:
                 smtp.login(sender, password)
                 smtp.sendmail(sender, [to_email], msg.as_string())
     except (smtplib.SMTPException, OSError) as exc:
-        logger.exception("Failed to send verification email to %s: %s", to_email, exc)
+        logger.exception("Failed to send verification email via SMTP to %s: %s", to_email, exc)
         raise HTTPException(
             status.HTTP_502_BAD_GATEWAY,
-            "Failed to send verification email. Please check SMTP configuration or try again later.",
+            "Failed to send verification email. Please check email provider configuration.",
         )
+
+
+def send_verification_email(to_email: str, full_name: str, code: str) -> None:
+    """
+    Sends a 6-digit HTML verification email.
+    Prefers HTTPS APIs (Brevo / Resend, works on Render Free Tier) and falls back to SMTP.
+    """
+    subject = "Verify your CyberGuard AI account"
+    plain_body = (
+        f"Hello {full_name or 'Analyst'},\n\n"
+        f"Your CyberGuard AI verification code is: {code}\n"
+        f"This code expires in 15 minutes.\n"
+    )
+    html_body = _build_verification_html(full_name, code)
+
+    if settings.BREVO_API_KEY.strip():
+        _send_via_brevo(to_email, full_name, subject, plain_body, html_body)
+        return
+
+    if settings.RESEND_API_KEY.strip():
+        _send_via_resend(to_email, subject, plain_body, html_body)
+        return
+
+    if settings.SMTP_SERVER.strip() and settings.SMTP_SENDER.strip() and settings.SMTP_PASSWORD:
+        _send_via_smtp(to_email, subject, plain_body, html_body)
+        return
+
+    if settings.ENVIRONMENT.lower() == "production":
+        raise HTTPException(
+            status.HTTP_503_SERVICE_UNAVAILABLE,
+            "Email delivery is not configured on the server.",
+        )
+    logger.warning(
+        "Email delivery not configured (set BREVO_API_KEY, RESEND_API_KEY, or SMTP_*); skipping email to %s.",
+        to_email,
+    )

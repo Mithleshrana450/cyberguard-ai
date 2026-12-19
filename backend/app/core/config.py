@@ -38,7 +38,9 @@ class Settings(BaseSettings):
     # --- Cloudflare Turnstile CAPTCHA ---
     TURNSTILE_SECRET_KEY: str = ""
 
-    # --- SMTP Email Verification ---
+    # --- Email Verification (HTTPS APIs for Render Free Tier + SMTP fallback) ---
+    BREVO_API_KEY: str = ""
+    RESEND_API_KEY: str = ""
     SMTP_SERVER: str = ""
     SMTP_PORT: int = 587
     SMTP_SENDER: str = ""
