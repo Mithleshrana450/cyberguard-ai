@@ -1,248 +1,287 @@
-# 🛡️ CyberGuard AI
+<div align="center">
 
-**An AI-Powered Cybersecurity & Threat Intelligence Platform** — built with clean full-stack architecture featuring JWT authentication with role-based access control (RBAC), passive vulnerability scanning, a Redis-backed brute-force detection SIEM, VirusTotal threat intelligence, digital forensics, phishing heuristics, private-network monitoring, incident management, PDF/CSV reporting, and a context-aware AI security assistant.
+<!-- HERO BANNER -->
+<img src="https://capsule-render.vercel.app/api?type=waving&color=0:060A12,45:0B1120,100:06B6D4&height=210&section=header&text=CyberGuard%20AI&fontSize=56&fontColor=FFFFFF&fontAlignY=38&desc=Enterprise%20AI-Powered%20SOC%20%26%20Threat%20Intelligence%20Platform&descAlignY=62&descSize=17&animation=fadeIn" width="100%" alt="CyberGuard AI Banner" />
 
-<p>
-  <img src="https://img.shields.io/badge/React-18-61DAFB?logo=react&logoColor=black" alt="React 18" />
-  <img src="https://img.shields.io/badge/Vite-5-646CFF?logo=vite&logoColor=white" alt="Vite" />
-  <img src="https://img.shields.io/badge/Tailwind_CSS-3-06B6D4?logo=tailwindcss&logoColor=white" alt="Tailwind CSS" />
-  <img src="https://img.shields.io/badge/FastAPI-009688?logo=fastapi&logoColor=white" alt="FastAPI" />
-  <img src="https://img.shields.io/badge/PostgreSQL-16-4169E1?logo=postgresql&logoColor=white" alt="PostgreSQL" />
-  <img src="https://img.shields.io/badge/Redis-7-DC382D?logo=redis&logoColor=white" alt="Redis" />
-  <img src="https://img.shields.io/badge/License-MIT-green.svg" alt="MIT License" />
+<!-- TYPING SVG -->
+<p align="center">
+  <img src="https://readme-typing-svg.demolab.com?font=JetBrains+Mono&weight=600&size=18&duration=2800&pause=1000&color=06B6D4&center=true&vCenter=true&width=680&lines=Real-Time+Threat+Intelligence+%26+Mini+SIEM;Automated+OWASP+Vulnerability+Scanning;AI-Assisted+Incident+Response+%26+Forensics;Zero-Trust+Auth+with+Turnstile+%26+Email+OTP" alt="Typing SVG" />
 </p>
 
----
+<!-- STATUS & TECH BADGES -->
+<p align="center">
+  <a href="https://cyberguard-ai-steel.vercel.app"><img src="https://img.shields.io/badge/LIVE_DEMO-cyberguard--ai--steel.vercel.app-06B6D4?style=for-the-badge&logo=vercel&logoColor=white" alt="Live Demo" /></a>
+  <img src="https://img.shields.io/badge/VERSION-2.0.0-10B981?style=for-the-badge&logo=semanticrelease&logoColor=white" alt="Version" />
+  <img src="https://img.shields.io/badge/LICENSE-MIT-3B82F6?style=for-the-badge&logo=opensourceinitiative&logoColor=white" alt="License" />
+  <img src="https://img.shields.io/badge/SECURITY-ZERO_TRUST-F43F5E?style=for-the-badge&logo=cloudflare&logoColor=white" alt="Security" />
+</p>
 
-## 📋 Table of Contents
+<p align="center">
+  <img src="https://img.shields.io/badge/React_18-20232A?style=flat-square&logo=react&logoColor=61DAFB" />
+  <img src="https://img.shields.io/badge/Vite-646CFF?style=flat-square&logo=vite&logoColor=white" />
+  <img src="https://img.shields.io/badge/Tailwind_CSS-0F172A?style=flat-square&logo=tailwindcss&logoColor=38BDF8" />
+  <img src="https://img.shields.io/badge/FastAPI-009688?style=flat-square&logo=fastapi&logoColor=white" />
+  <img src="https://img.shields.io/badge/PostgreSQL-316192?style=flat-square&logo=postgresql&logoColor=white" />
+  <img src="https://img.shields.io/badge/Redis-DC382D?style=flat-square&logo=redis&logoColor=white" />
+  <img src="https://img.shields.io/badge/OpenAI-412991?style=flat-square&logo=openai&logoColor=white" />
+  <img src="https://img.shields.io/badge/VirusTotal-394EFF?style=flat-square&logo=virustotal&logoColor=white" />
+</p>
 
-- [Overview & Modules](#-overview--modules)
-- [Tech Stack](#-tech-stack)
-- [Screenshots](#-screenshots)
-- [Quick Start (Local Development)](#-quick-start-local-development)
-- [Docker Compose Setup](#-docker-compose-setup)
-- [Deployment (Vercel + Render)](#-deployment-vercel--render)
-- [Testing](#-testing)
-- [Project Structure](#-project-structure)
-- [Security & Responsible Use](#-security--responsible-use)
-- [License](#-license)
+<p align="center">
+  <a href="#-platform-overview">Overview</a> •
+  <a href="#-core-modules">Modules</a> •
+  <a href="#-system-architecture">Architecture</a> •
+  <a href="#-quick-start">Quick Start</a> •
+  <a href="#-deployment">Deployment</a> •
+  <a href="#-security-hardening">Security</a>
+</p>
 
----
-
-## ✨ Overview & Modules
-
-CyberGuard AI separates thin FastAPI routes from pure, unit-testable security services and pairs them with a dark-mode React SOC workspace:
-
-| Module | Description |
-|---|---|
-| 🔐 **Authentication & RBAC** | JWT access + refresh tokens (`POST /api/v1/auth/register`, `/login`, `/refresh`, `/logout`, `GET /me`), bcrypt hashing, persistent sessions, and `admin` / `analyst` / `viewer` roles |
-| 📊 **Dashboard** | Security posture gauge, real-time threat metrics, trend charts, and recent scan activity |
-| 🌐 **Vulnerability Scanner** | Passive security header inspection, TLS certificate checks, `robots.txt` audit, weighted 0–100 scoring, and scan history |
-| 📋 **Mini SIEM** | Login event telemetry and Redis-backed brute-force detection with admin-configurable thresholds and deduplicated alerts |
-| 🛰️ **Threat Intelligence** | IP, domain, URL, and file-hash reputation lookups via VirusTotal with caching |
-| 🔍 **Digital Forensics** | MD5 / SHA-1 / SHA-256 hashing, EXIF metadata extraction (including GPS privacy warnings), and integrity verification |
-| 🎣 **Phishing Detection** | Heuristic analysis of suspicious URLs and email indicators with weighted risk scoring and optional AI explanation |
-| 🖥️ **Network Monitoring** | Private-IP-only (RFC1918 + loopback) TCP connect device/port discovery enforced server-side |
-| 🧠 **AI Security Assistant** | Interactive security assistant grounded in live platform scan, alert, threat-intel, and network telemetry |
-| 🚨 **Incidents & Reports** | State-machine incident workflow (`open` → `investigating` → `resolved` → `closed`), investigation notes, PDF audit reports (`reportlab`), and CSV exports |
-| ⚙️ **Admin & Analytics** | User management with self-lockout protection, audit logs, configurable SIEM thresholds, and executive KPIs |
+</div>
 
 ---
 
-## 🧰 Tech Stack
+## 🌐 Platform Overview
 
-- **Frontend:** React 18, Vite, Tailwind CSS, TypeScript / JSX, Lucide Icons, Framer Motion
-- **Backend:** Python, FastAPI, SQLAlchemy, Alembic, Pydantic Settings
-- **Database & Cache:** PostgreSQL 16 (with SQLite option for lightweight local dev), Redis 7 (with `memory://` fallback for local dev)
-- **Auth & Security:** JWT (`python-jose`), bcrypt (`passlib`), strict CORS allowlist
-- **Integrations:** VirusTotal API v3, OpenAI API, `reportlab` (PDF generation)
-- **Testing & Infra:** `pytest`, FastAPI `TestClient`, Docker & Docker Compose
+**CyberGuard AI** is a full-stack, dark-mode **Security Operations Center (SOC) & Threat Intelligence SaaS Platform** built to unify vulnerability scanning, live event monitoring, IOC enrichment, digital forensics, phishing analysis, and AI-assisted incident triage inside one cohesive interface.
 
----
+Designed with enterprise aesthetics inspired by **Linear, Vercel, CrowdStrike, and Grafana**, it replaces fragmented security scripts with a responsive, production-ready workspace secured by **JWT authentication, Cloudflare Turnstile CAPTCHA, and 6-digit email OTP verification**.
 
-## 📸 Screenshots
-
-> _Add your dashboard screenshots below (or store PNGs in `docs/screenshots/` and update the links):_
-
-- **Login / SOC Authentication:** `![Login Screen](docs/screenshots/login.png)`
-- **Security Operations Overview:** `![Dashboard](docs/screenshots/dashboard.png)`
-- **Vulnerability Scanner & Mini SIEM:** `![Scanner and SIEM](docs/screenshots/scanner-siem.png)`
+> **Live Platform:** [https://cyberguard-ai-steel.vercel.app](https://cyberguard-ai-steel.vercel.app)
 
 ---
 
-## 🚀 Quick Start (Local Development)
+## 📸 Interface Preview
+
+> *Replace the placeholder path below with your actual screenshot stored at `docs/dashboard.png`.*
+
+```text
+![CyberGuard AI Dashboard](docs/dashboard.png)
+```
+
+| Module | Capability |
+| :--- | :--- |
+| **Command Center** | Real-time security posture gauge, threat trend charts, KPIs, and recent scan history |
+| **Authentication** | Animated network-node login/signup with Cloudflare Turnstile & email OTP verification |
+| **Global Search** | Instant `Cmd / Ctrl + K` command palette to jump across modules and telemetry |
+
+---
+
+## 🧩 Core Modules
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <h3>🛡️ Security Operations Dashboard</h3>
+      <ul>
+        <li>Interactive radial <b>Security Posture Score</b> gauge</li>
+        <li>Time-range trend charts (<code>24H</code> / <code>7D</code> / <code>30D</code>)</li>
+        <li>Threat distribution & active incident summaries</li>
+        <li>Searchable scan history & one-click JSON/CSV exports</li>
+      </ul>
+    </td>
+    <td width="50%" valign="top">
+      <h3>🔎 Website Vulnerability Scanner</h3>
+      <ul>
+        <li>Staged pipeline: DNS Recon, SSL/TLS, Headers, Fuzzing & CVE Match</li>
+        <li>Severity classification (<code>Critical</code>, <code>High</code>, <code>Medium</code>, <code>Low</code>)</li>
+        <li>Expandable findings with CVSS scores & remediation snippets</li>
+        <li>Exportable security reports (JSON / CSV)</li>
+      </ul>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <h3>📡 Mini SIEM (Live Event Stream)</h3>
+      <ul>
+        <li>Real-time event monitoring with pause/resume toggle</li>
+        <li>Severity chips (<code>All</code>, <code>Critical</code>, <code>Warning</code>, <code>Info</code>)</li>
+        <li>Source IP & detection rule filtering</li>
+        <li>Slide-over <b>Raw JSON Inspector Drawer</b> for deep triage</li>
+      </ul>
+    </td>
+    <td width="50%" valign="top">
+      <h3>🌍 Threat Intelligence & IOC Lookup</h3>
+      <ul>
+        <li>IPv4, Domain, and SHA-256 hash reputation analysis</li>
+        <li>VirusTotal multi-engine detection ratio visualization</li>
+        <li>ASN, organization, and geolocation enrichment</li>
+        <li>Active IOC threat feed table</li>
+      </ul>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <h3>🧬 Digital Forensics Workspace</h3>
+      <ul>
+        <li>Chain-of-custody evidence locker with SHA-256 hashes</li>
+        <li>Artifact status tracking (<code>Verified</code>, <code>Analyzed</code>, <code>Quarantined</code>)</li>
+        <li>Hex / binary payload inspection view</li>
+        <li>Investigation records tied to user accounts</li>
+      </ul>
+    </td>
+    <td width="50%" valign="top">
+      <h3>🎣 Phishing Detection</h3>
+      <ul>
+        <li>Dual-mode analysis for suspicious <b>URLs</b> and <b>Emails</b></li>
+        <li>Automated phishing risk score radial gauge</li>
+        <li>Flags SPF/DKIM mismatches, lookalike domains & urgency cues</li>
+      </ul>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <h3>🌐 Network Monitoring</h3>
+      <ul>
+        <li>Connected host inventory with IP, role, latency & status</li>
+        <li>Live throughput area chart visualization</li>
+        <li>Quick action controls for suspicious connections</li>
+      </ul>
+    </td>
+    <td width="50%" valign="top">
+      <h3>🤖 AI Security Assistant</h3>
+      <ul>
+        <li>Context-aware SOC copilot powered by OpenAI</li>
+        <li>Prompt chips for CVE analysis, UFW rules & SSH triage</li>
+        <li>Syntax-formatted code blocks with one-click copy</li>
+      </ul>
+    </td>
+  </tr>
+</table>
+
+---
+
+## 🏗️ System Architecture
+
+```mermaid
+flowchart LR
+    A[User / SOC Analyst] --> B[React 18 + Vite Frontend\nVercel]
+    B -->|JWT + Turnstile Token| C[FastAPI Backend\nRender]
+    C --> D[(PostgreSQL\nNeon DB)]
+    C --> E[(Redis Cache\n/ Memory Fallback)]
+    C --> F[Cloudflare Turnstile\nSiteverify API]
+    C --> G[Gmail SMTP\n6-Digit Email OTP]
+    C --> H[VirusTotal API\nIOC Enrichment]
+    C --> I[OpenAI API\nAI Security Copilot]
+```
+
+---
+
+## ⚡ Quick Start (Local Development)
 
 ### Prerequisites
-- **Python 3.11+**
-- **Node.js 18+** & **npm**
-- *(Optional)* PostgreSQL 16 & Redis 7 (or Docker), plus VirusTotal / OpenAI API keys
+* **Node.js** `>= 18.x` and **npm**
+* **Python** `>= 3.10`
+* *(Optional)* PostgreSQL & Redis (SQLite + in-memory fallback supported locally)
 
-### 1. Clone the repository
-
+### 1. Clone the Repository
 ```bash
 git clone https://github.com/Mithleshrana450/cyberguard-ai.git
 cd cyberguard-ai
 ```
 
-### 2. Configure and start the Backend (`backend/`)
-
+### 2. Backend Setup (`backend/`)
 ```bash
 cd backend
-python -m venv .venv
+python -m venv venv
 
-# Activate virtual environment:
-# Windows (PowerShell):
-.\.venv\Scripts\Activate.ps1
-# macOS / Linux:
-# source .venv/bin/activate
+# Windows (PowerShell)
+.\venv\Scripts\Activate.ps1
+# macOS / Linux
+source venv/bin/activate
 
 pip install -r requirements.txt
 cp .env.example .env
 ```
 
-Edit `backend/.env`:
-- Set a strong `SECRET_KEY` (e.g. `openssl rand -hex 32`).
-- Configure `DATABASE_URL` and `REDIS_URL` for PostgreSQL/Redis, **or** use the lightweight local defaults commented in `backend/.env.example`:
-  ```env
-  DATABASE_URL=sqlite:///./cyberguard_local.db
-  REDIS_URL=memory://
-  ```
-- *(Optional)* Add `VIRUSTOTAL_API_KEY` and `OPENAI_API_KEY`.
+Edit `backend/.env` with your keys (never commit `.env` to Git):
+```env
+DATABASE_URL=sqlite:///./cyberguard_local.db
+REDIS_URL=memory://
+SECRET_KEY=replace_with_a_strong_random_secret
+ENVIRONMENT=development
+DEBUG=true
 
-Run database migrations (if using PostgreSQL) and start the API server:
+# Integrations
+OPENAI_API_KEY=your_openai_api_key
+VIRUSTOTAL_API_KEY=your_virustotal_api_key
 
-```bash
-# If using PostgreSQL:
-# alembic upgrade head
-
-uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
+# Cloudflare Turnstile & Email Verification
+TURNSTILE_SECRET_KEY=your_cloudflare_turnstile_secret_key
+SMTP_SERVER=smtp.gmail.com
+SMTP_PORT=587
+SMTP_SENDER=your.email@gmail.com
+SMTP_PASSWORD=your_16_char_gmail_app_password
+FRONTEND_URL=http://localhost:5173
 ```
 
-Backend API & Swagger docs will be available at:
-- **API:** http://127.0.0.1:8000
-- **Swagger Docs:** http://127.0.0.1:8000/api/docs
-- **Health Check:** http://127.0.0.1:8000/api/v1/health
+Start the FastAPI server:
+```bash
+uvicorn main:app --reload
+```
+API Docs will be available at **`http://127.0.0.1:8000/docs`**.
 
-### 3. Configure and start the Frontend (`frontend/`)
-
-Open a new terminal from the project root:
-
+### 3. Frontend Setup (`frontend/`)
+Open a new terminal:
 ```bash
 cd frontend
 npm install
 cp .env.example .env
 ```
 
-Ensure `frontend/.env` points to your running backend (`VITE_API_BASE_URL=http://127.0.0.1:8000`), then start Vite:
+Edit `frontend/.env`:
+```env
+VITE_API_BASE_URL=http://127.0.0.1:8000
+VITE_TURNSTILE_SITE_KEY=your_cloudflare_turnstile_site_key
+```
 
+Start the Vite dev server:
 ```bash
 npm run dev
 ```
-
-Open **http://localhost:5173** in your browser.
-
----
-
-## 🐳 Docker Compose Setup
-
-To run PostgreSQL, Redis, FastAPI, and Vite together via Docker:
-
-```bash
-cp backend/.env.example .env
-# Edit .env with your SECRET_KEY and optional API keys
-docker compose up --build
-```
-
-Run migrations on first launch:
-
-```bash
-docker compose exec backend alembic upgrade head
-```
+Open **`http://localhost:5173`** in your browser.
 
 ---
 
-## ☁️ Deployment (Vercel + Render)
+## ☁️ Deployment
 
-### Frontend → Vercel
-1. Import the GitHub repository in **Vercel** and set the **Root Directory** to `frontend`.
-2. Build command: `npm run build` | Output directory: `dist` (SPA routing is preconfigured via `frontend/vercel.json`).
-3. Add environment variable:
-   - `VITE_API_BASE_URL=https://your-backend-service.onrender.com`
-4. Deploy (or redeploy after updating `VITE_*` variables, since Vite bakes them in at build time).
+| Layer | Host | Key Environment Variables |
+| :--- | :--- | :--- |
+| **Frontend** | **Vercel** | `VITE_API_BASE_URL`, `VITE_TURNSTILE_SITE_KEY` |
+| **Backend** | **Render** | `DATABASE_URL`, `REDIS_URL`, `SECRET_KEY`, `ENVIRONMENT=production`, `DEBUG=false`, `OPENAI_API_KEY`, `VIRUSTOTAL_API_KEY`, `TURNSTILE_SECRET_KEY`, `SMTP_SERVER`, `SMTP_PORT`, `SMTP_SENDER`, `SMTP_PASSWORD`, `FRONTEND_URL` |
+| **Database** | **Neon (PostgreSQL)** | Pooled PostgreSQL connection string (`sslmode=require`) |
 
-### Backend → Render
-1. Create a **PostgreSQL** database and **Redis** instance on **Render** (or managed equivalents).
-2. Create a **Web Service** pointing to `backend/` (using `backend/Dockerfile` or start command `alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port $PORT`).
-3. Set environment variables:
-   - `DATABASE_URL` (Render Postgres internal/external URL)
-   - `REDIS_URL` (Render Redis URL)
-   - `SECRET_KEY` (strong random secret)
-   - `CORS_ORIGINS=https://your-vercel-app.vercel.app,http://localhost:5173`
-   - `VIRUSTOTAL_API_KEY` and `OPENAI_API_KEY` *(optional)*
+> **CORS Note:** Ensure your FastAPI `CORSMiddleware` allows both `http://localhost:5173` / `5174` and your live Vercel domain (`https://cyberguard-ai-steel.vercel.app`).
 
 ---
 
-## 🧪 Testing
+## 🔐 Security Hardening
 
-Run the backend test suite from `backend/`:
-
-```bash
-pytest tests/ -v
-```
-
-Run the frontend production build check from `frontend/`:
-
-```bash
-npm run build
-```
+* **Zero-Trust Auth:** Passwords hashed with `bcrypt`, short-lived JWT access tokens + refresh token rotation.
+* **Bot Protection:** Server-side **Cloudflare Turnstile** verification enforced on login and signup.
+* **Email Verification:** 6-digit expiring OTP codes sent via TLS SMTP before activating new accounts.
+* **Secret Hygiene:** All API keys stay strictly on the backend and are excluded via `.gitignore`.
 
 ---
 
-## 📁 Project Structure
+## 🤝 Contributing
 
-```text
-cyberguard-ai/
-├── backend/
-│   ├── app/
-│   │   ├── api/v1/          # FastAPI route handlers
-│   │   ├── core/            # Settings, JWT/bcrypt security, Redis client, RBAC deps
-│   │   ├── db/              # SQLAlchemy engine, session, base
-│   │   ├── models/          # ORM models
-│   │   ├── schemas/         # Pydantic request/response schemas
-│   │   └── services/        # Business & security analysis logic
-│   ├── alembic/             # Database migrations
-│   ├── tests/               # pytest suite
-│   ├── .env.example
-│   ├── Dockerfile
-│   └── requirements.txt
-├── frontend/
-│   ├── src/
-│   │   ├── api.js           # Fetch client with JWT bearer + 401/refresh handling
-│   │   ├── CyberGuardAI.jsx # Unified SOC workspace & JWT auth UI
-│   │   ├── components/      # Modular UI components
-│   │   ├── context/         # AuthContext
-│   │   ├── pages/           # Multi-page views
-│   │   └── services/        # Axios API client
-│   ├── .env.example
-│   ├── Dockerfile
-│   ├── package.json
-│   └── vercel.json
-├── docs/                    # Architecture & per-module API docs
-├── docker-compose.yml
-├── LICENSE
-└── README.md
-```
-
----
-
-## 🔒 Security & Responsible Use
-
-- Passive scanning & threat intelligence modules only inspect public headers, TLS certificates, `robots.txt`, and reputation feeds—no active exploitation.
-- Network monitoring enforces a server-side private-IP-only boundary (RFC1918 + loopback) regardless of user role.
-- Never commit real `.env` files or API secrets. Only test targets you own or have explicit authorization to assess.
+Contributions, issues, and feature requests are welcome!
+1. Fork the repository
+2. Create a feature branch (`git checkout -b feature/your-feature`)
+3. Commit your changes (`git commit -m "Add your feature"`)
+4. Push to the branch (`git push origin feature/your-feature`)
+5. Open a Pull Request
 
 ---
 
 ## 📄 License
 
-Licensed under the [MIT License](LICENSE) © 2026 Mithlesh Rana.
+Distributed under the **MIT License**. See `LICENSE` for more information.
+
+<div align="center">
+
+**Built with precision by [Mithlesh Rana](https://github.com/Mithleshrana450)**
+
+<img src="https://capsule-render.vercel.app/api?type=waving&color=0:06B6D4,55:0B1120,100:060A12&height=110&section=footer" width="100%" alt="Footer Banner" />
+
+</div>
