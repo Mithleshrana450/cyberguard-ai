@@ -10,6 +10,8 @@ import {
 import {
     loginUser,
     registerUser,
+    verifyEmail,
+    resendVerification,
     fetchCurrentUser,
     logoutUser,
     TOKEN_KEY,
@@ -276,16 +278,120 @@ function AreaLineChart({ labels = [], primary = [], secondary = [], height = 200
 // AUTHENTICATION VIEW WITH ANIMATED NETWORK NODE CANVAS
 // ============================================================================
 
+const TURNSTILE_SITE_KEY = (import.meta.env.VITE_TURNSTILE_SITE_KEY || '').trim();
+
+function TurnstileWidget({ siteKey, resetTrigger, onToken }) {
+    const containerRef = useRef(null);
+    const widgetIdRef = useRef(null);
+    const onTokenRef = useRef(onToken);
+
+    useEffect(() => {
+        onTokenRef.current = onToken;
+    }, [onToken]);
+
+    useEffect(() => {
+        if (!siteKey) return undefined;
+        let cancelled = false;
+
+        const renderWidget = () => {
+            if (cancelled || !containerRef.current || !window.turnstile) return;
+            if (widgetIdRef.current !== null) {
+                try {
+                    window.turnstile.remove(widgetIdRef.current);
+                } catch {
+                    // Ignore cleanup error if already unmounted
+                }
+                widgetIdRef.current = null;
+            }
+            widgetIdRef.current = window.turnstile.render(containerRef.current, {
+                sitekey: siteKey,
+                theme: 'dark',
+                callback: (token) => onTokenRef.current(token || ''),
+                'expired-callback': () => onTokenRef.current(''),
+                'error-callback': () => onTokenRef.current(''),
+            });
+        };
+
+        if (window.turnstile) {
+            renderWidget();
+        } else {
+            const existingScript = document.querySelector('script[data-turnstile-script="true"]');
+            if (existingScript) {
+                existingScript.addEventListener('load', renderWidget);
+            } else {
+                const script = document.createElement('script');
+                script.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
+                script.async = true;
+                script.defer = true;
+                script.dataset.turnstileScript = 'true';
+                script.addEventListener('load', renderWidget);
+                document.head.appendChild(script);
+            }
+        }
+
+        return () => {
+            cancelled = true;
+            if (widgetIdRef.current !== null && window.turnstile) {
+                try {
+                    window.turnstile.remove(widgetIdRef.current);
+                } catch {
+                    // Ignore cleanup error
+                }
+                widgetIdRef.current = null;
+            }
+        };
+    }, [siteKey]);
+
+    useEffect(() => {
+        if (!siteKey || resetTrigger === 0) return;
+        if (widgetIdRef.current !== null && window.turnstile) {
+            try {
+                window.turnstile.reset(widgetIdRef.current);
+            } catch {
+                // Ignore reset error
+            }
+        }
+    }, [siteKey, resetTrigger]);
+
+    if (!siteKey) return null;
+    return <div ref={containerRef} className="flex justify-center pt-1 min-h-[65px]" />;
+}
+
 function AuthView({ onLoginSuccess }) {
     const canvasRef = useRef(null);
-    const [mode, setMode] = useState('login'); // login | register | forgot | reset
+    const [mode, setMode] = useState('login'); // login | register | verify | forgot | reset
     const [showPass, setShowPass] = useState(false);
     const [loading, setLoading] = useState(false);
+    const [resending, setResending] = useState(false);
+    const [resendCooldown, setResendCooldown] = useState(0);
     const [email, setEmail] = useState('');
     const [password, setPassword] = useState('');
     const [name, setName] = useState('');
+    const [verifyCode, setVerifyCode] = useState('');
+    const [turnstileToken, setTurnstileToken] = useState('');
+    const [turnstileReset, setTurnstileReset] = useState(0);
+    const [showVerifyLink, setShowVerifyLink] = useState(false);
     const [msg, setMsg] = useState('');
     const [err, setErr] = useState('');
+
+    useEffect(() => {
+        if (resendCooldown <= 0) return undefined;
+        const timer = setTimeout(() => setResendCooldown((c) => Math.max(0, c - 1)), 1000);
+        return () => clearTimeout(timer);
+    }, [resendCooldown]);
+
+    const resetCaptcha = () => {
+        setTurnstileToken('');
+        setTurnstileReset((k) => k + 1);
+    };
+
+    const switchMode = (nextMode) => {
+        setMode(nextMode);
+        setErr('');
+        setMsg('');
+        setShowVerifyLink(false);
+        resetCaptcha();
+    };
 
     useEffect(() => {
         const canvas = canvasRef.current;
@@ -351,6 +457,7 @@ function AuthView({ onLoginSuccess }) {
         e.preventDefault();
         setErr('');
         setMsg('');
+        setShowVerifyLink(false);
 
         const trimmedEmail = email.trim();
         if (!trimmedEmail || !trimmedEmail.includes('@')) {
@@ -365,6 +472,27 @@ function AuthView({ onLoginSuccess }) {
 
         if (mode === 'reset') {
             setErr('Password reset tokens are managed by your SOC administrator.');
+            return;
+        }
+
+        if (mode === 'verify') {
+            const cleanCode = verifyCode.trim();
+            if (!/^\d{6}$/.test(cleanCode)) {
+                setErr('Please enter the 6-digit verification code from your email.');
+                return;
+            }
+            setLoading(true);
+            try {
+                await verifyEmail(trimmedEmail, cleanCode);
+                setVerifyCode('');
+                setMode('login');
+                resetCaptcha();
+                setMsg('Email verified! You can now sign in to your SOC Workspace.');
+            } catch (error) {
+                setErr(error?.message || 'Verification failed. Please check the code and try again.');
+            } finally {
+                setLoading(false);
+            }
             return;
         }
 
@@ -384,18 +512,55 @@ function AuthView({ onLoginSuccess }) {
             return;
         }
 
+        if (TURNSTILE_SITE_KEY && !turnstileToken) {
+            setErr('Please complete the Cloudflare security verification.');
+            return;
+        }
+
         setLoading(true);
         try {
-            const user = mode === 'register'
-                ? await registerUser(name.trim(), trimmedEmail, password)
-                : await loginUser(trimmedEmail, password);
-            onLoginSuccess(user);
+            if (mode === 'register') {
+                await registerUser(name.trim(), trimmedEmail, password, turnstileToken);
+                setPassword('');
+                setVerifyCode('');
+                resetCaptcha();
+                setMode('verify');
+                setResendCooldown(60);
+                setMsg(`A 6-digit verification code has been sent to ${trimmedEmail}.`);
+            } else {
+                const user = await loginUser(trimmedEmail, password, turnstileToken);
+                onLoginSuccess(user);
+            }
         } catch (error) {
-            setErr(error?.message || 'Authentication failed. Please check your credentials.');
+            const message = error?.message || 'Authentication failed. Please check your credentials.';
+            setErr(message);
+            if (error?.status === 403 && message.toLowerCase().includes('verify your email')) {
+                setShowVerifyLink(true);
+            }
+            resetCaptcha();
         } finally {
             setLoading(false);
         }
     };
+
+    const handleResendCode = async () => {
+        const trimmedEmail = email.trim();
+        if (!trimmedEmail || resending || resendCooldown > 0) return;
+        setErr('');
+        setMsg('');
+        setResending(true);
+        try {
+            await resendVerification(trimmedEmail);
+            setResendCooldown(60);
+            setMsg(`A new 6-digit verification code has been sent to ${trimmedEmail}.`);
+        } catch (error) {
+            setErr(error?.message || 'Unable to resend verification code.');
+        } finally {
+            setResending(false);
+        }
+    };
+
+    const captchaPending = Boolean(TURNSTILE_SITE_KEY) && !turnstileToken;
 
     return (
         <div className="relative min-h-screen w-full bg-[#060A12] text-slate-100 flex items-center justify-center p-4 overflow-hidden">
@@ -416,17 +581,28 @@ function AuthView({ onLoginSuccess }) {
                 <h2 className="text-xl font-semibold text-white mb-1">
                     {mode === 'login' && 'Sign in to SOC Workspace'}
                     {mode === 'register' && 'Create Analyst Account'}
+                    {mode === 'verify' && 'Verify Your Email'}
                     {mode === 'forgot' && 'Reset your password'}
                     {mode === 'reset' && 'Set a new password'}
                 </h2>
                 <p className="text-xs text-slate-400 mb-6">
                     {mode === 'login' && 'Zero-trust SSO & JWT authentication protected.'}
                     {mode === 'register' && 'Request access to your organization security tenant.'}
+                    {mode === 'verify' && 'Enter the 6-digit security code sent to your inbox.'}
                     {mode === 'forgot' && 'Enter your work email to receive a recovery token.'}
                     {mode === 'reset' && 'Choose a strong password with 12+ characters.'}
                 </p>
 
-                {err && <div className="mb-4 p-3 rounded-lg bg-rose-500/10 border border-rose-500/30 text-rose-300 text-xs flex items-center gap-2"><AlertCircle className="w-4 h-4 shrink-0" />{err}</div>}
+                {err && (
+                    <div className="mb-4 p-3 rounded-lg bg-rose-500/10 border border-rose-500/30 text-rose-300 text-xs space-y-2">
+                        <div className="flex items-center gap-2"><AlertCircle className="w-4 h-4 shrink-0" /><span>{err}</span></div>
+                        {showVerifyLink && (
+                            <button type="button" onClick={() => switchMode('verify')} className="text-cyan-400 hover:text-cyan-300 font-medium underline cursor-pointer">
+                                Enter verification code →
+                            </button>
+                        )}
+                    </div>
+                )}
                 {msg && <div className="mb-4 p-3 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 text-xs flex items-center gap-2"><CheckCircle2 className="w-4 h-4 shrink-0" />{msg}</div>}
 
                 <form onSubmit={handleSubmit} className="space-y-4">
@@ -442,12 +618,31 @@ function AuthView({ onLoginSuccess }) {
                         <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} required placeholder="analyst@company.com" className="w-full px-3.5 py-2.5 rounded-lg bg-[#060A12] border border-[#1E293B] text-sm text-white font-mono placeholder-slate-500 focus:outline-none focus:border-cyan-500 transition" />
                     </div>
 
+                    {mode === 'verify' && (
+                        <div>
+                            <div className="flex items-center justify-between mb-1.5">
+                                <label className="text-xs font-medium text-slate-300">6-Digit Verification Code</label>
+                                <span className="text-[11px] font-mono text-slate-400">Expires in 15m</span>
+                            </div>
+                            <input
+                                type="text"
+                                inputMode="numeric"
+                                maxLength={6}
+                                value={verifyCode}
+                                onChange={(e) => setVerifyCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                                required
+                                placeholder="000000"
+                                className="w-full px-3.5 py-3 rounded-lg bg-[#060A12] border border-[#1E293B] text-lg text-center tracking-[0.45em] text-cyan-300 font-mono placeholder-slate-600 focus:outline-none focus:border-cyan-500 transition"
+                            />
+                        </div>
+                    )}
+
                     {(mode === 'login' || mode === 'register' || mode === 'reset') && (
                         <div>
                             <div className="flex items-center justify-between mb-1.5">
                                 <label className="text-xs font-medium text-slate-300">{mode === 'reset' ? 'New Password' : 'Password'}</label>
                                 {mode === 'login' && (
-                                    <button type="button" onClick={() => { setMode('forgot'); setErr(''); setMsg(''); }} className="text-xs text-cyan-400 hover:text-cyan-300">Forgot password?</button>
+                                    <button type="button" onClick={() => switchMode('forgot')} className="text-xs text-cyan-400 hover:text-cyan-300">Forgot password?</button>
                                 )}
                             </div>
                             <div className="relative">
@@ -459,23 +654,48 @@ function AuthView({ onLoginSuccess }) {
                         </div>
                     )}
 
-                    <button type="submit" disabled={loading} className="w-full py-2.5 px-4 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-[#060A12] font-semibold text-sm flex items-center justify-center gap-2 transition cursor-pointer disabled:opacity-60">
-                        {loading ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Lock className="w-4 h-4" />}
+                    {(mode === 'login' || mode === 'register') && (
+                        <TurnstileWidget
+                            siteKey={TURNSTILE_SITE_KEY}
+                            resetTrigger={turnstileReset}
+                            onToken={setTurnstileToken}
+                        />
+                    )}
+
+                    <button
+                        type="submit"
+                        disabled={loading || ((mode === 'login' || mode === 'register') && captchaPending) || (mode === 'verify' && verifyCode.length !== 6)}
+                        className="w-full py-2.5 px-4 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-[#060A12] font-semibold text-sm flex items-center justify-center gap-2 transition cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
+                    >
+                        {loading ? <RefreshCw className="w-4 h-4 animate-spin" /> : mode === 'verify' ? <ShieldCheck className="w-4 h-4" /> : <Lock className="w-4 h-4" />}
                         {mode === 'login' && (loading ? 'Authenticating...' : 'Enter SOC Workspace')}
                         {mode === 'register' && (loading ? 'Provisioning...' : 'Create Account')}
+                        {mode === 'verify' && (loading ? 'Verifying...' : 'Verify Account')}
                         {mode === 'forgot' && 'Send Reset Link'}
                         {mode === 'reset' && 'Update Password'}
                     </button>
+
+                    {mode === 'verify' && (
+                        <button
+                            type="button"
+                            onClick={handleResendCode}
+                            disabled={resending || resendCooldown > 0}
+                            className="w-full py-2 px-4 rounded-lg bg-[#060A12] border border-[#1E293B] hover:border-cyan-500/40 text-xs text-slate-300 font-medium flex items-center justify-center gap-2 transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                        >
+                            {resending && <RefreshCw className="w-3.5 h-3.5 animate-spin" />}
+                            {resendCooldown > 0 ? `Resend Code (${resendCooldown}s)` : 'Resend Code'}
+                        </button>
+                    )}
                 </form>
 
                 <div className="mt-5 pt-5 border-t border-[#1E293B] flex items-center justify-between text-xs text-slate-400">
                     {mode === 'login' ? (
                         <>
                             <span>No account yet?</span>
-                            <button type="button" onClick={() => { setMode('register'); setErr(''); setMsg(''); }} className="text-cyan-400 hover:text-cyan-300 font-medium cursor-pointer">Request Access</button>
+                            <button type="button" onClick={() => switchMode('register')} className="text-cyan-400 hover:text-cyan-300 font-medium cursor-pointer">Request Access</button>
                         </>
                     ) : (
-                        <button type="button" onClick={() => { setMode('login'); setErr(''); setMsg(''); }} className="text-cyan-400 hover:text-cyan-300 font-medium cursor-pointer">← Back to Sign in</button>
+                        <button type="button" onClick={() => switchMode('login')} className="text-cyan-400 hover:text-cyan-300 font-medium cursor-pointer">← Back to Sign in</button>
                     )}
                 </div>
             </div>

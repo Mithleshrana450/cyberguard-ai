@@ -16,18 +16,46 @@ from sqlalchemy.orm import Session
 
 from app.core.deps import get_current_user
 from app.core.redis_client import get_redis
+from app.core.turnstile import verify_turnstile_token
 from app.db.session import get_db
 from app.models.user import User
-from app.schemas.auth import RefreshRequest, TokenResponse, UserCreate, UserLogin, UserResponse
+from app.schemas.auth import (
+    MessageResponse,
+    RefreshRequest,
+    ResendVerificationRequest,
+    TokenResponse,
+    UserCreate,
+    UserLogin,
+    UserResponse,
+    VerifyEmailRequest,
+)
 from app.services import auth_service
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
 
 
 @router.post("/register", response_model=UserResponse, status_code=status.HTTP_201_CREATED)
-def register(payload: UserCreate, db: Session = Depends(get_db)):
+def register(payload: UserCreate, request: Request, db: Session = Depends(get_db)):
+    ip_address = request.client.host if request.client else None
+    verify_turnstile_token(payload.turnstile_token, ip_address)
     user = auth_service.register_user(db, payload.email, payload.password, payload.full_name)
     return user
+
+
+@router.post("/verify-email", response_model=MessageResponse)
+def verify_email(payload: VerifyEmailRequest, db: Session = Depends(get_db)):
+    auth_service.verify_email_code(db, payload.email, payload.code)
+    return MessageResponse(message="Email verified successfully. You may now sign in.")
+
+
+@router.post("/resend-verification", response_model=MessageResponse)
+def resend_verification(
+    payload: ResendVerificationRequest,
+    db: Session = Depends(get_db),
+    redis_client=Depends(get_redis),
+):
+    auth_service.resend_verification_code(db, redis_client, payload.email)
+    return MessageResponse(message="If the account exists and is unverified, a new verification code has been sent.")
 
 
 @router.post("/login", response_model=TokenResponse)
@@ -37,6 +65,7 @@ def login(payload: UserLogin, request: Request, db: Session = Depends(get_db), r
     # need to read X-Forwarded-For instead - noted here as a real
     # production gap, not silently ignored.
     ip_address = request.client.host if request.client else "unknown"
+    verify_turnstile_token(payload.turnstile_token, ip_address)
     tokens = auth_service.authenticate_and_issue_tokens(
         db, payload.email, payload.password, ip_address, redis_client
     )

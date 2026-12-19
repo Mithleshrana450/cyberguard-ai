@@ -24,6 +24,28 @@ from app.api.v1 import health, auth, dashboard, scanner, siem, threat_intel, for
 logger = logging.getLogger(__name__)
 
 
+def _ensure_user_verification_columns(engine) -> None:
+    """Safely add email-verification columns to existing SQLite/Postgres user tables."""
+    from sqlalchemy import inspect, text
+
+    inspector = inspect(engine)
+    if "users" not in inspector.get_table_names():
+        return
+
+    existing_cols = {col["name"] for col in inspector.get_columns("users")}
+    is_postgres = engine.dialect.name == "postgresql"
+    ts_type = "TIMESTAMP WITH TIME ZONE" if is_postgres else "DATETIME"
+
+    with engine.begin() as conn:
+        if "is_verified" not in existing_cols:
+            # Backfill pre-existing accounts as verified so upgrades never lock out current users.
+            conn.execute(text("ALTER TABLE users ADD COLUMN is_verified BOOLEAN NOT NULL DEFAULT TRUE"))
+        if "verification_code" not in existing_cols:
+            conn.execute(text("ALTER TABLE users ADD COLUMN verification_code VARCHAR(64)"))
+        if "verification_expires_at" not in existing_cols:
+            conn.execute(text(f"ALTER TABLE users ADD COLUMN verification_expires_at {ts_type}"))
+
+
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     try:
@@ -33,6 +55,7 @@ async def lifespan(_app: FastAPI):
         from app.services.platform_settings import seed_default_settings
 
         Base.metadata.create_all(bind=engine)
+        _ensure_user_verification_columns(engine)
         db = SessionLocal()
         try:
             seed_default_settings(db)
@@ -79,7 +102,10 @@ DEFAULT_ALLOWED_ORIGINS = [
     "https://cyberguard-ai-steel.vercel.app",
 ]
 configured_origins = [o.strip() for o in settings.CORS_ORIGINS.split(",") if o.strip()]
-allowed_origins = list(dict.fromkeys([*configured_origins, *DEFAULT_ALLOWED_ORIGINS]))
+frontend_origin = settings.FRONTEND_URL.strip().rstrip("/")
+allowed_origins = list(
+    dict.fromkeys([*configured_origins, *DEFAULT_ALLOWED_ORIGINS, *([frontend_origin] if frontend_origin else [])])
+)
 
 app.add_middleware(
     CORSMiddleware,
@@ -93,6 +119,7 @@ app.add_middleware(
 # Routers - each module we build gets one line here.
 app.include_router(health.router, prefix="/api/v1")
 app.include_router(auth.router, prefix="/api/v1")
+app.include_router(auth.router, prefix="/api", include_in_schema=False)
 app.include_router(dashboard.router, prefix="/api/v1")
 app.include_router(scanner.router, prefix="/api/v1")
 app.include_router(siem.router, prefix="/api/v1")

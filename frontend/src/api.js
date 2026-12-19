@@ -131,10 +131,14 @@ export async function apiDownload(endpoint, filename) {
 // AUTHENTICATION
 // ============================================================================
 
-export async function loginUser(email, password) {
+export async function loginUser(email, password, turnstileToken = '') {
     const tokens = await apiRequest('/api/v1/auth/login', {
         method: 'POST',
-        body: JSON.stringify({ email, password }),
+        body: JSON.stringify({
+            email,
+            password,
+            ...(turnstileToken ? { turnstile_token: turnstileToken } : {}),
+        }),
     });
     localStorage.setItem(TOKEN_KEY, tokens.access_token);
     if (tokens.refresh_token) {
@@ -143,16 +147,30 @@ export async function loginUser(email, password) {
     return fetchCurrentUser();
 }
 
-export async function registerUser(fullName, email, password) {
-    await apiRequest('/api/v1/auth/register', {
+export async function registerUser(fullName, email, password, turnstileToken = '') {
+    return apiRequest('/api/v1/auth/register', {
         method: 'POST',
         body: JSON.stringify({
             full_name: fullName,
             email,
             password,
+            ...(turnstileToken ? { turnstile_token: turnstileToken } : {}),
         }),
     });
-    return loginUser(email, password);
+}
+
+export async function verifyEmail(email, code) {
+    return apiRequest('/api/auth/verify-email', {
+        method: 'POST',
+        body: JSON.stringify({ email, code }),
+    });
+}
+
+export async function resendVerification(email) {
+    return apiRequest('/api/auth/resend-verification', {
+        method: 'POST',
+        body: JSON.stringify({ email }),
+    });
 }
 
 export async function fetchCurrentUser() {

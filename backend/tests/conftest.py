@@ -101,7 +101,29 @@ app.dependency_overrides[get_redis] = override_get_redis
 
 
 @pytest.fixture(autouse=True)
-def setup_db():
+def setup_db(request, monkeypatch):
+    from app.core.config import settings
+
+    monkeypatch.setattr(settings, "ENVIRONMENT", "test")
+    monkeypatch.setattr(settings, "TURNSTILE_SECRET_KEY", "")
+    monkeypatch.setattr(settings, "SMTP_SERVER", "")
+
+    if request.module.__name__ != "tests.test_auth":
+        from app.services import auth_service
+
+        orig_register = auth_service.register_user
+
+        def _register_and_verify(db, email, password, full_name):
+            user = orig_register(db, email, password, full_name)
+            user.is_verified = True
+            user.verification_code = None
+            user.verification_expires_at = None
+            db.commit()
+            db.refresh(user)
+            return user
+
+        monkeypatch.setattr(auth_service, "register_user", _register_and_verify)
+
     Base.metadata.create_all(bind=engine)
     fake_redis._store.clear()
     fake_redis._expiry.clear()

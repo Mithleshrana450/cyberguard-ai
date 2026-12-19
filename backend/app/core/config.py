@@ -20,6 +20,7 @@ class Settings(BaseSettings):
     APP_NAME: str = "CyberGuard AI"
     ENVIRONMENT: str = "development"
     DEBUG: bool = True
+    FRONTEND_URL: str = "http://localhost:5173"
 
     # --- Database ---
     DATABASE_URL: str = "postgresql://cyberguard:cyberguard@db:5432/cyberguard_ai"
@@ -33,6 +34,15 @@ class Settings(BaseSettings):
     ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 30
     ADMIN_EMAIL: str = ""
+
+    # --- Cloudflare Turnstile CAPTCHA ---
+    TURNSTILE_SECRET_KEY: str = ""
+
+    # --- SMTP Email Verification ---
+    SMTP_SERVER: str = ""
+    SMTP_PORT: int = 587
+    SMTP_SENDER: str = ""
+    SMTP_PASSWORD: str = ""
 
     # --- CORS ---
     # Set as a comma-separated string on cloud platforms (Render, Fly, Railway):

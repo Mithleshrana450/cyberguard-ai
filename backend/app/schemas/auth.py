@@ -25,11 +25,13 @@ class UserCreate(BaseModel):
     email: EmailStr
     password: str = Field(min_length=8, max_length=128)
     full_name: str = Field(min_length=1, max_length=255)
+    turnstile_token: str | None = None
 
 
 class UserLogin(BaseModel):
     email: EmailStr
     password: str
+    turnstile_token: str | None = None
 
 
 class UserResponse(BaseModel):
@@ -38,6 +40,7 @@ class UserResponse(BaseModel):
     full_name: str
     role: UserRole
     is_active: bool
+    is_verified: bool
     created_at: datetime
 
     # Lets Pydantic build this schema directly from a SQLAlchemy ORM object
@@ -53,3 +56,16 @@ class TokenResponse(BaseModel):
 
 class RefreshRequest(BaseModel):
     refresh_token: str
+
+
+class VerifyEmailRequest(BaseModel):
+    email: EmailStr
+    code: str = Field(min_length=6, max_length=6)
+
+
+class ResendVerificationRequest(BaseModel):
+    email: EmailStr
+
+
+class MessageResponse(BaseModel):
+    message: str
