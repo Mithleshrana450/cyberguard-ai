@@ -16,7 +16,6 @@ import {
     logoutUser,
     TOKEN_KEY,
     clearAuthTokens,
-    apiRequest,
     getDashboardSummary,
     createScan,
     listScans,
@@ -759,7 +758,8 @@ export default function App() {
     const [notifOpen, setNotifOpen] = useState(false);
     const [profileOpen, setProfileOpen] = useState(false);
     const [toast, setToast] = useState(null);
-    const [apiHealthy, setApiHealthy] = useState(true);
+    const notifMenuRef = useRef(null);
+    const profileMenuRef = useRef(null);
 
     // Overview state
     const [overviewLoading, setOverviewLoading] = useState(false);
@@ -877,10 +877,6 @@ export default function App() {
         };
         window.addEventListener('auth-logout', handleAuthLogout);
 
-        apiRequest('/api/v1/health')
-            .then(() => { if (active) setApiHealthy(true); })
-            .catch(() => { if (active) setApiHealthy(false); });
-
         const token = localStorage.getItem(TOKEN_KEY);
         if (!token) {
             setAuthChecking(false);
@@ -911,7 +907,7 @@ export default function App() {
         showToast('Signed out of CyberGuard AI SOC');
     };
 
-    // Global Cmd/Ctrl+K shortcut
+    // Global Cmd/Ctrl+K, Escape, and click-outside auto-close for popovers
     useEffect(() => {
         const onKey = (e) => {
             if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
@@ -920,12 +916,27 @@ export default function App() {
             }
             if (e.key === 'Escape') {
                 setSearchOpen(false);
+                setNotifOpen(false);
+                setProfileOpen(false);
+                setMobileMenuOpen(false);
                 setSelectedLog(null);
                 setSelectedIncident(null);
             }
         };
+        const onOutsideMouseDown = (e) => {
+            if (notifMenuRef.current && !notifMenuRef.current.contains(e.target)) {
+                setNotifOpen(false);
+            }
+            if (profileMenuRef.current && !profileMenuRef.current.contains(e.target)) {
+                setProfileOpen(false);
+            }
+        };
         window.addEventListener('keydown', onKey);
-        return () => window.removeEventListener('keydown', onKey);
+        document.addEventListener('mousedown', onOutsideMouseDown);
+        return () => {
+            window.removeEventListener('keydown', onKey);
+            document.removeEventListener('mousedown', onOutsideMouseDown);
+        };
     }, []);
 
     // ========================================================================
@@ -942,7 +953,6 @@ export default function App() {
             ]);
             setDashboardSummary(summary);
             setScans(scanList);
-            setApiHealthy(true);
             if (isAnalystOrAdmin) {
                 getAnalyticsSummary(30).then(setOverviewAnalytics).catch(() => {});
             }
@@ -1591,7 +1601,7 @@ export default function App() {
                                     return (
                                         <button
                                             key={item.id}
-                                            onClick={() => { setActiveNav(item.id); setMobileMenuOpen(false); }}
+                                            onClick={() => { setActiveNav(item.id); setMobileMenuOpen(false); setNotifOpen(false); setProfileOpen(false); }}
                                             title={sidebarCollapsed ? item.label : undefined}
                                             className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-sm transition cursor-pointer ${active ? 'bg-cyan-500/10 text-cyan-400 border border-cyan-500/20 font-medium' : 'text-slate-400 hover:text-slate-100 hover:bg-slate-800/50 border border-transparent'}`}
                                         >
@@ -1626,12 +1636,7 @@ export default function App() {
                     </div>
 
                     <div className="flex items-center gap-2 sm:gap-3 shrink-0">
-                        <div className={`hidden md:flex items-center gap-2 px-2.5 py-1 rounded-full border text-[11px] font-mono ${apiHealthy ? 'bg-emerald-500/10 border-emerald-500/20 text-emerald-400' : 'bg-amber-500/10 border-amber-500/20 text-amber-400'}`}>
-                            <span className={`w-1.5 h-1.5 rounded-full ${apiHealthy ? 'bg-emerald-400 animate-pulse' : 'bg-amber-400'}`} />
-                            {apiHealthy ? 'API Connected' : 'API Unreachable'}
-                        </div>
-
-                        <div className="relative">
+                        <div ref={notifMenuRef} className="relative">
                             <button onClick={() => { setNotifOpen(!notifOpen); setProfileOpen(false); }} className="relative p-2 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800/60 cursor-pointer">
                                 <Bell className="w-4 h-4" />
                                 {(dashboardSummary?.critical_alerts > 0 || siemAlerts.length > 0) && (
@@ -1661,7 +1666,7 @@ export default function App() {
                             )}
                         </div>
 
-                        <div className="relative">
+                        <div ref={profileMenuRef} className="relative">
                             <button onClick={() => { setProfileOpen(!profileOpen); setNotifOpen(false); }} className="flex items-center gap-2 p-1 pr-2 rounded-lg hover:bg-slate-800/60 cursor-pointer">
                                 <div className="w-7 h-7 rounded-full bg-gradient-to-br from-cyan-500 to-blue-600 flex items-center justify-center text-xs font-bold text-white">{userInitials}</div>
                                 <span className="hidden sm:inline text-xs font-medium text-slate-200">{displayName}</span>
