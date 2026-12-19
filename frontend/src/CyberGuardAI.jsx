@@ -566,144 +566,268 @@ function AuthView({ onLoginSuccess }) {
 
     const captchaPending = Boolean(TURNSTILE_SITE_KEY) && !turnstileToken;
 
+    const platformSpecs = [
+        {
+            icon: Radar,
+            title: 'Security Scanner',
+            desc: 'Automated web vulnerability & CVE analysis',
+        },
+        {
+            icon: Activity,
+            title: 'Mini SIEM',
+            desc: 'Real-time event stream & log investigation',
+        },
+        {
+            icon: Globe,
+            title: 'Threat Intelligence',
+            desc: 'IP, domain & hash IOC lookups via VirusTotal',
+        },
+        {
+            icon: MailWarning,
+            title: 'Phishing Detection',
+            desc: 'Risk scoring & URL/email red-flag analysis',
+        },
+        {
+            icon: Fingerprint,
+            title: 'Digital Forensics',
+            desc: 'Evidence tracking & incident timelines',
+        },
+        {
+            icon: Bot,
+            title: 'AI Security Assistant',
+            desc: 'Instant triage & remediation powered by Groq',
+        },
+    ];
+
+    const trustBadges = [
+        'JWT + Zero-Trust Auth',
+        'Cloudflare Turnstile',
+        'PostgreSQL & Redis',
+        'FastAPI Backend',
+    ];
+
     return (
-        <div className="relative min-h-screen w-full bg-[#060A12] text-slate-100 flex items-center justify-center p-4 overflow-hidden">
+        <div className="relative min-h-screen w-full bg-[#060A12] text-slate-100 flex items-center justify-center px-4 py-16 sm:px-6 lg:px-10 lg:py-10 overflow-x-hidden">
             <canvas ref={canvasRef} className="absolute inset-0 pointer-events-none" />
             <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_top,_var(--accent-soft),_transparent_55%)] pointer-events-none" />
-            <div className="absolute top-4 right-4 z-20">
+            <div className="fixed sm:absolute top-4 right-4 z-30">
                 <ThemeDropdown />
             </div>
 
-            <div className="relative z-10 w-full max-w-md bg-[#0B1120]/90 backdrop-blur-xl border border-[#1E293B] rounded-2xl p-6 sm:p-8 shadow-2xl">
-                <div className="flex items-center gap-3 mb-6">
-                    <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-cyan-500/20 to-emerald-500/20 border border-cyan-500/30 flex items-center justify-center">
-                        <Shield className="w-5 h-5 text-cyan-400" />
-                    </div>
-                    <div>
-                        <h1 className="text-lg font-semibold tracking-tight text-white">CyberGuard AI</h1>
-                        <p className="text-xs text-slate-400 font-mono">Enterprise Threat Intelligence</p>
-                    </div>
-                </div>
-
-                <h2 className="text-xl font-semibold text-white mb-1">
-                    {mode === 'login' && 'Sign in to SOC Workspace'}
-                    {mode === 'register' && 'Create Analyst Account'}
-                    {mode === 'verify' && 'Verify Your Email'}
-                    {mode === 'forgot' && 'Reset your password'}
-                    {mode === 'reset' && 'Set a new password'}
-                </h2>
-                <p className="text-xs text-slate-400 mb-6">
-                    {mode === 'login' && 'Zero-trust SSO & JWT authentication protected.'}
-                    {mode === 'register' && 'Request access to your organization security tenant.'}
-                    {mode === 'verify' && 'Enter the 6-digit security code sent to your inbox.'}
-                    {mode === 'forgot' && 'Enter your work email to receive a recovery token.'}
-                    {mode === 'reset' && 'Choose a strong password with 12+ characters.'}
-                </p>
-
-                {err && (
-                    <div className="mb-4 p-3 rounded-lg bg-rose-500/10 border border-rose-500/30 text-rose-300 text-xs space-y-2">
-                        <div className="flex items-center gap-2"><AlertCircle className="w-4 h-4 shrink-0" /><span>{err}</span></div>
-                        {showVerifyLink && (
-                            <button type="button" onClick={() => switchMode('verify')} className="text-cyan-400 hover:text-cyan-300 font-medium underline cursor-pointer">
-                                Enter verification code →
-                            </button>
-                        )}
-                    </div>
-                )}
-                {msg && <div className="mb-4 p-3 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 text-xs flex items-center gap-2"><CheckCircle2 className="w-4 h-4 shrink-0" />{msg}</div>}
-
-                <form onSubmit={handleSubmit} className="space-y-4">
-                    {mode === 'register' && (
-                        <div>
-                            <label className="block text-xs font-medium text-slate-300 mb-1.5">Full Name</label>
-                            <input value={name} onChange={(e) => setName(e.target.value)} required placeholder="Mithlesh Rana" className="w-full px-3.5 py-2.5 rounded-lg bg-[#060A12] border border-[#1E293B] text-sm text-white placeholder-slate-500 focus:outline-none focus:border-cyan-500 transition" />
-                        </div>
-                    )}
-
-                    <div>
-                        <label className="block text-xs font-medium text-slate-300 mb-1.5">Work Email</label>
-                        <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} required placeholder="analyst@company.com" className="w-full px-3.5 py-2.5 rounded-lg bg-[#060A12] border border-[#1E293B] text-sm text-white font-mono placeholder-slate-500 focus:outline-none focus:border-cyan-500 transition" />
-                    </div>
-
-                    {mode === 'verify' && (
-                        <div>
-                            <div className="flex items-center justify-between mb-1.5">
-                                <label className="text-xs font-medium text-slate-300">6-Digit Verification Code</label>
-                                <span className="text-[11px] font-mono text-slate-400">Expires in 15m</span>
+            <div className="relative z-10 w-full max-w-6xl mx-auto flex flex-col lg:flex-row items-center lg:items-center justify-between gap-10 lg:gap-12">
+                {/* Left Side: Platform Specifications & Hero Showcase */}
+                <section className="order-2 lg:order-1 w-full lg:w-[55%] space-y-7">
+                    <div className="space-y-4">
+                        <div className="inline-flex items-center gap-3">
+                            <div
+                                className="w-10 h-10 rounded-xl flex items-center justify-center border"
+                                style={{
+                                    backgroundColor: 'var(--accent-soft)',
+                                    borderColor: 'var(--border-strong)',
+                                }}
+                            >
+                                <Shield className="w-5 h-5" style={{ color: 'var(--accent)' }} />
                             </div>
-                            <input
-                                type="text"
-                                inputMode="numeric"
-                                maxLength={6}
-                                value={verifyCode}
-                                onChange={(e) => setVerifyCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
-                                required
-                                placeholder="000000"
-                                className="w-full px-3.5 py-3 rounded-lg bg-[#060A12] border border-[#1E293B] text-lg text-center tracking-[0.45em] text-cyan-300 font-mono placeholder-slate-600 focus:outline-none focus:border-cyan-500 transition"
-                            />
+                            <span className="text-sm font-semibold tracking-tight text-white">CyberGuard AI</span>
+                            <span
+                                className="hidden sm:inline-flex items-center px-2.5 py-0.5 rounded-full text-[10px] font-mono uppercase tracking-wider border"
+                                style={{
+                                    color: 'var(--accent)',
+                                    backgroundColor: 'var(--accent-soft)',
+                                    borderColor: 'var(--border-subtle)',
+                                }}
+                            >
+                                SOC Platform
+                            </span>
                         </div>
-                    )}
 
-                    {(mode === 'login' || mode === 'register' || mode === 'reset') && (
-                        <div>
-                            <div className="flex items-center justify-between mb-1.5">
-                                <label className="text-xs font-medium text-slate-300">{mode === 'reset' ? 'New Password' : 'Password'}</label>
-                                {mode === 'login' && (
-                                    <button type="button" onClick={() => switchMode('forgot')} className="text-xs text-cyan-400 hover:text-cyan-300">Forgot password?</button>
+                        <h1 className="text-3xl sm:text-4xl lg:text-[2.6rem] font-bold tracking-tight leading-[1.15] text-white">
+                            Real-Time Threat Intelligence for Modern Security Teams
+                        </h1>
+                        <p className="text-sm sm:text-base text-slate-400 leading-relaxed max-w-xl">
+                            Unified SOC workspace combining vulnerability scanning, SIEM telemetry, forensics, and AI-assisted triage.
+                        </p>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                        {platformSpecs.map(({ icon: Icon, title, desc }) => (
+                            <div
+                                key={title}
+                                className="group rounded-xl p-4 backdrop-blur-md transition-colors duration-200 border"
+                                style={{
+                                    backgroundColor: 'color-mix(in srgb, var(--bg-surface) 78%, transparent)',
+                                    borderColor: 'var(--border-subtle)',
+                                }}
+                            >
+                                <div className="flex items-start gap-3">
+                                    <div
+                                        className="w-9 h-9 rounded-lg flex items-center justify-center shrink-0 border transition-colors"
+                                        style={{
+                                            backgroundColor: 'var(--accent-soft)',
+                                            borderColor: 'var(--border-subtle)',
+                                        }}
+                                    >
+                                        <Icon className="w-4 h-4" style={{ color: 'var(--accent)' }} />
+                                    </div>
+                                    <div className="min-w-0">
+                                        <h3 className="text-sm font-semibold text-white leading-snug">{title}</h3>
+                                        <p className="text-xs text-slate-400 leading-relaxed mt-0.5">{desc}</p>
+                                    </div>
+                                </div>
+                            </div>
+                        ))}
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2 pt-1">
+                        {trustBadges.map((badge) => (
+                            <span
+                                key={badge}
+                                className="inline-flex items-center px-3 py-1 rounded-full text-[11px] font-mono text-slate-300 border backdrop-blur-sm"
+                                style={{
+                                    backgroundColor: 'color-mix(in srgb, var(--bg-surface) 65%, transparent)',
+                                    borderColor: 'var(--border-subtle)',
+                                }}
+                            >
+                                {badge}
+                            </span>
+                        ))}
+                    </div>
+                </section>
+
+                {/* Right Side: Authentication Card */}
+                <div className="order-1 lg:order-2 w-full max-w-md lg:w-[45%] flex justify-center lg:justify-end">
+                    <div className="w-full max-w-md bg-[#0B1120]/90 backdrop-blur-xl border border-[#1E293B] rounded-2xl p-6 sm:p-8 shadow-2xl">
+                        <div className="flex items-center gap-3 mb-6">
+                            <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-cyan-500/20 to-emerald-500/20 border border-cyan-500/30 flex items-center justify-center">
+                                <Shield className="w-5 h-5 text-cyan-400" />
+                            </div>
+                            <div>
+                                <h2 className="text-lg font-semibold tracking-tight text-white">CyberGuard AI</h2>
+                                <p className="text-xs text-slate-400 font-mono">Enterprise Threat Intelligence</p>
+                            </div>
+                        </div>
+
+                        <h3 className="text-xl font-semibold text-white mb-1">
+                            {mode === 'login' && 'Sign in to SOC Workspace'}
+                            {mode === 'register' && 'Create Analyst Account'}
+                            {mode === 'verify' && 'Verify Your Email'}
+                            {mode === 'forgot' && 'Reset your password'}
+                            {mode === 'reset' && 'Set a new password'}
+                        </h3>
+                        <p className="text-xs text-slate-400 mb-6">
+                            {mode === 'login' && 'Zero-trust SSO & JWT authentication protected.'}
+                            {mode === 'register' && 'Request access to your organization security tenant.'}
+                            {mode === 'verify' && 'Enter the 6-digit security code sent to your inbox.'}
+                            {mode === 'forgot' && 'Enter your work email to receive a recovery token.'}
+                            {mode === 'reset' && 'Choose a strong password with 12+ characters.'}
+                        </p>
+
+                        {err && (
+                            <div className="mb-4 p-3 rounded-lg bg-rose-500/10 border border-rose-500/30 text-rose-300 text-xs space-y-2">
+                                <div className="flex items-center gap-2"><AlertCircle className="w-4 h-4 shrink-0" /><span>{err}</span></div>
+                                {showVerifyLink && (
+                                    <button type="button" onClick={() => switchMode('verify')} className="text-cyan-400 hover:text-cyan-300 font-medium underline cursor-pointer">
+                                        Enter verification code →
+                                    </button>
                                 )}
                             </div>
-                            <div className="relative">
-                                <input type={showPass ? 'text' : 'password'} value={password} onChange={(e) => setPassword(e.target.value)} required className="w-full px-3.5 py-2.5 pr-10 rounded-lg bg-[#060A12] border border-[#1E293B] text-sm text-white font-mono focus:outline-none focus:border-cyan-500 transition" />
-                                <button type="button" onClick={() => setShowPass(!showPass)} className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-200">
-                                    {showPass ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                                </button>
+                        )}
+                        {msg && <div className="mb-4 p-3 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 text-xs flex items-center gap-2"><CheckCircle2 className="w-4 h-4 shrink-0" />{msg}</div>}
+
+                        <form onSubmit={handleSubmit} className="space-y-4">
+                            {mode === 'register' && (
+                                <div>
+                                    <label className="block text-xs font-medium text-slate-300 mb-1.5">Full Name</label>
+                                    <input value={name} onChange={(e) => setName(e.target.value)} required placeholder="Mithlesh Rana" className="w-full px-3.5 py-2.5 rounded-lg bg-[#060A12] border border-[#1E293B] text-sm text-white placeholder-slate-500 focus:outline-none focus:border-cyan-500 transition" />
+                                </div>
+                            )}
+
+                            <div>
+                                <label className="block text-xs font-medium text-slate-300 mb-1.5">Work Email</label>
+                                <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} required placeholder="analyst@company.com" className="w-full px-3.5 py-2.5 rounded-lg bg-[#060A12] border border-[#1E293B] text-sm text-white font-mono placeholder-slate-500 focus:outline-none focus:border-cyan-500 transition" />
                             </div>
+
+                            {mode === 'verify' && (
+                                <div>
+                                    <div className="flex items-center justify-between mb-1.5">
+                                        <label className="text-xs font-medium text-slate-300">6-Digit Verification Code</label>
+                                        <span className="text-[11px] font-mono text-slate-400">Expires in 15m</span>
+                                    </div>
+                                    <input
+                                        type="text"
+                                        inputMode="numeric"
+                                        maxLength={6}
+                                        value={verifyCode}
+                                        onChange={(e) => setVerifyCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                                        required
+                                        placeholder="000000"
+                                        className="w-full px-3.5 py-3 rounded-lg bg-[#060A12] border border-[#1E293B] text-lg text-center tracking-[0.45em] text-cyan-300 font-mono placeholder-slate-600 focus:outline-none focus:border-cyan-500 transition"
+                                    />
+                                </div>
+                            )}
+
+                            {(mode === 'login' || mode === 'register' || mode === 'reset') && (
+                                <div>
+                                    <div className="flex items-center justify-between mb-1.5">
+                                        <label className="text-xs font-medium text-slate-300">{mode === 'reset' ? 'New Password' : 'Password'}</label>
+                                        {mode === 'login' && (
+                                            <button type="button" onClick={() => switchMode('forgot')} className="text-xs text-cyan-400 hover:text-cyan-300">Forgot password?</button>
+                                        )}
+                                    </div>
+                                    <div className="relative">
+                                        <input type={showPass ? 'text' : 'password'} value={password} onChange={(e) => setPassword(e.target.value)} required className="w-full px-3.5 py-2.5 pr-10 rounded-lg bg-[#060A12] border border-[#1E293B] text-sm text-white font-mono focus:outline-none focus:border-cyan-500 transition" />
+                                        <button type="button" onClick={() => setShowPass(!showPass)} className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-200">
+                                            {showPass ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                                        </button>
+                                    </div>
+                                </div>
+                            )}
+
+                            {(mode === 'login' || mode === 'register') && (
+                                <TurnstileWidget
+                                    siteKey={TURNSTILE_SITE_KEY}
+                                    resetTrigger={turnstileReset}
+                                    onToken={setTurnstileToken}
+                                />
+                            )}
+
+                            <button
+                                type="submit"
+                                disabled={loading || ((mode === 'login' || mode === 'register') && captchaPending) || (mode === 'verify' && verifyCode.length !== 6)}
+                                className="w-full py-2.5 px-4 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-[#060A12] font-semibold text-sm flex items-center justify-center gap-2 transition cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
+                            >
+                                {loading ? <RefreshCw className="w-4 h-4 animate-spin" /> : mode === 'verify' ? <ShieldCheck className="w-4 h-4" /> : <Lock className="w-4 h-4" />}
+                                {mode === 'login' && (loading ? 'Authenticating...' : 'Enter SOC Workspace')}
+                                {mode === 'register' && (loading ? 'Provisioning...' : 'Create Account')}
+                                {mode === 'verify' && (loading ? 'Verifying...' : 'Verify Account')}
+                                {mode === 'forgot' && 'Send Reset Link'}
+                                {mode === 'reset' && 'Update Password'}
+                            </button>
+
+                            {mode === 'verify' && (
+                                <button
+                                    type="button"
+                                    onClick={handleResendCode}
+                                    disabled={resending || resendCooldown > 0}
+                                    className="w-full py-2 px-4 rounded-lg bg-[#060A12] border border-[#1E293B] hover:border-cyan-500/40 text-xs text-slate-300 font-medium flex items-center justify-center gap-2 transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                                >
+                                    {resending && <RefreshCw className="w-3.5 h-3.5 animate-spin" />}
+                                    {resendCooldown > 0 ? `Resend Code (${resendCooldown}s)` : 'Resend Code'}
+                                </button>
+                            )}
+                        </form>
+
+                        <div className="mt-5 pt-5 border-t border-[#1E293B] flex items-center justify-between text-xs text-slate-400">
+                            {mode === 'login' ? (
+                                <>
+                                    <span>No account yet?</span>
+                                    <button type="button" onClick={() => switchMode('register')} className="text-cyan-400 hover:text-cyan-300 font-medium cursor-pointer">Request Access</button>
+                                </>
+                            ) : (
+                                <button type="button" onClick={() => switchMode('login')} className="text-cyan-400 hover:text-cyan-300 font-medium cursor-pointer">← Back to Sign in</button>
+                            )}
                         </div>
-                    )}
-
-                    {(mode === 'login' || mode === 'register') && (
-                        <TurnstileWidget
-                            siteKey={TURNSTILE_SITE_KEY}
-                            resetTrigger={turnstileReset}
-                            onToken={setTurnstileToken}
-                        />
-                    )}
-
-                    <button
-                        type="submit"
-                        disabled={loading || ((mode === 'login' || mode === 'register') && captchaPending) || (mode === 'verify' && verifyCode.length !== 6)}
-                        className="w-full py-2.5 px-4 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-[#060A12] font-semibold text-sm flex items-center justify-center gap-2 transition cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
-                    >
-                        {loading ? <RefreshCw className="w-4 h-4 animate-spin" /> : mode === 'verify' ? <ShieldCheck className="w-4 h-4" /> : <Lock className="w-4 h-4" />}
-                        {mode === 'login' && (loading ? 'Authenticating...' : 'Enter SOC Workspace')}
-                        {mode === 'register' && (loading ? 'Provisioning...' : 'Create Account')}
-                        {mode === 'verify' && (loading ? 'Verifying...' : 'Verify Account')}
-                        {mode === 'forgot' && 'Send Reset Link'}
-                        {mode === 'reset' && 'Update Password'}
-                    </button>
-
-                    {mode === 'verify' && (
-                        <button
-                            type="button"
-                            onClick={handleResendCode}
-                            disabled={resending || resendCooldown > 0}
-                            className="w-full py-2 px-4 rounded-lg bg-[#060A12] border border-[#1E293B] hover:border-cyan-500/40 text-xs text-slate-300 font-medium flex items-center justify-center gap-2 transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-                        >
-                            {resending && <RefreshCw className="w-3.5 h-3.5 animate-spin" />}
-                            {resendCooldown > 0 ? `Resend Code (${resendCooldown}s)` : 'Resend Code'}
-                        </button>
-                    )}
-                </form>
-
-                <div className="mt-5 pt-5 border-t border-[#1E293B] flex items-center justify-between text-xs text-slate-400">
-                    {mode === 'login' ? (
-                        <>
-                            <span>No account yet?</span>
-                            <button type="button" onClick={() => switchMode('register')} className="text-cyan-400 hover:text-cyan-300 font-medium cursor-pointer">Request Access</button>
-                        </>
-                    ) : (
-                        <button type="button" onClick={() => switchMode('login')} className="text-cyan-400 hover:text-cyan-300 font-medium cursor-pointer">← Back to Sign in</button>
-                    )}
+                    </div>
                 </div>
             </div>
         </div>
