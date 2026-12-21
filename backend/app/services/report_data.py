@@ -113,8 +113,11 @@ def get_network_scans(db: Session, user_id, limit: int = 100) -> list[dict]:
     ]
 
 
-def get_incidents(db: Session, limit: int = 100) -> list[dict]:
-    incidents = db.query(Incident).order_by(Incident.created_at.desc()).limit(limit).all()
+def get_incidents(db: Session, limit: int = 100, created_by=None) -> list[dict]:
+    query = db.query(Incident)
+    if created_by is not None:
+        query = query.filter(Incident.created_by == created_by)
+    incidents = query.order_by(Incident.created_at.desc()).limit(limit).all()
     return [
         {
             "id": str(i.id),
@@ -127,24 +130,29 @@ def get_incidents(db: Session, limit: int = 100) -> list[dict]:
     ]
 
 
-def get_report_rows(db: Session, user_id, report_type: str) -> list[dict]:
+def get_report_rows(db: Session, user_id, report_type: str, privileged: bool = False) -> list[dict]:
+    """privileged=True (analyst/admin) includes platform-wide alerts/incidents.
+
+    SECURITY (CG-03): viewers previously received ALL security alerts and
+    incidents through report exports, bypassing the SIEM role check.
+    """
     handlers = {
         "scans": lambda: get_scans(db, user_id),
-        "alerts": lambda: get_alerts(db),
+        "alerts": lambda: get_alerts(db) if privileged else [],
         "threat-intel": lambda: get_threat_lookups(db, user_id),
         "phishing": lambda: get_phishing_analyses(db, user_id),
         "network": lambda: get_network_scans(db, user_id),
-        "incidents": lambda: get_incidents(db),
+        "incidents": lambda: get_incidents(db) if privileged else get_incidents(db, created_by=user_id),
     }
     if report_type not in handlers:
         raise ValueError(f"Unknown report type: {report_type}")
     return handlers[report_type]()
 
 
-def get_summary(db: Session, user_id) -> dict:
+def get_summary(db: Session, user_id, privileged: bool = False) -> dict:
     all_scans = get_scans(db, user_id)
-    all_alerts = get_alerts(db)
-    all_incidents = get_incidents(db)
+    all_alerts = get_alerts(db) if privileged else []
+    all_incidents = get_incidents(db) if privileged else get_incidents(db, created_by=user_id)
 
     completed_scores = [s["security_score"] for s in all_scans if s["security_score"] is not None]
     avg_score = round(sum(completed_scores) / len(completed_scores)) if completed_scores else None

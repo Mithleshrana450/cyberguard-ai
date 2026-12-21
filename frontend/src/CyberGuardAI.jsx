@@ -1027,7 +1027,7 @@ export default function App() {
     const [phishError, setPhishError] = useState('');
 
     // Network Monitoring state
-    const [netRange, setNetRange] = useState('127.0.0.1');
+    const [netRange, setNetRange] = useState('192.168.1.0/28');
     const [netScans, setNetScans] = useState([]);
     const [selectedNetScan, setSelectedNetScan] = useState(null);
     const [netLoading, setNetLoading] = useState(false);
@@ -2437,14 +2437,14 @@ export default function App() {
                         <div className="space-y-6">
                             <div>
                                 <h1 className="text-xl font-semibold text-white">Network Monitoring</h1>
-                                <p className="text-xs text-slate-400">TCP connect port & host discovery (private RFC1918 / loopback targets only).</p>
+                                <p className="text-xs text-slate-400">TCP connect host discovery for private RFC1918 ranges (max /27). Runs from the server, so it is disabled on hosted deployments until on-premises collectors ship.</p>
                             </div>
 
                             <PanelNotice message={netError} />
 
                             {isAnalystOrAdmin && (
                                 <div className="bg-[#0B1120] border border-[#1E293B] rounded-xl p-5 flex flex-col sm:flex-row gap-3">
-                                    <input value={netRange} onChange={(e) => setNetRange(e.target.value)} placeholder="127.0.0.1 or 192.168.1.0/28" className="flex-1 px-3.5 py-2.5 rounded-lg bg-[#060A12] border border-[#1E293B] text-sm font-mono text-white focus:outline-none focus:border-cyan-500" />
+                                    <input value={netRange} onChange={(e) => setNetRange(e.target.value)} placeholder="192.168.1.0/28" className="flex-1 px-3.5 py-2.5 rounded-lg bg-[#060A12] border border-[#1E293B] text-sm font-mono text-white focus:outline-none focus:border-cyan-500" />
                                     <button onClick={handleRunNetworkScan} disabled={netScanning} className="px-5 py-2.5 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-[#060A12] text-sm font-semibold cursor-pointer disabled:opacity-60 flex items-center gap-2">
                                         {netScanning && <RefreshCw className="w-4 h-4 animate-spin" />}
                                         {netScanning ? 'Scanning...' : 'Run Network Scan'}

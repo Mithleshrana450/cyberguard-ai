@@ -1,0 +1,130 @@
+# CyberGuard AI — API Documentation
+
+Base path: `/api/v1`. Auth: `Authorization: Bearer <access_token>` (JWT, HS256, 15-minute default TTL). Errors use `{"detail": "<message>"}` (string), or a list of Pydantic validation errors with HTTP 422.
+
+This reference was generated from the running app's OpenAPI schema on branch `phase2/security-hardening` and annotated from source. The interactive docs (`/api/docs`, `/api/redoc`, `/api/openapi.json`) are available in development. **In production they are disabled** unless `EXPOSE_API_DOCS=true`. The per-module request/response examples in `docs/api/module*.md` remain valid unless a change is listed below.
+
+**Legend:**
+- **Access:** `public` · `auth` (any signed-in user) · `analyst+` (analyst or admin) · `admin`.
+- **RL:** per-client-IP rate limit, shown as requests/window.
+
+## Health
+
+| Method | Path | Access | Notes |
+|---|---|---|---|
+| GET | `/health` | public | Liveness only. |
+| GET | `/ready` | public | **New.** Checks the DB (plus Alembic head on Postgres) and Redis. 200 `{"status":"ready","checks":{...}}` or 503. Exposes no versions or errors. |
+
+## Authentication
+
+| Method | Path | Access | RL | Notes / Phase 2 changes |
+|---|---|---|---|---|
+| POST | `/auth/register` | public | 10/h | Turnstile enforced when configured. Sends a 6-digit code (now stored **hashed**). |
+| POST | `/auth/verify-email` | public | 20/15 min | `code` must match `^\d{6}$`. **Unknown email → 400** (was 404). **5 wrong attempts invalidate the code.** |
+| POST | `/auth/resend-verification` | public | 10/15 min | 60 s cooldown, max 5 per 15 min per email. |
+| POST | `/auth/forgot-password` | public | 10/15 min | Always 200 (anti-enumeration). |
+| POST | `/auth/reset-password` | public | 20/15 min | **5 wrong attempts burn the code.** Success revokes all sessions. |
+| POST | `/auth/login` | public | 20/5 min | Returns `{access_token, refresh_token, token_type}`. |
+| POST | `/auth/refresh` | public | 60/5 min | **Rotation:** returns a **new** `refresh_token`; the old one is revoked. **Replaying a revoked token revokes the whole session family** (401). Clients must store the new token and serialise concurrent refreshes. |
+| POST | `/auth/logout` | public | 60/5 min | **No access token required** any more. Body `{refresh_token}` revokes that session family. 204. |
+| GET | `/auth/me` | auth | — | Current user. |
+
+The same auth routes are also mounted at `/api/auth/*` for backward compatibility. They are not shown in the schema.
+
+## Dashboard & analytics
+
+| Method | Path | Access | Notes |
+|---|---|---|---|
+| GET | `/dashboard/summary` | auth | Per-user scan metrics. |
+| GET | `/analytics/summary?days=1..90` | analyst+ | Platform-wide trends and distributions. |
+
+## Website scanner
+
+| Method | Path | Access | RL | Notes |
+|---|---|---|---|---|
+| POST | `/scanner/scans` | auth | 10/10 min | `{target_url}`. **SSRF guard:** http/https only; ports 80/443/8080/8443; no embedded credentials; every resolved IP must be public; redirects re-validated (max 5). Invalid or blocked target → **422** with the reason. A redirect into an internal address mid-scan gives a scan with `status=failed`, `error_message="Blocked: …"`. |
+| GET | `/scanner/scans?limit=1..200` | auth | — | Own scans only. |
+| GET | `/scanner/scans/{id}` | auth | — | Own scans only; others → 404. |
+
+## SIEM
+
+| Method | Path | Access | Notes |
+|---|---|---|---|
+| GET | `/siem/alerts?limit=1..200` | analyst+ | Brute-force alerts. |
+| GET | `/siem/events?limit=1..200` | analyst+ | Login events. |
+
+## Threat intelligence
+
+| Method | Path | Access | RL | Notes |
+|---|---|---|---|---|
+| POST | `/threat-intel/lookup` | auth | 30/5 min | `{lookup_type: ip\|domain\|url\|hash, value}`. **Strict per-type validation** (422 on malformed input). Values are canonicalised: lower-case domain/hash, normalised IP. 503 if `VIRUSTOTAL_API_KEY` is unset. 429 is passed through from VT. |
+| GET | `/threat-intel/history?limit=1..200` | auth | — | Own lookups. |
+
+## Digital forensics
+
+| Method | Path | Access | Notes |
+|---|---|---|---|
+| POST | `/forensics/analyze` | auth | multipart `file`, at most 25 MB (413). Hashes and metadata only; the file is not stored. |
+| GET | `/forensics/analyses?limit=1..200` | auth | Own records. |
+| GET | `/forensics/analyses/{id}` | auth | Own records. |
+| POST | `/forensics/analyses/{id}/verify` | auth | Re-upload to compare SHA-256. |
+
+## Phishing
+
+| Method | Path | Access | Notes |
+|---|---|---|---|
+| POST | `/phishing/analyze-url` | auth | Lexical heuristics; the URL is **not fetched**. |
+| POST | `/phishing/analyze-email` | auth | Raw email text heuristics. |
+| GET | `/phishing/history?limit=1..200` | auth | Own analyses. |
+
+## Network
+
+| Method | Path | Access | Notes |
+|---|---|---|---|
+| POST | `/network/scan` | analyst+ | **Returns 503 unless `ALLOW_SERVER_SIDE_NETWORK_SCAN=true`.** When enabled: private IPv4 only, ≤ /27, **loopback/link-local/multicast rejected** (403). |
+| GET | `/network/scans?limit=1..200` | analyst+ | Own scans. |
+| GET | `/network/scans/{id}` | analyst+ | Own scans. |
+
+## AI assistant
+
+| Method | Path | Access | RL | Notes |
+|---|---|---|---|---|
+| POST | `/assistant/chat` | auth | 30/5 min | `{message ≤ 4000 chars}`. 503 if `AI_API_KEY` is unset. Provider errors return a **generic message** (502) and the details are logged server-side. |
+| GET | `/assistant/history` | auth | — | **Latest 200** messages, oldest first. |
+| DELETE | `/assistant/history` | auth | — | 204. |
+
+## Incidents
+
+| Method | Path | Access | Notes |
+|---|---|---|---|
+| POST | `/incidents` | auth | Any user can report an incident. |
+| GET | `/incidents?status_filter=&limit=1..200` | auth | **analyst+ see all. Viewers see only incidents they created.** `status_filter` is now validated against the enum. |
+| GET | `/incidents/{id}` | auth | Viewers get **404** for incidents they did not create. |
+| PATCH | `/incidents/{id}` | analyst+ | State machine enforced. `assigned_to` **must be an active analyst/admin** (400). |
+| POST | `/incidents/{id}/notes` | auth | Same visibility rule as GET. |
+
+## Reports
+
+| Method | Path | Access | Notes |
+|---|---|---|---|
+| GET | `/reports/summary` | auth | **Viewers:** own scans and own reported incidents; `total_alerts=0`. **analyst+:** also platform alerts and incidents. |
+| GET | `/reports/csv/{scans\|alerts\|threat-intel\|phishing\|network\|incidents}` | auth | Same scoping. Viewers get an empty `alerts` CSV. |
+| GET | `/reports/pdf` | auth | Same scoping. |
+
+## Admin
+
+| Method | Path | Access | Notes |
+|---|---|---|---|
+| GET | `/admin/users` | admin | Up to 500 users. |
+| PATCH | `/admin/users/{id}` | admin | `{role?, is_active?}`. Self-demotion and self-deactivation are blocked. **Any change revokes the target's refresh tokens** (recorded in the audit log). |
+| GET | `/admin/audit-logs` | admin | Latest 100. |
+| GET | `/admin/settings` | admin | — |
+| PATCH | `/admin/settings/{key}` | admin | Audited. |
+
+## Cross-cutting behaviour (Phase 2)
+
+- **Security headers** on every response: `X-Content-Type-Options`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, `Permissions-Policy`, COOP/CORP, `Content-Security-Policy: default-src 'none'; frame-ancestors 'none'` (except docs routes), `Cache-Control: no-store` on `/api/*`, and HSTS over HTTPS.
+- `X-Request-ID` is echoed back, or generated if missing.
+- **Body size:** JSON requests over 1 MB are rejected with 413. Forensics uploads may be up to 26 MB at the transport level and 25 MB at the application level.
+- **CORS:** explicit allow-list only (`CORS_ORIGINS`, `FRONTEND_URL`, the production Vercel origin; localhost only outside production). The wildcard `cyberguard-ai-*.vercel.app` regex was removed; use `CORS_ORIGIN_REGEX` if previews are needed.
+- **429** responses include `Retry-After`.

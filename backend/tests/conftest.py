@@ -128,6 +128,13 @@ def setup_db(request, monkeypatch):
 
         monkeypatch.setattr(auth_service, "register_user", _register_and_verify)
 
+    # Offline DNS: tests must never depend on real name resolution. Any
+    # hostname resolves to a public documentation-range-free address; tests
+    # that exercise the SSRF guard override this explicitly.
+    from app.core import net_safety
+
+    monkeypatch.setattr(net_safety, "_resolve", lambda host: ["93.184.215.14"])
+
     Base.metadata.create_all(bind=engine)
     fake_redis._store.clear()
     fake_redis._expiry.clear()

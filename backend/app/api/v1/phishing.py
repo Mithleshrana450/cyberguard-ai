@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, status, Query
 from sqlalchemy.orm import Session
 
 from app.core.deps import get_current_user
@@ -31,7 +31,7 @@ def analyze_email(
 
 @router.get("/history", response_model=list[PhishingAnalysisResponse])
 def get_history(
-    db: Session = Depends(get_db), current_user: User = Depends(get_current_user), limit: int = 50
+    db: Session = Depends(get_db), current_user: User = Depends(get_current_user), limit: int = Query(50, ge=1, le=200)
 ):
     return (
         db.query(PhishingAnalysis)

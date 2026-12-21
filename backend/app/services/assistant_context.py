@@ -66,9 +66,17 @@ def gather_user_security_context(db: Session, user_id) -> dict:
         .count()
     )
 
-    context["active_siem_alerts"] = (
-        db.query(SecurityAlert).filter(SecurityAlert.is_resolved.is_(False)).count()
-    )
+    # Platform-wide SIEM data is only shared with roles allowed to read the
+    # SIEM (CG-03); viewers get 0 rather than another tenant's/user's data.
+    from app.models.user import User, UserRole
+
+    user = db.query(User).filter(User.id == user_id).first()
+    if user is not None and user.role in (UserRole.ADMIN, UserRole.ANALYST):
+        context["active_siem_alerts"] = (
+            db.query(SecurityAlert).filter(SecurityAlert.is_resolved.is_(False)).count()
+        )
+    else:
+        context["active_siem_alerts"] = 0
 
     context["malicious_threat_lookups"] = (
         db.query(ThreatLookup)

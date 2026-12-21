@@ -19,7 +19,7 @@ class Settings(BaseSettings):
     # --- App metadata ---
     APP_NAME: str = "CyberGuard AI"
     ENVIRONMENT: str = "development"
-    DEBUG: bool = True
+    DEBUG: bool = False
     FRONTEND_URL: str = "http://localhost:5173"
 
     # --- Database ---
@@ -32,7 +32,7 @@ class Settings(BaseSettings):
     SECRET_KEY: str = "change-me-in-env-file"
     JWT_SECRET: str = ""
     ALGORITHM: str = "HS256"
-    ACCESS_TOKEN_EXPIRE_MINUTES: int = 30
+    ACCESS_TOKEN_EXPIRE_MINUTES: int = 15
     ADMIN_EMAIL: str = ""
 
     # --- Cloudflare Turnstile CAPTCHA ---
@@ -66,13 +66,64 @@ class Settings(BaseSettings):
     AI_MODEL: str = "openai/gpt-oss-20b"
     OPENAI_API_KEY: str = ""
 
+    # --- Session / token lifetimes ---
+    REFRESH_TOKEN_EXPIRE_DAYS: int = 7
+
+    # --- Hardening (Phase 2) ---
+    # Expose Swagger/ReDoc/OpenAPI in production only when explicitly enabled.
+    EXPOSE_API_DOCS: bool = False
+    # Optional regex for extra CORS origins (e.g. Vercel previews for YOUR team
+    # scope only). Empty by default - list origins explicitly in CORS_ORIGINS.
+    CORS_ORIGIN_REGEX: str = ""
+    # Trust X-Forwarded-For for the client IP. Enable only behind a proxy you
+    # control (Render / Cloudflare), otherwise clients can spoof their IP.
+    TRUST_PROXY_HEADERS: bool = False
+    # Server-side TCP sweeps probe the API host's own network, not the
+    # customer's. Off by default; Phase 4 moves sweeps to enrolled collectors.
+    ALLOW_SERVER_SIDE_NETWORK_SCAN: bool = False
+    # Max failed OTP attempts (email verification / password reset) per code.
+    OTP_MAX_ATTEMPTS: int = 5
+    # Disable the Redis rate limiter (tests / local debugging only).
+    RATE_LIMIT_ENABLED: bool = True
+
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
+
+    @property
+    def is_production(self) -> bool:
+        return self.ENVIRONMENT.strip().lower() == "production"
 
     @model_validator(mode="after")
     def _fallback_jwt_secret(self) -> "Settings":
         if self.SECRET_KEY == "change-me-in-env-file" and self.JWT_SECRET.strip():
             self.SECRET_KEY = self.JWT_SECRET.strip()
         return self
+
+
+_PLACEHOLDER_SECRETS = {
+    "change-me-in-env-file",
+    "replace-with-a-strong-random-jwt-secret",
+    "secret",
+    "changeme",
+}
+
+
+def validate_production_settings(s: "Settings") -> list[str]:
+    """Return a list of fatal misconfigurations for a production deployment.
+
+    Called at startup; a non-empty list aborts boot in production so the
+    service never runs with a forgeable JWT secret or debug enabled.
+    """
+    if not s.is_production:
+        return []
+    problems: list[str] = []
+    secret = (s.SECRET_KEY or "").strip()
+    if secret in _PLACEHOLDER_SECRETS or len(secret) < 32:
+        problems.append("SECRET_KEY/JWT_SECRET must be set to a random value of at least 32 characters.")
+    if s.DEBUG:
+        problems.append("DEBUG must be false in production.")
+    if s.DATABASE_URL.startswith("sqlite"):
+        problems.append("SQLite is not supported in production; set DATABASE_URL to PostgreSQL.")
+    return problems
 
 
 # Instantiated once, imported everywhere else. This is the "Singleton" pattern -

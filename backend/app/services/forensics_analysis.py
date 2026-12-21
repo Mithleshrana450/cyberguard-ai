@@ -39,8 +39,8 @@ def compute_hashes(file_bytes: bytes) -> dict:
     guarantees.
     """
     return {
-        "md5": hashlib.md5(file_bytes).hexdigest(),
-        "sha1": hashlib.sha1(file_bytes).hexdigest(),
+        "md5": hashlib.md5(file_bytes, usedforsecurity=False).hexdigest(),
+        "sha1": hashlib.sha1(file_bytes, usedforsecurity=False).hexdigest(),
         "sha256": hashlib.sha256(file_bytes).hexdigest(),
     }
 

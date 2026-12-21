@@ -67,8 +67,10 @@ def register_user(db: Session, email: str, password: str, full_name: str) -> Use
         full_name=full_name,
         role=role,
         is_verified=False,
-        verification_code=code,
+        # Stored hashed (like reset codes) so a DB read can't be used to verify accounts.
+        verification_code=_hash_code(code),
         verification_expires_at=expires_at,
+        verification_attempts=0,
     )
     db.add(user)
     db.flush()
@@ -123,29 +125,59 @@ def authenticate_and_issue_tokens(
 
     siem_service.record_login_attempt(db, redis_client, email, ip_address, success=True, user_id=user.id)
 
+    return _issue_token_pair(db, user, family_id=uuid.uuid4())
+
+
+def _issue_token_pair(db: Session, user: User, family_id: uuid.UUID) -> dict:
     access_token = create_access_token(subject=str(user.id), role=user.role.value)
-
     raw_refresh_token, token_hash = _generate_refresh_token()
-    refresh_token_row = RefreshToken(
-        user_id=user.id,
-        token_hash=token_hash,
-        expires_at=datetime.now(timezone.utc) + timedelta(days=7),
+    db.add(
+        RefreshToken(
+            user_id=user.id,
+            token_hash=token_hash,
+            family_id=family_id,
+            expires_at=datetime.now(timezone.utc) + timedelta(days=settings.REFRESH_TOKEN_EXPIRE_DAYS),
+        )
     )
-    db.add(refresh_token_row)
     db.commit()
+    return {"access_token": access_token, "refresh_token": raw_refresh_token, "token_type": "bearer"}
 
-    return {
-        "access_token": access_token,
-        "refresh_token": raw_refresh_token,
-        "token_type": "bearer",
-    }
+
+def _revoke_family(db: Session, token_row: RefreshToken) -> None:
+    now = datetime.now(timezone.utc)
+    query = db.query(RefreshToken).filter(RefreshToken.revoked.is_(False))
+    if token_row.family_id is not None:
+        query = query.filter(RefreshToken.family_id == token_row.family_id)
+    else:
+        # Legacy token without a family: revoke all of the user's sessions.
+        query = query.filter(RefreshToken.user_id == token_row.user_id)
+    query.update({"revoked": True, "revoked_at": now}, synchronize_session=False)
+
+
+def revoke_all_user_tokens(db: Session, user_id) -> int:
+    """Revoke every active refresh token for a user (deactivation, role change, reset)."""
+    count = (
+        db.query(RefreshToken)
+        .filter(RefreshToken.user_id == user_id, RefreshToken.revoked.is_(False))
+        .update({"revoked": True, "revoked_at": datetime.now(timezone.utc)}, synchronize_session=False)
+    )
+    db.commit()
+    return count
 
 
 def refresh_access_token(db: Session, raw_refresh_token: str) -> dict:
     token_hash = hashlib.sha256(raw_refresh_token.encode()).hexdigest()
     token_row = db.query(RefreshToken).filter(RefreshToken.token_hash == token_hash).first()
 
-    if not token_row or token_row.revoked:
+    if not token_row:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Refresh token is invalid or expired.")
+
+    if token_row.revoked:
+        # A rotated-out token was presented again: either the client replayed
+        # an old token or it was stolen. Fail closed - kill the whole family.
+        logger.warning("Refresh token reuse detected for user %s; revoking token family.", token_row.user_id)
+        _revoke_family(db, token_row)
+        db.commit()
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Refresh token is invalid or expired.")
 
     # Some database drivers don't round-trip timezone info on read, which
@@ -163,15 +195,18 @@ def refresh_access_token(db: Session, raw_refresh_token: str) -> dict:
     if not user or not user.is_active:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "User account is no longer valid.")
 
-    new_access_token = create_access_token(subject=str(user.id), role=user.role.value)
-    return {"access_token": new_access_token, "refresh_token": raw_refresh_token, "token_type": "bearer"}
+    # Rotation: retire the presented token, issue a new one in the same family.
+    token_row.revoked = True
+    token_row.revoked_at = datetime.now(timezone.utc)
+    return _issue_token_pair(db, user, family_id=token_row.family_id or uuid.uuid4())
 
 
 def revoke_refresh_token(db: Session, raw_refresh_token: str) -> None:
     token_hash = hashlib.sha256(raw_refresh_token.encode()).hexdigest()
     token_row = db.query(RefreshToken).filter(RefreshToken.token_hash == token_hash).first()
     if token_row:
-        token_row.revoked = True
+        # Logging out ends the whole session family (this device's lineage).
+        _revoke_family(db, token_row)
         db.commit()
 
 
@@ -183,9 +218,10 @@ def get_user_by_id(db: Session, user_id: str) -> User | None:
 
 
 def verify_email_code(db: Session, email: str, code: str) -> User:
-    user = db.query(User).filter(User.email == email.strip()).first()
+    user = db.query(User).filter(func.lower(User.email) == email.strip().lower()).first()
     if not user:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "User account not found.")
+        # Same response as a wrong code - don't reveal whether the account exists.
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Invalid verification code.")
 
     if user.is_verified:
         return user
@@ -202,12 +238,23 @@ def verify_email_code(db: Session, email: str, code: str) -> User:
             "Verification code has expired. Please request a new code.",
         )
 
-    if not secrets.compare_digest(user.verification_code, code.strip()):
+    if not secrets.compare_digest(user.verification_code, _hash_code(code.strip())):
+        user.verification_attempts = (user.verification_attempts or 0) + 1
+        if user.verification_attempts >= settings.OTP_MAX_ATTEMPTS:
+            user.verification_code = None
+            user.verification_expires_at = None
+            db.commit()
+            raise HTTPException(
+                status.HTTP_400_BAD_REQUEST,
+                "Too many incorrect attempts. This code has been invalidated - please request a new code.",
+            )
+        db.commit()
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Invalid verification code.")
 
     user.is_verified = True
     user.verification_code = None
     user.verification_expires_at = None
+    user.verification_attempts = 0
     db.commit()
     db.refresh(user)
     return user
@@ -241,8 +288,9 @@ def resend_verification_code(db: Session, redis_client, email: str) -> None:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Email is already verified.")
 
     code = _generate_verification_code()
-    user.verification_code = code
+    user.verification_code = _hash_code(code)
     user.verification_expires_at = datetime.now(timezone.utc) + timedelta(minutes=VERIFICATION_CODE_TTL_MINUTES)
+    user.verification_attempts = 0
     db.commit()
     send_verification_email(user.email, user.full_name, code)
 
@@ -260,6 +308,7 @@ def request_password_reset(db: Session, email: str) -> None:
     code = _generate_verification_code()
     user.reset_code = _hash_code(code)
     user.reset_expires_at = datetime.now(timezone.utc) + timedelta(minutes=RESET_CODE_TTL_MINUTES)
+    user.reset_attempts = 0
     db.commit()
 
     try:
@@ -285,16 +334,24 @@ def reset_password_with_code(db: Session, email: str, code: str, new_password: s
         )
 
     if not secrets.compare_digest(user.reset_code, _hash_code(code.strip())):
+        user.reset_attempts = (user.reset_attempts or 0) + 1
+        if user.reset_attempts >= settings.OTP_MAX_ATTEMPTS:
+            # Burn the code: the attacker's remaining search space is gone and
+            # the real owner simply requests a new one.
+            user.reset_code = None
+            user.reset_expires_at = None
+        db.commit()
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Invalid or expired reset code.")
 
     user.hashed_password = hash_password(new_password)
     user.reset_code = None
     user.reset_expires_at = None
+    user.reset_attempts = 0
 
     # Revoke all active refresh tokens for this user so old sessions cannot be reused.
     db.query(RefreshToken).filter(
         RefreshToken.user_id == user.id,
         RefreshToken.revoked.is_(False),
-    ).update({"revoked": True}, synchronize_session=False)
+    ).update({"revoked": True, "revoked_at": datetime.now(timezone.utc)}, synchronize_session=False)
 
     db.commit()

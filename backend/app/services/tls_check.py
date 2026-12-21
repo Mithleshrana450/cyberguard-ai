@@ -12,6 +12,7 @@ import socket
 import ssl
 from datetime import datetime, timezone
 
+from app.core.net_safety import UnsafeDestinationError, assert_public_host
 from app.models.scan import FindingCategory, FindingSeverity
 from app.services.scan_analysis import Finding
 
@@ -19,12 +20,32 @@ from app.services.scan_analysis import Finding
 def check_tls_certificate(hostname: str, port: int = 443, timeout: float = 5.0) -> list[Finding]:
     findings: list[Finding] = []
 
+    # SSRF guard: resolve once, verify every address is public, and connect
+    # to that exact validated IP (pins the connection - no DNS rebinding).
+    try:
+        addresses = assert_public_host(hostname)
+    except UnsafeDestinationError:
+        return findings
+
     try:
         context = ssl.create_default_context()
-        with socket.create_connection((hostname, port), timeout=timeout) as sock:
+        with socket.create_connection((addresses[0], port), timeout=timeout) as sock:
             with context.wrap_socket(sock, server_hostname=hostname) as ssock:
                 cert = ssock.getpeercert()
                 protocol_version = ssock.version()
+    except ssl.SSLCertVerificationError as exc:
+        findings.append(
+            Finding(
+                category=FindingCategory.TLS,
+                severity=FindingSeverity.HIGH,
+                title="TLS certificate failed validation",
+                description=f"The certificate presented by {hostname} could not be validated: "
+                f"{getattr(exc, 'verify_message', None) or 'verification error'}. Browsers will warn visitors.",
+                recommendation="Install a certificate issued by a trusted CA that matches the hostname "
+                "and includes the full intermediate chain.",
+            )
+        )
+        return findings
     except (socket.timeout, socket.gaierror, ConnectionRefusedError, ssl.SSLError, OSError):
         # We don't raise here - a TLS connection failure on a site that
         # otherwise responded over HTTP is itself informative, but the

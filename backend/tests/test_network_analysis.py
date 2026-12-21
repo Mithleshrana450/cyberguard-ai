@@ -28,9 +28,16 @@ def test_accepts_private_172_range():
     assert result.is_authorized is True
 
 
-def test_accepts_loopback():
+def test_rejects_loopback():
+    # CG-06: loopback targets the scanning server itself (its Redis/Postgres).
     result = check_target_authorized("127.0.0.1/32")
-    assert result.is_authorized is True
+    assert result.is_authorized is False
+    assert "loopback" in result.error.lower()
+
+
+def test_rejects_link_local_metadata_range():
+    result = check_target_authorized("169.254.169.254/32")
+    assert result.is_authorized is False
 
 
 def test_rejects_range_larger_than_max():

@@ -17,8 +17,8 @@ from app.models.user import User, UserRole
 from app.services.audit_log import record_audit_log
 
 
-def list_users(db: Session) -> list[User]:
-    return db.query(User).order_by(User.created_at.desc()).all()
+def list_users(db: Session, limit: int = 500) -> list[User]:
+    return db.query(User).order_by(User.created_at.desc()).limit(limit).all()
 
 
 def update_user(
@@ -54,6 +54,14 @@ def update_user(
     db.refresh(target)
 
     if changes:
+        # Any privilege change or deactivation ends existing sessions, so the
+        # user must re-authenticate under the new role / cannot refresh at all.
+        from app.services.auth_service import revoke_all_user_tokens
+
+        revoked = revoke_all_user_tokens(db, target.id)
+        if revoked:
+            changes.append(f"revoked {revoked} active session(s)")
+
         record_audit_log(
             db,
             actor_id=actor_id,

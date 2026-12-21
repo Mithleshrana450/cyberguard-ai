@@ -46,6 +46,14 @@ def update_incident(db: Session, incident_id, payload) -> Incident:
             incident.closed_at = None
 
     if payload.assigned_to is not None:
+        from app.models.user import User, UserRole
+
+        assignee = db.query(User).filter(User.id == payload.assigned_to).first()
+        if not assignee or not assignee.is_active or assignee.role == UserRole.VIEWER:
+            raise HTTPException(
+                status.HTTP_400_BAD_REQUEST,
+                "Incidents can only be assigned to an active analyst or admin.",
+            )
         incident.assigned_to = payload.assigned_to
 
     if payload.severity is not None:

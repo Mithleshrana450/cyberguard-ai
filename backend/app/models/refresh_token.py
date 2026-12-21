@@ -30,6 +30,11 @@ class RefreshToken(Base):
     token_hash: Mapped[str] = mapped_column(String(255), unique=True, nullable=False)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     revoked: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    # Rotation: every refresh revokes the presented token and issues a new
+    # one with the same family_id. Presenting an already-revoked token is
+    # treated as theft and revokes the whole family (reuse detection).
+    family_id: Mapped[uuid.UUID | None] = mapped_column(nullable=True, index=True)
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=lambda: datetime.now(timezone.utc)
     )

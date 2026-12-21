@@ -1,9 +1,10 @@
 import uuid
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
 
 from app.core.deps import get_current_user
+from app.core.rate_limit import rate_limit
 from app.db.session import get_db
 from app.models.scan import Scan
 from app.models.user import User
@@ -13,7 +14,12 @@ from app.services.scanner_service import run_scan
 router = APIRouter(prefix="/scanner", tags=["Website Scanner"])
 
 
-@router.post("/scans", response_model=ScanResponse, status_code=status.HTTP_201_CREATED)
+@router.post(
+    "/scans",
+    response_model=ScanResponse,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(rate_limit("scan_create", 10, 600))],
+)
 def create_scan(
     payload: ScanRequest,
     db: Session = Depends(get_db),
@@ -27,11 +33,16 @@ def create_scan(
 
 
 @router.get("/scans", response_model=list[ScanListItem])
-def list_scans(db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+def list_scans(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+    limit: int = Query(100, ge=1, le=200),
+):
     return (
         db.query(Scan)
         .filter(Scan.user_id == current_user.id)
         .order_by(Scan.started_at.desc())
+        .limit(limit)
         .all()
     )
 

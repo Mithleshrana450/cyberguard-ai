@@ -1,0 +1,63 @@
+# Deploying Phase 2 (security hardening)
+
+The topology is unchanged: Vercel (frontend), Render (API), Neon (PostgreSQL), Redis. Phase 2 adds required configuration, a migration and stricter behaviour. Follow this checklist **in order**.
+
+## 1. Render environment variables (API service)
+
+| Variable | Required value | Why |
+|---|---|---|
+| `ENVIRONMENT` | `production` | Enables the boot-time configuration guard, disables API docs and localhost CORS. |
+| `SECRET_KEY` (or `JWT_SECRET`) | random, ≥ 32 chars (`openssl rand -hex 32`) | **The app refuses to start otherwise.** Changing it logs everyone out. |
+| `DEBUG` | `false` | The app refuses to start if true in production. |
+| `TRUST_PROXY_HEADERS` | `true` | Render sits behind Cloudflare. Without this, every user shares one IP for brute-force detection and rate limits. |
+| `CORS_ORIGINS` | `https://cyberguard-ai-steel.vercel.app` (plus any other real frontend origins) | The previous wildcard regex for `cyberguard-ai-*.vercel.app` is gone. |
+| `CORS_ORIGIN_REGEX` | empty, or a regex anchored to **your** Vercel team scope | Only if preview deployments must call the API. |
+| `DATABASE_URL` | Neon URL **with `?sslmode=require`** | Encryption in transit. |
+| `REDIS_URL` | a real Redis URL | Rate limits and OTP throttles degrade to per-instance memory if Redis is unreachable. `/api/v1/ready` reports `degraded_in_memory_fallback` in that case. |
+| `ALLOW_SERVER_SIDE_NETWORK_SCAN` | leave unset (`false`) | Network sweeps from Render would probe Render's network, not yours. |
+| `ACCESS_TOKEN_EXPIRE_MINUTES` | `15` (default) | Shorter window for stolen access tokens. |
+
+Health checks: Render's health check path can stay `/api/v1/health` (liveness). Use `/api/v1/ready` for monitoring and alerting.
+
+## 2. Database migration
+
+The Docker `CMD` runs `alembic upgrade head` before starting uvicorn, so the new revision `h2a7c1e9d4b3` applies automatically. It adds `users.verification_attempts`, `users.reset_attempts`, `refresh_tokens.family_id` and `refresh_tokens.revoked_at`. It also adds `reset_code`/`reset_expires_at`, which were previously never created by a migration.
+
+**If your production database was originally built by the app's old `create_all()` startup code** (and so has no `alembic_version` table), `alembic upgrade head` fails with "table already exists". Fix this once, before deploying:
+
+```bash
+# from backend/, with DATABASE_URL pointing at production
+alembic current            # prints nothing => not stamped
+alembic stamp g1b2c3d4e5f6 # mark the pre-Phase-2 schema as current
+alembic upgrade head       # applies h2a7c1e9d4b3 (idempotent column adds)
+```
+
+Since Phase 2, `create_all()` runs **only** for SQLite local development. PostgreSQL schema changes happen exclusively through Alembic.
+
+**Side effect:** users who registered but never verified must click "resend code". Their old plaintext codes are cleared because codes are now stored hashed.
+
+## 3. Frontend (Vercel)
+
+- `vercel.json` now sends a Content-Security-Policy. Its `connect-src` allows `'self'` and `https://cyberguard-ai-mtey.onrender.com`. **If the API URL changes, update `connect-src`**, or every API call will be blocked by the browser.
+- The inline theme script moved to `public/theme-init.js`, so the CSP can forbid inline scripts.
+- Deploy the frontend **together with or before** the backend. The new client keeps the rotated refresh token and serialises concurrent refreshes. An old client against the new backend works, but can log users out when two requests refresh at once.
+
+## 4. Verify after deploy
+
+```bash
+curl -s https://<api>/api/v1/ready                     # {"status":"ready",...}
+curl -sI https://<api>/api/docs | head -1              # 404 in production
+curl -sI https://<api>/api/v1/health | grep -i x-frame # X-Frame-Options: DENY
+curl -sI https://cyberguard-ai-steel.vercel.app | grep -i content-security
+```
+
+Then in the browser: sign in, open each module, and check the console for CSP violations.
+
+## 5. Rollback
+
+- **Frontend:** use "Promote previous deployment" in Vercel.
+- **Backend:** redeploy the previous commit in Render. The new columns are additive, so the old code runs against the migrated schema without a downgrade. If you must downgrade: `alembic downgrade g1b2c3d4e5f6` (it keeps the reset columns the old code needs).
+
+## 6. Backups
+
+Neon provides point-in-time restore on paid plans (check the retention for your plan). Before applying any migration in production, take a branch or snapshot in the Neon console, or run `pg_dump "$DATABASE_URL" -Fc -f pre-migration.dump`. Restore with `pg_restore --clean --if-exists -d "$DATABASE_URL" pre-migration.dump`.

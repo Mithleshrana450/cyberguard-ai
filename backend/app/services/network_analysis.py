@@ -69,6 +69,19 @@ def check_target_authorized(target_range: str) -> AuthorizationResult:
             "authorization is illegal in most jurisdictions.",
         )
 
+    # Loopback / link-local / unspecified would probe the API host itself
+    # (its Redis/Postgres ports) or cloud metadata - never the user's network.
+    if network.is_loopback or network.is_link_local or network.is_unspecified or network.is_multicast:
+        return AuthorizationResult(
+            False,
+            None,
+            "Loopback, link-local, multicast and unspecified ranges cannot be scanned: they target the "
+            "scanning server itself, not your network.",
+        )
+
+    if network.version != 4:
+        return AuthorizationResult(False, None, "Only IPv4 ranges are supported.")
+
     if network.prefixlen < MAX_SCAN_PREFIX_LENGTH:
         return AuthorizationResult(
             False,

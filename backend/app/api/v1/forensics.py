@@ -1,6 +1,6 @@
 import uuid
 
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
+from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status, Query
 from sqlalchemy.orm import Session
 
 from app.core.deps import get_current_user
@@ -26,7 +26,7 @@ async def analyze_file(
 
 @router.get("/analyses", response_model=list[ForensicsRecordResponse])
 def list_analyses(
-    db: Session = Depends(get_db), current_user: User = Depends(get_current_user), limit: int = 50
+    db: Session = Depends(get_db), current_user: User = Depends(get_current_user), limit: int = Query(50, ge=1, le=200)
 ):
     return (
         db.query(ForensicsRecord)

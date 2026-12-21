@@ -75,25 +75,26 @@ def request_chat_completion(
         )
 
     if response.status_code != 200:
+        # Provider error bodies can contain account/quota/org details: log
+        # them server-side only and return a generic message (CG-20).
         logger.error(
             "AI provider returned non-200 status %s from %s (model=%s): %s",
             response.status_code,
             url,
             model,
-            response.text,
+            _extract_error_message(response),
         )
-        detail = _extract_error_message(response)
-        raise HTTPException(
-            status.HTTP_502_BAD_GATEWAY,
-            f"AI provider error ({response.status_code}): {detail}",
-        )
+        if response.status_code == 429:
+            message = "The AI provider rate limit was reached. Please try again shortly."
+        elif response.status_code in (401, 403):
+            message = "The AI provider rejected the server's credentials. An administrator must check AI_API_KEY."
+        else:
+            message = f"The AI provider returned an error (HTTP {response.status_code}). Please try again."
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, message)
 
     try:
         data = response.json()
         return data["choices"][0]["message"]["content"].strip()
     except (ValueError, KeyError, IndexError, TypeError) as exc:
-        logger.error("Unexpected AI provider response shape from %s: %s", url, response.text)
-        raise HTTPException(
-            status.HTTP_502_BAD_GATEWAY,
-            f"AI provider returned an unexpected response format: {exc}",
-        )
+        logger.error("Unexpected AI provider response shape from %s: %s (%s)", url, type(exc).__name__, exc)
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, "The AI provider returned an unexpected response format.")

@@ -18,7 +18,8 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from app.core.config import settings
+from app.core.config import settings, validate_production_settings
+from app.core.middleware import BodySizeLimitMiddleware, SecurityHeadersMiddleware
 from app.api.v1 import health, auth, dashboard, scanner, siem, threat_intel, forensics, phishing, network, assistant, incidents, reports, admin, analytics
 
 logger = logging.getLogger(__name__)
@@ -48,18 +49,34 @@ def _ensure_user_verification_columns(engine) -> None:
             conn.execute(text("ALTER TABLE users ADD COLUMN reset_code VARCHAR(64)"))
         if "reset_expires_at" not in existing_cols:
             conn.execute(text(f"ALTER TABLE users ADD COLUMN reset_expires_at {ts_type}"))
+        if "verification_attempts" not in existing_cols:
+            conn.execute(text("ALTER TABLE users ADD COLUMN verification_attempts INTEGER NOT NULL DEFAULT 0"))
+        if "reset_attempts" not in existing_cols:
+            conn.execute(text("ALTER TABLE users ADD COLUMN reset_attempts INTEGER NOT NULL DEFAULT 0"))
 
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
+    problems = validate_production_settings(settings)
+    if problems:
+        # Fail closed: never serve production traffic with a forgeable JWT
+        # secret, debug mode, or a non-production database.
+        for p in problems:
+            logger.critical("Refusing to start: %s", p)
+        raise RuntimeError("Insecure production configuration: " + " ".join(problems))
+
     try:
         import app.models as _models  # noqa: F401
         from app.db.base import Base
         from app.db.session import SessionLocal, engine
         from app.services.platform_settings import seed_default_settings
 
-        Base.metadata.create_all(bind=engine)
-        _ensure_user_verification_columns(engine)
+        if engine.dialect.name == "sqlite":
+            # Local zero-setup dev only. PostgreSQL schema is owned exclusively
+            # by Alembic (`alembic upgrade head`, run by the Docker CMD) so the
+            # migration history can never drift from the real schema (CG-15).
+            Base.metadata.create_all(bind=engine)
+            _ensure_user_verification_columns(engine)
         db = SessionLocal()
         try:
             seed_default_settings(db)
@@ -84,13 +101,17 @@ async def lifespan(_app: FastAPI):
     yield
 
 
+# Interactive API docs are disabled in production unless explicitly enabled
+# (CG-12) - they publish the full attack surface map to anyone.
+_docs_enabled = (not settings.is_production) or settings.EXPOSE_API_DOCS
+
 app = FastAPI(
     title=settings.APP_NAME,
     description="AI-powered Cybersecurity Management Platform",
-    version="0.1.0",
-    docs_url="/api/docs",       # Swagger UI
-    redoc_url="/api/redoc",     # ReDoc alternative UI
-    openapi_url="/api/openapi.json",
+    version="0.2.0",
+    docs_url="/api/docs" if _docs_enabled else None,
+    redoc_url="/api/redoc" if _docs_enabled else None,
+    openapi_url="/api/openapi.json" if _docs_enabled else None,
     lifespan=lifespan,
 )
 
@@ -98,11 +119,15 @@ app = FastAPI(
 # would be blocked by the browser from calling this API. We restrict allowed
 # origins via settings rather than using "*", which is an OWASP-flagged
 # misconfiguration in production.
-DEFAULT_ALLOWED_ORIGINS = [
+_LOCAL_DEV_ORIGINS = [
     "http://localhost:5173",
     "http://127.0.0.1:5173",
     "http://localhost:5174",
     "http://127.0.0.1:5174",
+]
+# Localhost origins are only trusted outside production.
+DEFAULT_ALLOWED_ORIGINS = [
+    *([] if settings.is_production else _LOCAL_DEV_ORIGINS),
     "https://cyberguard-ai-steel.vercel.app",
 ]
 configured_origins = [o.strip() for o in settings.CORS_ORIGINS.split(",") if o.strip()]
@@ -111,14 +136,21 @@ allowed_origins = list(
     dict.fromkeys([*configured_origins, *DEFAULT_ALLOWED_ORIGINS, *([frontend_origin] if frontend_origin else [])])
 )
 
+# CG-11: the previous regex trusted ANY Vercel project named cyberguard-ai-*,
+# which anyone can register. Extra origins must now be listed explicitly in
+# CORS_ORIGINS, or matched by an operator-supplied CORS_ORIGIN_REGEX.
 app.add_middleware(
     CORSMiddleware,
     allow_origins=allowed_origins,
-    allow_origin_regex=r"https://cyberguard-ai(-[a-z0-9-]+)?\.vercel\.app",
+    allow_origin_regex=settings.CORS_ORIGIN_REGEX.strip() or None,
     allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST", "PATCH", "PUT", "DELETE", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type", "X-Request-ID", "X-Organization-Id"],
+    expose_headers=["Content-Disposition", "X-Request-ID", "Retry-After"],
+    max_age=600,
 )
+app.add_middleware(BodySizeLimitMiddleware)
+app.add_middleware(SecurityHeadersMiddleware)
 
 # Routers - each module we build gets one line here.
 app.include_router(health.router, prefix="/api/v1")

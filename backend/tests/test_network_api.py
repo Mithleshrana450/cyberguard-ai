@@ -1,7 +1,20 @@
+import pytest
 from unittest.mock import patch
 
 from tests.test_auth import TEST_USER
 from tests.test_siem import _get_admin_token
+
+
+
+
+@pytest.fixture(autouse=True)
+def _enable_server_side_scan(monkeypatch, request):
+    """Most tests exercise the scan pipeline, which is disabled by default
+    (CG-06). The dedicated test below checks the disabled behaviour."""
+    from app.core.config import settings
+
+    if "disabled_by_default" not in request.node.name:
+        monkeypatch.setattr(settings, "ALLOW_SERVER_SIDE_NETWORK_SCAN", True)
 
 
 def _get_viewer_token(client):
@@ -100,3 +113,14 @@ def test_list_scans_allows_admin(client):
     response = client.get("/api/v1/network/scans", headers={"Authorization": f"Bearer {admin_token}"})
     assert response.status_code == 200
     assert response.json() == []
+
+
+def test_scan_disabled_by_default_returns_503(client):
+    admin_token = _get_admin_token(client)
+    response = client.post(
+        "/api/v1/network/scan",
+        json={"target_range": "192.168.1.0/30"},
+        headers={"Authorization": f"Bearer {admin_token}"},
+    )
+    assert response.status_code == 503
+    assert "collector" in response.json()["detail"].lower()

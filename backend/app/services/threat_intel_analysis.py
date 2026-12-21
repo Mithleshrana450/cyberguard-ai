@@ -73,3 +73,51 @@ def unknown_result() -> LookupResult:
         total_engines=0,
         summary="Not previously analyzed by VirusTotal - no data available.",
     )
+
+
+# ---------------------------------------------------------------------------
+# IOC input validation (CG-10). The value is placed in a provider URL path,
+# so it must be strictly validated per type before any request is made.
+# ---------------------------------------------------------------------------
+import ipaddress as _ipaddress
+import re as _re
+from urllib.parse import urlparse as _urlparse
+
+_DOMAIN_RE = _re.compile(r"^(?=.{1,253}$)(?!-)(?:[a-z0-9-]{1,63}(?<!-)\.)+[a-z][a-z0-9-]{0,62}(?<!-)$")
+_HASH_RE = _re.compile(r"^(?:[a-f0-9]{32}|[a-f0-9]{40}|[a-f0-9]{64})$")
+
+
+class InvalidIndicatorError(ValueError):
+    pass
+
+
+def normalize_indicator(lookup_type: str, value: str) -> str:
+    """Validate and canonicalise an IOC. Raises InvalidIndicatorError."""
+    raw = (value or "").strip()
+    if not raw or len(raw) > 2048:
+        raise InvalidIndicatorError("Indicator is empty or too long.")
+    if lookup_type == "ip":
+        try:
+            return str(_ipaddress.ip_address(raw))
+        except ValueError as exc:
+            raise InvalidIndicatorError("Not a valid IPv4 or IPv6 address.") from exc
+    if lookup_type == "domain":
+        domain = raw.lower().rstrip(".")
+        try:
+            domain = domain.encode("idna").decode("ascii")
+        except UnicodeError as exc:
+            raise InvalidIndicatorError("Not a valid domain name.") from exc
+        if not _DOMAIN_RE.match(domain):
+            raise InvalidIndicatorError("Not a valid domain name (e.g. example.com).")
+        return domain
+    if lookup_type == "url":
+        parsed = _urlparse(raw)
+        if parsed.scheme not in ("http", "https") or not parsed.netloc or any(c.isspace() for c in raw):
+            raise InvalidIndicatorError("URL must be an absolute http:// or https:// URL.")
+        return raw
+    if lookup_type == "hash":
+        h = raw.lower()
+        if not _HASH_RE.match(h):
+            raise InvalidIndicatorError("Hash must be an MD5 (32), SHA-1 (40) or SHA-256 (64) hex digest.")
+        return h
+    raise InvalidIndicatorError("Unsupported indicator type.")

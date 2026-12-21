@@ -15,6 +15,7 @@ from urllib.parse import urlparse
 import requests
 from sqlalchemy.orm import Session
 
+from app.core.net_safety import UnsafeDestinationError, read_text_capped, safe_get, validate_outbound_url
 from app.models.scan import Scan, ScanFinding, ScanStatus
 from app.services import scan_analysis
 from app.services.tls_check import check_tls_certificate
@@ -24,12 +25,14 @@ USER_AGENT = "CyberGuard-AI-Scanner/1.0 (+educational security scanner)"
 
 
 def _validate_target_url(target_url: str) -> str:
-    parsed = urlparse(target_url)
-    if parsed.scheme not in ("http", "https"):
-        raise ValueError("URL must start with http:// or https://")
-    if not parsed.netloc:
-        raise ValueError("URL must include a valid host, e.g. https://example.com")
-    return target_url
+    """Syntax + SSRF validation. Raises ValueError (mapped to 422 by the route)."""
+    target_url = (target_url or "").strip()
+    if len(target_url) > 2048:
+        raise ValueError("URL is too long (max 2048 characters).")
+    try:
+        return validate_outbound_url(target_url)
+    except UnsafeDestinationError as exc:
+        raise ValueError(str(exc)) from exc
 
 
 def run_scan(db: Session, user_id, target_url: str) -> Scan:
@@ -44,27 +47,24 @@ def run_scan(db: Session, user_id, target_url: str) -> Scan:
     all_findings: list[scan_analysis.Finding] = []
 
     try:
-        response = requests.get(
-            target_url,
-            timeout=REQUEST_TIMEOUT,
-            headers={"User-Agent": USER_AGENT},
-            allow_redirects=True,
-        )
+        # safe_get re-validates every redirect hop against the SSRF guard and
+        # only opens the body as a stream - we need headers, not content.
+        response, _redirects = safe_get(target_url, timeout=REQUEST_TIMEOUT, headers={"User-Agent": USER_AGENT})
         all_findings.extend(scan_analysis.analyze_headers(dict(response.headers), target_url))
 
         if parsed.scheme == "https":
             all_findings.extend(check_tls_certificate(parsed.hostname))
 
         try:
-            robots_response = requests.get(
+            robots_response, _ = safe_get(
                 f"{parsed.scheme}://{parsed.netloc}/robots.txt",
                 timeout=REQUEST_TIMEOUT,
                 headers={"User-Agent": USER_AGENT},
             )
             all_findings.extend(
-                scan_analysis.analyze_robots_txt(robots_response.text, robots_response.status_code)
+                scan_analysis.analyze_robots_txt(read_text_capped(robots_response), robots_response.status_code)
             )
-        except requests.RequestException:
+        except (requests.RequestException, UnsafeDestinationError):
             # robots.txt is optional/informational - a failure to fetch it
             # shouldn't fail the whole scan.
             pass
@@ -84,9 +84,12 @@ def run_scan(db: Session, user_id, target_url: str) -> Scan:
                 )
             )
 
+    except UnsafeDestinationError as exc:
+        scan.status = ScanStatus.FAILED
+        scan.error_message = f"Blocked: {str(exc)[:480]}"
     except requests.RequestException as exc:
         scan.status = ScanStatus.FAILED
-        scan.error_message = f"Could not reach target: {str(exc)[:500]}"
+        scan.error_message = f"Could not reach target: {type(exc).__name__}"
 
     scan.completed_at = datetime.now(timezone.utc)
     db.commit()

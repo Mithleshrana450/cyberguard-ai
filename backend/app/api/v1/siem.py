@@ -8,7 +8,7 @@ system), not something tied to one user's own account, so a 'viewer' role
 shouldn't see it.
 """
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 
 from app.core.deps import require_role
@@ -26,7 +26,7 @@ _ANALYST_OR_ADMIN = require_role(UserRole.ADMIN, UserRole.ANALYST)
 def list_alerts(
     db: Session = Depends(get_db),
     current_user: User = Depends(_ANALYST_OR_ADMIN),
-    limit: int = 50,
+    limit: int = Query(50, ge=1, le=200),
 ):
     return db.query(SecurityAlert).order_by(SecurityAlert.created_at.desc()).limit(limit).all()
 
@@ -35,6 +35,6 @@ def list_alerts(
 def list_login_events(
     db: Session = Depends(get_db),
     current_user: User = Depends(_ANALYST_OR_ADMIN),
-    limit: int = 100,
+    limit: int = Query(100, ge=1, le=200),
 ):
     return db.query(LoginEvent).order_by(LoginEvent.created_at.desc()).limit(limit).all()

@@ -1,0 +1,122 @@
+# CyberGuard AI — Implementation Roadmap
+
+Principles:
+- Keep the app runnable after every phase.
+- Ship every schema change as an Alembic migration.
+- Ship tests alongside every feature.
+- Never fabricate an integration result.
+- Each phase ends with: summary, files changed, migrations, configuration, test results, known limitations, next step.
+
+Effort estimates assume one experienced engineer. "Ext." marks work that needs an external account, key, licence or infrastructure the owner must provide.
+
+---
+
+## Phase 1 — Audit & plan ✅ (this delivery)
+- `PROJECT_AUDIT.md`, `SECURITY_AUDIT.md`, `SYSTEM_ARCHITECTURE.md`, `API_DOCUMENTATION.md`, this roadmap.
+- Baseline: 198/198 backend tests passing; frontend builds; no frontend tests.
+
+## Phase 2 — Critical security & architecture fixes ✅ (this delivery; see status in `SECURITY_AUDIT.md`)
+1. SSRF guard for scanner and TLS check (CG-01).
+2. OTP attempt limits and hashed verification codes (CG-02, CG-16, CG-17).
+3. Role-gate incidents and global report data (CG-03 interim).
+4. Production config guard: secret, debug, docs (CG-04, CG-12).
+5. Refresh-token rotation, family reuse detection, logout without access token, revoke on deactivate (CG-05, CG-18, CG-19).
+6. Network sweep: block loopback and link-local; server-side scan behind a flag (CG-06).
+7. Redis rate limiter on auth, scan and intel endpoints (CG-07).
+8. Trusted-proxy client IP (CG-09). Threat-intel input validators (CG-10).
+9. CORS regex removed (CG-11). Security headers on API and Vercel (CG-13). Bounded `limit`s (CG-14).
+10. Alembic as the sole schema owner on Postgres (CG-15). Readiness endpoint.
+11. AI error sanitisation (CG-20).
+12. CI workflow: pytest, frontend build, pip-audit, npm audit.
+
+**Deferred to 2b:** httpOnly refresh cookie + CSRF (CG-08). This needs a coordinated deploy and a cross-site cookie test on the live domains.
+
+## Phase 3 — Multi-tenancy, RBAC, assets (est. 3–4 weeks)
+**3.1 Tenancy core**
+- Migrations: `organizations`, `organization_members`, `departments`, `teams`, `invitations`. Add `users.is_platform_admin`.
+- Backfill: one "Default Organization" per existing user, or a single org for the existing install (configurable script). Existing global admins become org owners.
+- Add `organization_id NOT NULL` to scans, findings (via scan), login_events (nullable for platform auth), security_alerts, threat_lookups, forensics_records, phishing_analyses, network_scans, chat_messages, incidents, incident_notes, audit_logs. Use a two-step migration: add nullable → backfill → set NOT NULL + index.
+- `TenantContext` dependency, `scoped()` and `get_owned_or_404()` helpers, and refactor of every service.
+- **Cross-tenant test suite** (parametrized over every endpoint).
+
+**3.2 RBAC**
+- `core/permissions.py` role→permission map (9 roles), `require_perm()`, `/api/v1/me` returning memberships and permissions.
+- Admin UI: members, invitations (email via existing email service), role changes. Audit everything.
+
+**3.3 Onboarding & org management**
+- Org registration flow; onboarding wizard (company profile, industry, first department, first asset); org switcher; tenant audit log viewer.
+- Subscription architecture: a `plans` table + `org_usage` counters (scans/month, events/day, seats), enforced by the quota dependency. No payment integration (Ext.: Stripe, optional later).
+
+**3.4 Asset Intelligence**
+- `assets` (type enum of 13 types, identifier, environment, category tags, department, owner, criticality 1–5, status, last_seen, risk_score), `asset_history`, `asset_verifications` (method: DNS TXT / HTTP file / meta tag; token; verified_at).
+- CRUD, CSV import (size and row limits, per-row validation report), ownership verification flow.
+- **Scanner gate:** an active external scan requires a verified asset.
+- Risk score = f(criticality, open findings by severity, exposure, age), recomputed by a worker.
+
+## Phase 4 — Real security workflows (est. 6–8 weeks)
+**4.1 Worker platform:** RQ worker service, `jobs` table, progress API/SSE, scheduler, Render worker deploy.
+
+**4.2 Vulnerability management**
+- Scan profiles: `passive` (headers/TLS/DNS/fingerprint) and `safe-active` (Nuclei safe templates; ZAP baseline). Ext.: binaries in the worker image.
+- DNS (dnspython) and TLS config (protocols/ciphers) checks; tech fingerprinting from headers and HTML meta.
+- `vulnerabilities` (deduped by asset + fingerprint), CVE/CWE/CVSS fields, status workflow (open → in_progress → fixed → verified / accepted_risk / false_positive), assignee, SLA, retest.
+- OSV (free, no key) for dependency analysis; NVD (key recommended, Ext.) and CISA KEV feed (free) ingestion for enrichment.
+- Scheduled scans, scan diff, CSV/JSON/PDF report.
+
+**4.3 SIEM**
+- Org ingest API keys; `POST /siem/ingest` (JSON batch); syslog relay container (Ext.: needs a public TCP/UDP endpoint, which Render Web services cannot expose, so use a separate host or the agent).
+- Normalized schema, partitioned `siem_events`, normalizers (generic JSON, Linux auth.log, Windows Security event JSON from the agent, CloudTrail JSON).
+- Rule engine (YAML-defined; threshold, sequence, field match), seeded with defensible rules: brute force, password spray, impossible travel (needs GeoIP, Ext.: MaxMind licence), new admin, suspicious DNS (high-entropy/DGA-like, known-bad from intel), malware hash match.
+- Alerts: dedup key + suppression window, status (new/ack/resolved/false-positive), convert to incident.
+- Retention job per org policy. SSE stream. **Demo seeder** flagged `is_demo=true` and labelled DEMO DATA in the UI, never run in production.
+
+**4.4 Threat intelligence:** provider adapters for VirusTotal (existing), AbuseIPDB (Ext. key), URLhaus (free), AlienVault OTX (Ext. key), NVD, CISA KEV. Normalized IOC store, confidence scoring (provider agreement × recency), tags, watchlists, campaigns, expiry/freshness.
+
+**4.5 Endpoint agent:** Go or Python agent (Windows service / systemd), enrolment token → per-device credential (mTLS cert issued by an org CA, or signed device JWT), heartbeat, inventory, metrics, installed software, Windows Security/Linux auth events → SIEM ingest. Revocation and version management. **Ext.: physical/virtual endpoints and code-signing certificates for Windows distribution.** Monitoring only; no EDR/AV claims.
+
+**4.6 Network monitoring:** the collector (same agent in "collector" mode) runs ICMP/TCP availability, latency/loss, SNMP v2c/v3 polling (interfaces, bandwidth), NetFlow/IPFIX receiver and firewall syslog. Vendor adapters (generic SNMP MIB-II first). Server-side sweep is retired. The UI labels data as `collected` or `estimated`.
+
+**4.7 Phishing:** SPF/DKIM/DMARC evaluation (dnspython + dkimpy, offline from raw headers), punycode/IDN homoglyph and lookalike scoring against the org's verified domains, redirect chain resolution through the SSRF-safe fetcher, TLS cert info, safe attachment metadata (`.eml` parse; file type by magic bytes; hash → intel; never executed), evidence-based explanation.
+
+**4.8 Forensics:** investigations, evidence stored in object storage (Ext.: S3/R2 bucket), SHA-256 on ingest, hash-chained custody log, access log, investigator assignment, timeline, metadata extraction, role-based evidence permissions, investigation report.
+
+**4.9 Incident response:** 8-state lifecycle (New → Open → Investigating → Contained → Eradication → Recovery → Resolved → Closed), alert → incident, tasks/checklists, playbook templates, approval workflow for response actions (`pending_approval → approved → executed`, with two-person rule configurable), timeline, RCA, post-incident review, closure approval, notifications.
+
+## Phase 5 — AI, compliance, reporting, enterprise integrations (est. 4–5 weeks)
+- **AI Copilot** per `SYSTEM_ARCHITECTURE.md` §B.6: provider abstraction, scoped context, structured output, read-only tools, proposed actions, prompt-injection defences, `ai_interactions` audit log.
+- **Compliance Center:** control library seeded from openly licensed sources (NIST CSF 2.0, CIS Controls v8 IDs/titles; ISO 27001 Annex A and SOC 2 as **control IDs + owner-entered descriptions** because of licensing), evidence mapping to platform records, assessment status, risk register and treatment, policy management, gap analysis, audit history, reports. Never claim certification.
+- **Reports:** 9 report types, PDF/CSV/JSON, async generation, methodology/filters/timestamps/org identity in every report.
+- **Notifications:** in-app (table + SSE), email (existing providers), signed webhooks (HMAC-SHA256), Slack/Teams incoming webhooks (Ext. URLs), per-org severity thresholds and policies.
+- **Dashboard:** SOC overview from real aggregates; 24h/7d/30d/custom; filters; every KPI links to a filtered record list.
+- **Frontend modularisation:** finish splitting `CyberGuardAI.jsx`; new 17-item navigation.
+
+## Phase 6 — Verification & production readiness (est. 2–3 weeks)
+- Backend: unit, API, auth, authz matrix, tenant isolation, adapter (recorded fixtures), error handling. Run against Postgres in CI (service container).
+- Frontend: Vitest + Testing Library for components/forms/permission rendering.
+- E2E: Playwright for the 12 critical flows listed in the brief, against docker-compose.
+- Security: Bandit, pip-audit, npm audit, Semgrep, ZAP baseline against staging, secret scanning (gitleaks).
+- Deployment verification checklist, backup/restore drill, rollback drill, runbook.
+
+---
+
+## External dependencies the owner must provide
+
+| Capability | Requirement |
+|---|---|
+| Threat intel beyond VT | AbuseIPDB, AlienVault OTX keys (free tiers); NVD API key (free, recommended) |
+| GeoIP / impossible travel | MaxMind GeoLite2 licence key (free) |
+| Evidence & report storage | S3-compatible bucket (AWS S3, Cloudflare R2, Backblaze B2) |
+| Worker service | Render Background Worker (paid instance) |
+| Nmap/Nuclei/ZAP | Worker container image; scanning only verified assets |
+| Syslog ingestion | Host with public TCP/UDP port (Render web services can't), or agent forwarding |
+| Endpoint agent | Test endpoints; Windows code-signing cert for distribution |
+| Network telemetry | SNMP/NetFlow-capable devices reachable from an org collector |
+| Email / Slack / Teams | Brevo/Resend/SMTP (exists); Slack/Teams webhook URLs per org |
+| Error monitoring | Sentry DSN (optional) |
+
+## Exact next step after this delivery
+Start **Phase 3.1**:
+1. Write the Alembic migration creating `organizations` and `organization_members`.
+2. Implement `TenantContext` + `get_tenant_context` dependency.
+3. Migrate the **incidents** module first, because it currently has the worst exposure: add `organization_id`, a backfill, scoped queries, and a cross-tenant test.
+4. Use that module as the template for the remaining modules.

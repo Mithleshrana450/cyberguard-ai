@@ -7,17 +7,33 @@ and 6-digit email verification & resend rate limiting.
 
 from datetime import datetime, timedelta, timezone
 
+import pytest
+
 TEST_USER = {"email": "student@example.com", "password": "SecurePass123", "full_name": "Test Student"}
+
+# Verification codes are stored hashed, so tests capture the plaintext code
+# at the point it would be emailed - exactly how a real user receives it.
+SENT_CODES: dict[str, str] = {}
+
+
+@pytest.fixture(autouse=True)
+def _capture_verification_codes(monkeypatch):
+    from app.services import auth_service
+
+    SENT_CODES.clear()
+    original = auth_service.send_verification_email
+
+    def _capture(to_email, full_name, code):
+        SENT_CODES[to_email] = code
+        return original(to_email, full_name, code)
+
+    monkeypatch.setattr(auth_service, "send_verification_email", _capture)
+    yield
 
 
 def _verify_registered_user(client, email: str = TEST_USER["email"]):
-    from app.models.user import User
-    from tests.conftest import TestingSessionLocal
 
-    db = TestingSessionLocal()
-    user = db.query(User).filter(User.email == email).first()
-    code = user.verification_code
-    db.close()
+    code = SENT_CODES[email]
 
     res = client.post("/api/auth/verify-email", json={"email": email, "code": code})
     assert res.status_code == 200
@@ -72,7 +88,7 @@ def test_verify_email_rejects_invalid_and_expired_code(client):
 
     db = TestingSessionLocal()
     user = db.query(User).filter(User.email == TEST_USER["email"]).first()
-    code = user.verification_code
+    code = SENT_CODES[TEST_USER["email"]]
     user.verification_expires_at = datetime.now(timezone.utc) - timedelta(minutes=1)
     db.commit()
     db.close()

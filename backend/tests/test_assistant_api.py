@@ -157,6 +157,7 @@ def test_ai_client_logs_and_returns_helpful_error_on_non_200(monkeypatch):
     with pytest.raises(HTTPException) as exc_info:
         assistant_ai.generate_assistant_reply("context", [{"role": "user", "content": "hi"}])
     assert exc_info.value.status_code == 502
-    assert "429" in exc_info.value.detail
-    assert "Rate limit reached" in exc_info.value.detail
+    assert "rate limit" in exc_info.value.detail.lower()
+    # CG-20: provider error bodies must not be passed through to clients.
+    assert "Rate limit reached" not in exc_info.value.detail
 

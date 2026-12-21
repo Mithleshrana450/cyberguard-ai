@@ -1,0 +1,161 @@
+# CyberGuard AI — Security Audit
+
+**Date:** 2026-12-21 · **Commit:** `a14a639` · **Method:** manual source review of every backend route, service and config file, plus the active frontend client. Live checks were read-only (`GET /`, `GET /api/v1/health`, `HEAD /api/docs`). No active testing against production.
+
+Severity uses impact × exploitability for **any self-registered user**. Registration is open to anyone.
+
+| ID | Severity | Title | Status |
+|---|---|---|---|
+| CG-01 | **Critical** | SSRF in website scanner and TLS check | Fixed in Phase 2 |
+| CG-02 | **Critical** | OTP brute force on reset-password and verify-email (account takeover) | Fixed in Phase 2 |
+| CG-03 | **High** | Cross-user data exposure: incidents and report exports are global | Fixed in Phase 2 (role-gated); full fix = tenancy (Phase 3) |
+| CG-04 | **High** | Default JWT secret accepted in production | Fixed in Phase 2 |
+| CG-05 | **High** | Refresh tokens never rotated; no reuse detection | Fixed in Phase 2 |
+| CG-06 | **High** | Network sweep runs from the API host (internal network/loopback probing) | Mitigated in Phase 2 (loopback/link-local blocked, opt-in flag); full fix = collectors (Phase 4) |
+| CG-07 | High | No API rate limiting | Partially fixed in Phase 2 (auth, scanner, threat-intel, AI chat); per-org quotas in Phase 3 |
+| CG-08 | Medium | Tokens stored in `localStorage` | Open (Phase 2b: httpOnly cookie refresh) |
+| CG-09 | Medium | Client IP taken from the proxy hop, so brute-force detection is unreliable | Fixed in Phase 2 |
+| CG-10 | Medium | Threat-intel value not validated (VT path manipulation with the platform key) | Fixed in Phase 2 |
+| CG-11 | Medium | CORS regex trusts any `cyberguard-ai-*.vercel.app` | Fixed in Phase 2 |
+| CG-12 | Medium | Swagger/OpenAPI public in production; `DEBUG=True` default | Fixed in Phase 2 |
+| CG-13 | Medium | Missing security headers on API and frontend | Fixed in Phase 2 (API + `vercel.json`) |
+| CG-14 | Medium | Unbounded `limit` query params (DoS / data scraping) | Fixed in Phase 2 |
+| CG-15 | Medium | Schema managed by both `create_all` and Alembic | Fixed in Phase 2 (`create_all` only for SQLite dev) |
+| CG-16 | Low | Email verification code stored in plaintext | Fixed in Phase 2 |
+| CG-17 | Low | `verify-email` returns 404 for unknown emails (enumeration) | Fixed in Phase 2 |
+| CG-18 | Low | Logout needs a valid access token, so expired sessions are never revoked | Fixed in Phase 2 |
+| CG-19 | Low | Deactivation/role change does not revoke refresh tokens | Fixed in Phase 2 |
+| CG-20 | Low | AI provider error bodies passed through to clients | Fixed in Phase 2 |
+| CG-21 | Info | Audit log covers only 2 action types; no tenant scope | Phase 3 |
+| CG-22 | Info | No dependency scanning / CI | CI added in Phase 2 (pytest, Postgres migration check, bandit, pip-audit, npm audit); audits are report-only until pinned deps are upgraded |
+| CG-23 | Medium | `users.reset_code`/`reset_expires_at` existed only via a startup `ALTER TABLE`, never via a migration, so an Alembic-only Postgres would break password reset | Fixed in Phase 2 (migration `h2a7c1e9d4b3`) |
+
+---
+
+## CG-01 — SSRF in website scanner (Critical)
+
+**Where:** `app/services/scanner_service.py::_validate_target_url`, `run_scan`; `app/services/tls_check.py`.
+
+**Issue:** Any authenticated user (default role `viewer`) can `POST /api/v1/scanner/scans` with `http://169.254.169.254/...`, `http://127.0.0.1:6379`, `http://10.x.x.x` or any internal hostname. The server fetches it with `allow_redirects=True`, so a public URL that redirects internally also works. Response headers and status are reflected back as "findings". `check_tls_certificate` opens raw sockets to any hostname.
+
+**Impact:** Internal network reconnaissance and cloud metadata access from the Render host. Reflected headers can leak internal service banners.
+
+**Fix (implemented):** New `app/core/net_safety.py`:
+- Resolve the hostname and reject any IP that is private, loopback, link-local, multicast, reserved, unspecified, CGNAT (100.64/10) or IPv6 ULA/site-local.
+- Allow only ports 80/443 (and 8080/8443) unless the asset is explicitly allow-listed.
+- Follow redirects manually (max 5), re-validating every hop.
+- Cap the response body read, and apply connect and read timeouts.
+
+The TLS check uses the same resolver. Ownership verification before active scanning arrives in Phase 3 (Assets).
+
+## CG-02 — OTP brute force → account takeover (Critical)
+
+**Where:** `auth_service.verify_email_code`, `auth_service.reset_password_with_code`; routes `/auth/verify-email` and `/auth/reset-password`.
+
+**Issue:** 6-digit code (10⁶ space), valid for 15 minutes, **no per-account attempt counter and no rate limit**. An attacker who knows a victim's email can request a reset and then enumerate codes in parallel.
+
+**Fix (implemented):** At most 5 failed attempts per code, counted per account in Redis. On the 5th failure the code is invalidated and the user must request a new one. Per-IP rate limit on these endpoints. Constant-time comparison is kept. Verification codes are now stored hashed (CG-16).
+
+## CG-03 — Cross-user data exposure (High)
+
+**Where:** `GET /incidents`, `GET /incidents/{id}`, `POST /incidents/{id}/notes` (any authenticated user). `GET /reports/csv/alerts`, `GET /reports/csv/incidents`, `GET /reports/summary`, `GET /reports/pdf` include **platform-wide** alerts and incidents for any role. `assistant_context` includes platform-wide alert counts.
+
+**Impact:** A self-registered viewer reads every incident (titles, descriptions, notes) and every brute-force alert. Alert descriptions contain the targeted email addresses. This bypasses the analyst-only restriction on `/siem/*`.
+
+**Fix (Phase 2, interim):** Incident read and note access and the alerts/incidents report data now require `analyst`/`admin`. Viewer report summaries include only the viewer's own data. **Full fix (Phase 3):** the `organization_id` column, a membership-validated tenant context and query-level scoping on every tenant-owned table, with automated cross-tenant tests.
+
+## CG-04 — Default JWT secret (High)
+
+**Where:** `core/config.py`: `SECRET_KEY = "change-me-in-env-file"`.
+
+**Issue:** If neither `SECRET_KEY` nor `JWT_SECRET` is set, tokens are signed with a public constant, so anyone can forge an admin token.
+
+**Fix (implemented):** At startup, when `ENVIRONMENT=production`, the app refuses to start if the secret is the default, a placeholder or shorter than 32 characters. `DEBUG` defaults to `False`.
+
+## CG-05 — No refresh-token rotation (High)
+
+**Where:** `auth_service.refresh_access_token` returns the same refresh token.
+
+**Fix (implemented):** Each refresh revokes the presented token and issues a new one in the same *family*. Presenting a revoked token from a family revokes the whole family (reuse detection) and writes an audit event. Access-token TTL is reduced to 15 min (configurable).
+
+## CG-06 — Network sweep from the API host (High)
+
+**Where:** `network_analysis.check_target_authorized` allows `127.0.0.0/8` and all RFC 1918 ranges. The scan runs inside the API container.
+
+**Impact:** In production this probes the backend's own loopback (Redis/Postgres ports) and the hosting provider's private network, not a customer network. It is also misleading: the results do not describe the user's environment.
+
+**Fix (Phase 2):** Loopback, link-local and unspecified addresses are rejected. Server-side sweeps are disabled unless `ALLOW_SERVER_SIDE_NETWORK_SCAN=true` (default `false` in production), and the UI shows a clear "requires collector" state. **Phase 4:** sweeps move to an enrolled, org-owned collector/agent.
+
+## CG-07 — No API rate limiting (High)
+
+**Fix (Phase 2):** Redis fixed-window limiter dependency (`app/core/rate_limit.py`), applied per client IP to register (10/h), login (20/5 min), verify/reset (20/15 min), resend/forgot (10/15 min), refresh/logout (60/5 min), scanner (10/10 min), threat-intel (30/5 min) and AI chat (30/5 min). Not yet applied: forensics, phishing, incidents. **Phase 3:** per-org quotas.
+
+## CG-08 — Tokens in localStorage (Medium)
+
+An XSS gives full account takeover, refresh token included. **Planned (Phase 2b):** the refresh token moves to an `HttpOnly; Secure; SameSite=None` cookie scoped to `/api/v1/auth`, the access token stays in memory, and a CSRF double-submit token protects the cookie-authenticated refresh endpoint. Deferred because the browser cookie flow needs a coordinated frontend and backend deploy plus a cross-site cookie test on Vercel→Render.
+
+## CG-09 — Client IP behind proxy (Medium)
+
+Render/Cloudflare terminate TLS, so `request.client.host` is the proxy. **Fix:** `app/core/rate_limit.get_client_ip()` trusts proxy headers only when `TRUST_PROXY_HEADERS=true`. It prefers `CF-Connecting-IP`, otherwise it takes the **right-most** `X-Forwarded-For` hop (the one appended by the nearest trusted proxy). It never uses the client-controlled left-most entry.
+
+## CG-10 — Threat-intel input validation (Medium)
+
+`value` was interpolated into `https://www.virustotal.com/api/v3/<type>/<value>`. **Fix:** strict validators per type (IPv4/IPv6 via `ipaddress`, RFC 1123 domain, http(s) URL, 32/40/64-hex hash). Path segments are URL-quoted.
+
+## CG-11 — CORS regex (Medium)
+
+`https://cyberguard-ai(-[a-z0-9-]+)?\.vercel\.app` matches any Vercel project whose name starts with `cyberguard-ai-`, and anyone can register such a name. Risk is limited because auth is bearer-based, but it becomes serious once cookie auth lands (CG-08). **Fix:** the regex is removed. Preview origins must be listed explicitly in `CORS_ORIGINS`, or set with `CORS_ORIGIN_REGEX` (default empty).
+
+## CG-12 — Public API docs, debug default (Medium)
+
+**Fix:** `/api/docs`, `/api/redoc` and `/api/openapi.json` are disabled when `ENVIRONMENT=production`, unless `EXPOSE_API_DOCS=true`.
+
+## CG-13 — Security headers (Medium)
+
+**Fix:** API middleware adds `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, `Permissions-Policy`, `Cross-Origin-Opener-Policy`, `Cache-Control: no-store` on API responses, and a restrictive CSP for JSON. `frontend/vercel.json` adds CSP, XFO, nosniff, Referrer-Policy and Permissions-Policy for the SPA.
+
+## CG-14 — Unbounded limits (Medium)
+
+**Fix:** every `limit` parameter is bounded with `Query(ge=1, le=200)`. Assistant history is capped.
+
+## CG-15 — Dual schema management (Medium)
+
+**Fix:** `create_all` and the ad-hoc `ALTER TABLE` run only for SQLite local dev. Postgres is managed exclusively by Alembic (`alembic upgrade head` in the Dockerfile CMD). See `docs/DEPLOYMENT.md` for stamping an existing `create_all`-built database.
+
+## CG-16 to CG-20 (Low)
+
+- **CG-16:** verification codes are now SHA-256 hashed, like reset codes.
+- **CG-17:** `verify-email` returns a generic 400 for unknown emails.
+- **CG-18:** `/auth/logout` accepts only the refresh token; no valid access token is needed to revoke your own session.
+- **CG-19:** deactivating a user or changing their role revokes all their refresh tokens.
+- **CG-20:** AI provider errors are logged server-side. Clients get a generic message with the status code only.
+
+---
+
+## Controls already present (credit)
+
+- bcrypt password hashing, with constant-time verify.
+- Refresh tokens stored hashed (SHA-256).
+- Anti-enumeration on login and forgot-password.
+- Turnstile CAPTCHA, enforced in production when configured.
+- Forensics upload size cap and in-memory-only processing (nothing written to disk, nothing executed).
+- Network-scan authorization check (private-only, ≤ /27).
+- Pydantic request validation everywhere. SQLAlchemy ORM only (no raw SQL with user input).
+- Non-root Docker user.
+- Generic 500 handler (no stack traces to clients).
+
+## Out-of-scope / not verified
+
+- Neon/Render dashboard configuration (env vars, backups, network rules): there is no access, so the owner must confirm.
+- Dependency CVE status: CI now runs `pip-audit` and `npm audit`, but results need the owner's CI run.
+
+---
+
+## Phase 2 verification evidence (executed 2026-12-21)
+
+- `backend/tests/test_security_phase2.py`: 43 regression tests, one or more per finding. **Against the original code, 38 fail**, which confirms each vulnerability was real and is detected. **Against the fixed code, all pass.**
+- Full backend suite: **243 passed, 0 failed** (pytest, SQLite in-memory, fake Redis; local Python 3.14 with current library versions).
+- Alembic: `upgrade head → downgrade -1 → upgrade head` succeeds on SQLite. **Not run on PostgreSQL locally** (Docker unavailable); CI runs it on Postgres 16.
+- `bandit -r app -lll`: clean (MD5/SHA-1 forensic identifiers marked `usedforsecurity=False`).
+- Browser smoke test (production build served with the `vercel.json` CSP against a local backend): login works with no CSP violations. The scanner shows the SSRF block message for `169.254.169.254`. The network page shows the disabled-collector message. With an expired access token, two parallel 401s produced **exactly one** refresh call and the session survived (rotation-race fix verified).
+- **Not verified:** live Vercel/Render deployment (nothing was deployed), Turnstile under the new CSP (no site key in local dev), email delivery.

@@ -11,6 +11,7 @@ type + value. This matters for two reasons:
 """
 
 import json
+from urllib.parse import quote
 
 import requests
 from fastapi import HTTPException, status
@@ -34,10 +35,10 @@ def _vt_lookup(lookup_type: LookupType, value: str) -> tia.LookupResult:
         )
 
     endpoint_map = {
-        LookupType.IP: f"{VT_BASE_URL}/ip_addresses/{value}",
-        LookupType.DOMAIN: f"{VT_BASE_URL}/domains/{value}",
+        LookupType.IP: f"{VT_BASE_URL}/ip_addresses/{quote(value, safe='')}",
+        LookupType.DOMAIN: f"{VT_BASE_URL}/domains/{quote(value, safe='')}",
         LookupType.URL: f"{VT_BASE_URL}/urls/{tia.url_to_vt_id(value)}",
-        LookupType.HASH: f"{VT_BASE_URL}/files/{value}",
+        LookupType.HASH: f"{VT_BASE_URL}/files/{quote(value, safe='')}",
     }
 
     response = requests.get(
@@ -64,6 +65,10 @@ def _vt_lookup(lookup_type: LookupType, value: str) -> tia.LookupResult:
 
 
 def run_lookup(db: Session, redis_client, user_id, lookup_type: LookupType, value: str) -> ThreatLookup:
+    try:
+        value = tia.normalize_indicator(lookup_type.value, value)
+    except tia.InvalidIndicatorError as exc:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(exc))
     cache_key = f"threat_intel:{lookup_type.value}:{value}"
     cached = redis_client.get(cache_key)
 
@@ -80,7 +85,9 @@ def run_lookup(db: Session, redis_client, user_id, lookup_type: LookupType, valu
         try:
             result = _vt_lookup(lookup_type, value)
         except requests.RequestException as exc:
-            raise HTTPException(status.HTTP_502_BAD_GATEWAY, f"Could not reach VirusTotal: {exc}")
+            raise HTTPException(
+                status.HTTP_502_BAD_GATEWAY, f"Could not reach VirusTotal ({type(exc).__name__}). Try again later."
+            )
 
         redis_client.setex(
             cache_key,

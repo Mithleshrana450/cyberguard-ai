@@ -1,6 +1,6 @@
 import uuid
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, status, Query
 from sqlalchemy.orm import Session
 
 from app.core.deps import require_role
@@ -26,7 +26,7 @@ def create_scan(
 
 @router.get("/scans", response_model=list[NetworkScanListItem])
 def list_scans(
-    db: Session = Depends(get_db), current_user: User = Depends(_ANALYST_OR_ADMIN), limit: int = 50
+    db: Session = Depends(get_db), current_user: User = Depends(_ANALYST_OR_ADMIN), limit: int = Query(50, ge=1, le=200)
 ):
     return (
         db.query(NetworkScan)

@@ -28,6 +28,40 @@ export function clearAuthTokens() {
     localStorage.removeItem(REFRESH_TOKEN_KEY);
 }
 
+// Refresh tokens are ROTATED by the backend and re-using an old one revokes
+// the whole session (theft detection). When several requests hit 401 at the
+// same time they must share ONE refresh call, otherwise the 2nd call would
+// present an already-rotated token and log the user out.
+let inflightRefresh = null;
+
+function refreshTokensOnce(refreshToken) {
+    if (!inflightRefresh) {
+        inflightRefresh = (async () => {
+            try {
+                const res = await fetch(`${API_BASE}/api/v1/auth/refresh`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ refresh_token: refreshToken }),
+                });
+                if (!res.ok) return false;
+                const data = await res.json();
+                localStorage.setItem(TOKEN_KEY, data.access_token);
+                if (data.refresh_token) {
+                    localStorage.setItem(REFRESH_TOKEN_KEY, data.refresh_token);
+                }
+                return true;
+            } catch {
+                return false;
+            } finally {
+                // Release on the next tick so requests already awaiting this
+                // promise resolve first, then later 401s may refresh again.
+                setTimeout(() => { inflightRefresh = null; }, 0);
+            }
+        })();
+    }
+    return inflightRefresh;
+}
+
 async function fetchWithAuth(endpoint, options = {}) {
     const token = localStorage.getItem(TOKEN_KEY);
     const isFormData = typeof FormData !== 'undefined' && options.body instanceof FormData;
@@ -71,22 +105,9 @@ async function fetchWithAuth(endpoint, options = {}) {
             endpoint.startsWith('/api/v1/auth/refresh');
 
         if (!isAuthEndpoint && refreshToken && !options._retried) {
-            try {
-                const refreshRes = await fetch(`${API_BASE}/api/v1/auth/refresh`, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ refresh_token: refreshToken }),
-                });
-                if (refreshRes.ok) {
-                    const refreshed = await refreshRes.json();
-                    localStorage.setItem(TOKEN_KEY, refreshed.access_token);
-                    if (refreshed.refresh_token) {
-                        localStorage.setItem(REFRESH_TOKEN_KEY, refreshed.refresh_token);
-                    }
-                    return fetchWithAuth(endpoint, { ...options, _retried: true });
-                }
-            } catch {
-                // Fall through to clearing tokens
+            const refreshed = await refreshTokensOnce(refreshToken);
+            if (refreshed) {
+                return fetchWithAuth(endpoint, { ...options, _retried: true });
             }
         }
 
@@ -192,15 +213,19 @@ export async function fetchCurrentUser() {
 }
 
 export async function logoutUser() {
-    const token = localStorage.getItem(TOKEN_KEY);
     const refreshToken = localStorage.getItem(REFRESH_TOKEN_KEY);
     try {
-        if (token && refreshToken) {
-            await apiRequest('/api/v1/auth/logout', {
+        if (refreshToken) {
+            // The refresh token alone is enough to revoke the session server-side,
+            // even when the access token has already expired.
+            await fetch(`${API_BASE}/api/v1/auth/logout`, {
                 method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ refresh_token: refreshToken }),
             });
         }
+    } catch {
+        // Network failure: still clear local credentials below.
     } finally {
         clearAuthTokens();
     }
