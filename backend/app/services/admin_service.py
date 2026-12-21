@@ -74,4 +74,12 @@ def update_user(
 
 
 def list_audit_logs(db: Session, limit: int = 100) -> list[AuditLog]:
-    return db.query(AuditLog).order_by(AuditLog.created_at.desc()).limit(limit).all()
+    """Platform-level audit trail (organization_id IS NULL). Organization
+    events live in each tenant's own log: GET /organizations/current/audit-logs."""
+    return (
+        db.query(AuditLog)
+        .filter(AuditLog.organization_id.is_(None))
+        .order_by(AuditLog.created_at.desc())
+        .limit(limit)
+        .all()
+    )

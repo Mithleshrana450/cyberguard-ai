@@ -1,3 +1,4 @@
+from tests.conftest import set_org_role
 """
 SIEM tests.
 
@@ -138,6 +139,7 @@ def test_siem_endpoints_require_auth(client):
 
 def test_siem_endpoints_reject_viewer_role(client):
     tokens = _get_tokens(client)
+    set_org_role(TEST_USER["email"], "viewer")
     response = client.get(
         "/api/v1/siem/alerts", headers={"Authorization": f"Bearer {tokens['access_token']}"}
     )

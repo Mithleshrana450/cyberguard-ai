@@ -1,0 +1,86 @@
+"""
+Role -> permission mapping (single source of truth for organization RBAC).
+
+Routes declare the permission they need (`require_perm("scans:run")`), never
+a role list, so adding a role or adjusting what a role can do is a one-line
+change here, covered by tests/test_tenancy.py::test_permission_matrix.
+"""
+
+from app.models.organization import OrgRole
+
+# --- permission catalogue ---------------------------------------------------
+ORG_READ = "org:read"
+ORG_MANAGE = "org:manage"
+MEMBERS_READ = "members:read"
+MEMBERS_MANAGE = "members:manage"
+BILLING_MANAGE = "billing:manage"
+AUDIT_READ = "audit:read"
+DASHBOARD_READ = "dashboard:read"
+ANALYTICS_READ = "analytics:read"
+SCANS_READ = "scans:read"
+SCANS_RUN = "scans:run"
+SIEM_READ = "siem:read"
+INTEL_READ = "intel:read"
+INTEL_QUERY = "intel:query"
+FORENSICS_READ = "forensics:read"
+FORENSICS_WRITE = "forensics:write"
+PHISHING_READ = "phishing:read"
+PHISHING_ANALYZE = "phishing:analyze"
+NETWORK_READ = "network:read"
+NETWORK_SCAN = "network:scan"
+INCIDENTS_READ = "incidents:read"
+INCIDENTS_CREATE = "incidents:create"
+INCIDENTS_MANAGE = "incidents:manage"
+REPORTS_READ = "reports:read"
+REPORTS_EXPORT = "reports:export"
+AI_USE = "ai:use"
+
+ALL_PERMISSIONS = frozenset(v for k, v in dict(globals()).items() if k.isupper() and isinstance(v, str) and ":" in v)
+
+_READ_ALL = {
+    ORG_READ, MEMBERS_READ, DASHBOARD_READ, ANALYTICS_READ, SCANS_READ, SIEM_READ, INTEL_READ,
+    FORENSICS_READ, PHISHING_READ, NETWORK_READ, INCIDENTS_READ, REPORTS_READ,
+}
+
+ROLE_PERMISSIONS: dict[OrgRole, frozenset[str]] = {
+    OrgRole.OWNER: ALL_PERMISSIONS,
+    OrgRole.ADMIN: ALL_PERMISSIONS - {BILLING_MANAGE},
+    OrgRole.SOC_MANAGER: frozenset(
+        _READ_ALL
+        | {AUDIT_READ, SCANS_RUN, INTEL_QUERY, FORENSICS_WRITE, PHISHING_ANALYZE, NETWORK_SCAN,
+           INCIDENTS_CREATE, INCIDENTS_MANAGE, REPORTS_EXPORT, AI_USE}
+    ),
+    OrgRole.SECURITY_ANALYST: frozenset(
+        _READ_ALL
+        | {SCANS_RUN, INTEL_QUERY, FORENSICS_WRITE, PHISHING_ANALYZE, INCIDENTS_CREATE, INCIDENTS_MANAGE,
+           REPORTS_EXPORT, AI_USE}
+    ),
+    OrgRole.INCIDENT_RESPONDER: frozenset(
+        {ORG_READ, MEMBERS_READ, DASHBOARD_READ, SCANS_READ, SIEM_READ, INTEL_READ, INTEL_QUERY,
+         FORENSICS_READ, FORENSICS_WRITE, PHISHING_READ, PHISHING_ANALYZE, INCIDENTS_READ,
+         INCIDENTS_CREATE, INCIDENTS_MANAGE, REPORTS_READ, REPORTS_EXPORT, AI_USE}
+    ),
+    OrgRole.VULNERABILITY_MANAGER: frozenset(
+        {ORG_READ, MEMBERS_READ, DASHBOARD_READ, ANALYTICS_READ, SCANS_READ, SCANS_RUN, NETWORK_READ,
+         NETWORK_SCAN, INTEL_READ, INTEL_QUERY, INCIDENTS_READ, INCIDENTS_CREATE, REPORTS_READ,
+         REPORTS_EXPORT, AI_USE}
+    ),
+    OrgRole.AUDITOR: frozenset(_READ_ALL | {AUDIT_READ, REPORTS_EXPORT}),
+    # Viewers can still REPORT an incident (pre-tenancy behaviour preserved).
+    OrgRole.VIEWER: frozenset({ORG_READ, DASHBOARD_READ, SCANS_READ, INCIDENTS_READ, INCIDENTS_CREATE, REPORTS_READ}),
+}
+
+# Roles a member may assign, by their own role. Only owners create owners.
+_ASSIGNABLE_BY_ADMIN = frozenset(r for r in OrgRole if r != OrgRole.OWNER)
+
+
+def permissions_for(role: OrgRole) -> frozenset[str]:
+    return ROLE_PERMISSIONS.get(role, frozenset())
+
+
+def can_assign_role(actor_role: OrgRole, target_role: OrgRole) -> bool:
+    if actor_role == OrgRole.OWNER:
+        return True
+    if actor_role == OrgRole.ADMIN:
+        return target_role in _ASSIGNABLE_BY_ADMIN
+    return False

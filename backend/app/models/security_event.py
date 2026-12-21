@@ -53,6 +53,9 @@ class SecurityAlert(Base):
     alert_type: Mapped[AlertType] = mapped_column(
         Enum(AlertType, values_callable=lambda e: [x.value for x in e]), nullable=False
     )
+    organization_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("organizations.id"), nullable=True, index=True
+    )
     severity: Mapped[AlertSeverity] = mapped_column(
         Enum(AlertSeverity, values_callable=lambda e: [x.value for x in e]), nullable=False
     )

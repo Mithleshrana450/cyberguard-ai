@@ -11,10 +11,10 @@ returns.
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
-from app.core.deps import get_current_user
+from app.core.permissions import DASHBOARD_READ
+from app.core.tenancy import TenantContext, require_perm
 from app.db.session import get_db
 from app.models.scan import FindingSeverity, Scan, ScanFinding, ScanStatus
-from app.models.user import User
 from app.schemas.dashboard import DashboardSummary
 
 router = APIRouter(prefix="/dashboard", tags=["Dashboard"])
@@ -22,9 +22,10 @@ router = APIRouter(prefix="/dashboard", tags=["Dashboard"])
 
 @router.get("/summary", response_model=DashboardSummary)
 def get_dashboard_summary(
-    db: Session = Depends(get_db), current_user: User = Depends(get_current_user)
+    db: Session = Depends(get_db), ctx: TenantContext = Depends(require_perm(DASHBOARD_READ))
 ):
-    user_scans = db.query(Scan).filter(Scan.user_id == current_user.id)
+    # Organization-wide posture: every member of the tenant sees the same numbers.
+    user_scans = db.query(Scan).filter(Scan.organization_id == ctx.org_id)
 
     total_scans_run = user_scans.count()
 
@@ -38,7 +39,7 @@ def get_dashboard_summary(
     findings_query = (
         db.query(ScanFinding)
         .join(Scan, ScanFinding.scan_id == Scan.id)
-        .filter(Scan.user_id == current_user.id)
+        .filter(Scan.organization_id == ctx.org_id)
     )
     active_alerts = findings_query.count()
     critical_alerts = findings_query.filter(ScanFinding.severity == FindingSeverity.CRITICAL).count()

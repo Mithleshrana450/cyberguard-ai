@@ -1,3 +1,4 @@
+from tests.conftest import set_org_role
 from unittest.mock import MagicMock, patch
 
 from tests.test_auth import TEST_USER
@@ -19,6 +20,7 @@ def test_analytics_requires_auth(client):
 
 def test_analytics_rejects_viewer_role(client):
     token = _get_viewer_token(client)
+    set_org_role(TEST_USER["email"], "viewer")
     response = client.get("/api/v1/analytics/summary", headers={"Authorization": f"Bearer {token}"})
     assert response.status_code == 403
 

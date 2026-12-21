@@ -45,7 +45,7 @@ async def _read_upload_safely(file: UploadFile) -> bytes:
     return b"".join(chunks)
 
 
-def _check_threat_intel(db: Session, redis_client, user_id, sha256_hash: str):
+def _check_threat_intel(db: Session, redis_client, user_id, sha256_hash: str, organization_id=None):
     """
     Best-effort cross-check against Module 5's threat-intel infrastructure.
     Deliberately swallows failures (missing API key, VirusTotal down,
@@ -56,22 +56,25 @@ def _check_threat_intel(db: Session, redis_client, user_id, sha256_hash: str):
     try:
         from app.services.threat_intel_service import run_lookup
 
-        lookup = run_lookup(db, redis_client, user_id, LookupType.HASH, sha256_hash)
+        lookup = run_lookup(db, redis_client, user_id, LookupType.HASH, sha256_hash, organization_id=organization_id)
         return lookup.verdict
     except HTTPException:
         return None
 
 
-async def analyze_upload(db: Session, redis_client, user_id, file: UploadFile) -> ForensicsRecord:
+async def analyze_upload(
+    db: Session, redis_client, user_id, file: UploadFile, organization_id=None
+) -> ForensicsRecord:
     file_bytes = await _read_upload_safely(file)
     if len(file_bytes) == 0:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Uploaded file is empty.")
 
     result = fa.analyze_file(file.filename or "unknown", file_bytes)
-    threat_verdict = _check_threat_intel(db, redis_client, user_id, result.sha256_hash)
+    threat_verdict = _check_threat_intel(db, redis_client, user_id, result.sha256_hash, organization_id=organization_id)
 
     record = ForensicsRecord(
         user_id=user_id,
+        organization_id=organization_id,
         filename=file.filename or "unknown",
         file_size_bytes=result.file_size_bytes,
         mime_type=result.mime_type,
@@ -88,10 +91,10 @@ async def analyze_upload(db: Session, redis_client, user_id, file: UploadFile) -
     return record
 
 
-async def verify_integrity(db: Session, record_id, user_id, file: UploadFile) -> dict:
+async def verify_integrity(db: Session, record_id, organization_id, file: UploadFile) -> dict:
     record = (
         db.query(ForensicsRecord)
-        .filter(ForensicsRecord.id == record_id, ForensicsRecord.user_id == user_id)
+        .filter(ForensicsRecord.id == record_id, ForensicsRecord.organization_id == organization_id)
         .first()
     )
     if not record:

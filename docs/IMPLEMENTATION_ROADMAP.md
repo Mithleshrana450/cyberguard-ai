@@ -32,6 +32,11 @@ Effort estimates assume one experienced engineer. "Ext." marks work that needs a
 **Deferred to 2b:** httpOnly refresh cookie + CSRF (CG-08). This needs a coordinated deploy and a cross-site cookie test on the live domains.
 
 ## Phase 3 — Multi-tenancy, RBAC, assets (est. 3–4 weeks)
+**Status:** 3.1 and 3.2 ✅ and most of 3.3 ✅ delivered on branch `phase3/multi-tenancy`. 3.4 (Asset Intelligence) is next. What shipped differs slightly from the plan below:
+- The global `users.role == admin` *is* the platform super-admin (no new column). Org roles are 8 (`owner, admin, soc_manager, security_analyst, incident_responder, vulnerability_manager, auditor, viewer`); with the platform admin that makes the 9 roles.
+- Backfill gives **each existing user a personal organization** (they own it), so data that was private per user stays private. `login_events` stay user-linked (org membership decides visibility). `incident_notes` and `scan_findings` inherit their parent's tenant.
+- Teams, onboarding wizard, and plans/usage quotas were **not** built yet (moved to 3.3b). Departments, invitations, org switcher and the tenant audit-log viewer were built.
+
 **3.1 Tenancy core**
 - Migrations: `organizations`, `organization_members`, `departments`, `teams`, `invitations`. Add `users.is_platform_admin`.
 - Backfill: one "Default Organization" per existing user, or a single org for the existing install (configurable script). Existing global admins become org owners.
@@ -115,8 +120,9 @@ Effort estimates assume one experienced engineer. "Ext." marks work that needs a
 | Error monitoring | Sentry DSN (optional) |
 
 ## Exact next step after this delivery
-Start **Phase 3.1**:
-1. Write the Alembic migration creating `organizations` and `organization_members`.
-2. Implement `TenantContext` + `get_tenant_context` dependency.
-3. Migrate the **incidents** module first, because it currently has the worst exposure: add `organization_id`, a backfill, scoped queries, and a cross-tenant test.
-4. Use that module as the template for the remaining modules.
+Start **Phase 3.4 — Asset Intelligence**:
+1. Migration for `assets`, `asset_verifications` and `asset_history` (all with `organization_id`).
+2. Asset CRUD and CSV import, scoped with `require_perm` and `get_owned_or_404`.
+3. Domain ownership verification (DNS TXT / HTTP file).
+4. **Scanner gate:** an external scan only runs against a verified asset of the caller's organization. This closes the remaining "scan anything" gap in the scanner.
+Then 3.3b: onboarding wizard, teams, plans and usage quotas.

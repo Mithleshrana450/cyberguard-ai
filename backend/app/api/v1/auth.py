@@ -51,7 +51,9 @@ _RL_REFRESH = Depends(rate_limit("refresh", 60, 300))
 def register(payload: UserCreate, request: Request, db: Session = Depends(get_db)):
     ip_address = get_client_ip(request)
     verify_turnstile_token(payload.turnstile_token, ip_address)
-    user = auth_service.register_user(db, payload.email, payload.password, payload.full_name)
+    user = auth_service.register_user(
+        db, payload.email, payload.password, payload.full_name, organization_name=payload.organization_name
+    )
     return user
 
 

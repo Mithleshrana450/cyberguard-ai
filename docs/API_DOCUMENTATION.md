@@ -4,6 +4,8 @@ Base path: `/api/v1`. Auth: `Authorization: Bearer <access_token>` (JWT, HS256, 
 
 This reference was generated from the running app's OpenAPI schema on branch `phase2/security-hardening` and annotated from source. The interactive docs (`/api/docs`, `/api/redoc`, `/api/openapi.json`) are available in development. **In production they are disabled** unless `EXPOSE_API_DOCS=true`. The per-module request/response examples in `docs/api/module*.md` remain valid unless a change is listed below.
 
+**Multi-tenancy (Phase 3):** every module endpoint acts inside one organization. Send `X-Organization-Id: <uuid>` to choose it. Without the header, the user's oldest active membership is used. The backend checks membership on every request: a non-member gets **403**, and records of another organization return **404**. Module access depends on the caller's **organization role** (permissions in `backend/app/core/permissions.py`). A missing permission returns 403 `Your role '<role>' lacks the required permission: <perm>`. In the tables below, `analyst+` now means the matching permission (for example `siem:read`). The global `admin` role is the platform super-admin and applies to `/admin/*` only.
+
 **Legend:**
 - **Access:** `public` · `auth` (any signed-in user) · `analyst+` (analyst or admin) · `admin`.
 - **RL:** per-client-IP rate limit, shown as requests/window.
@@ -120,6 +122,28 @@ The same auth routes are also mounted at `/api/auth/*` for backward compatibilit
 | GET | `/admin/audit-logs` | admin | Latest 100. |
 | GET | `/admin/settings` | admin | — |
 | PATCH | `/admin/settings/{key}` | admin | Audited. |
+
+## Organizations (Phase 3)
+
+| Method | Path | Permission | Notes |
+|---|---|---|---|
+| GET | `/organizations` | auth | The caller's active memberships, each with role and permissions |
+| POST | `/organizations` | auth, RL 10/h | Create an organization; the caller becomes owner (max 10 owned) |
+| POST | `/organizations/invitations/accept` | auth, RL 20/15 min | `{token}`. The caller must be verified and the email must match the invitation. Single use, 7-day expiry |
+| GET | `/organizations/current` | member | Resolved org, role, permissions, `via_platform_admin` |
+| PATCH | `/organizations/current` | `org:manage` | name, industry, company_size, country, website, onboarding_completed |
+| POST | `/organizations/current/leave` | member | The last owner cannot leave |
+| GET | `/organizations/current/members` | `members:read` | |
+| PATCH | `/organizations/current/members/{id}` | `members:manage` | role / status / department_id / clear_department. Only owners grant or modify the owner role, and at least one active owner is always kept |
+| DELETE | `/organizations/current/members/{id}` | `members:manage` | |
+| GET/POST | `/organizations/current/departments` | `members:read` / `members:manage` | Names unique per org (case-insensitive) |
+| PATCH/DELETE | `/organizations/current/departments/{id}` | `members:manage` | Deleting a department un-assigns its members |
+| GET | `/organizations/current/invitations` | `members:manage` | Never returns tokens |
+| POST | `/organizations/current/invitations` | `members:manage`, RL 30/h | `{email, role}`. The response includes `invite_url` **once** plus `email_sent`. The token is stored as SHA-256 |
+| DELETE | `/organizations/current/invitations/{id}` | `members:manage` | Revoke a pending invitation |
+| GET | `/organizations/current/audit-logs` | `audit:read` | Tenant audit trail. `/admin/audit-logs` now shows platform-level events only |
+
+`POST /auth/register` accepts an optional `organization_name`. Every new account owns a new organization.
 
 ## Cross-cutting behaviour (Phase 2)
 

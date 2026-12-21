@@ -7,9 +7,10 @@ from app.models.incident import Incident, IncidentNote, IncidentStatus
 from app.services.incident_workflow import is_valid_transition
 
 
-def create_incident(db: Session, user_id, payload) -> Incident:
+def create_incident(db: Session, ctx, payload) -> Incident:
     incident = Incident(
-        created_by=user_id,
+        created_by=ctx.user_id,
+        organization_id=ctx.org_id,
         title=payload.title,
         description=payload.description,
         severity=payload.severity,
@@ -29,8 +30,8 @@ def get_incident_or_404(db: Session, incident_id) -> Incident:
     return incident
 
 
-def update_incident(db: Session, incident_id, payload) -> Incident:
-    incident = get_incident_or_404(db, incident_id)
+def update_incident(db: Session, ctx, incident: Incident, payload) -> Incident:
+    """`incident` must already be fetched through get_owned_or_404 (tenant-checked)."""
 
     if payload.status is not None and payload.status != incident.status:
         if not is_valid_transition(incident.status, payload.status):
@@ -46,13 +47,27 @@ def update_incident(db: Session, incident_id, payload) -> Incident:
             incident.closed_at = None
 
     if payload.assigned_to is not None:
-        from app.models.user import User, UserRole
+        # Assignee must be an ACTIVE member of THIS organization whose role can
+        # work incidents - never a user from another tenant.
+        from app.core.permissions import INCIDENTS_MANAGE, permissions_for
+        from app.models.organization import MemberStatus, OrganizationMember
+        from app.models.user import User
 
-        assignee = db.query(User).filter(User.id == payload.assigned_to).first()
-        if not assignee or not assignee.is_active or assignee.role == UserRole.VIEWER:
+        member = (
+            db.query(OrganizationMember)
+            .join(User, User.id == OrganizationMember.user_id)
+            .filter(
+                OrganizationMember.organization_id == ctx.org_id,
+                OrganizationMember.user_id == payload.assigned_to,
+                OrganizationMember.status == MemberStatus.ACTIVE,
+                User.is_active.is_(True),
+            )
+            .first()
+        )
+        if member is None or INCIDENTS_MANAGE not in permissions_for(member.role):
             raise HTTPException(
                 status.HTTP_400_BAD_REQUEST,
-                "Incidents can only be assigned to an active analyst or admin.",
+                "Incidents can only be assigned to an active member of this organization whose role can manage incidents.",
             )
         incident.assigned_to = payload.assigned_to
 

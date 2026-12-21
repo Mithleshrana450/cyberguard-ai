@@ -9,7 +9,7 @@ from app.services.network_analysis import check_target_authorized
 from app.services.network_scanner import scan_network
 
 
-def run_network_scan(db: Session, user_id, target_range: str) -> NetworkScan:
+def run_network_scan(db: Session, user_id, target_range: str, organization_id=None) -> NetworkScan:
     if not settings.ALLOW_SERVER_SIDE_NETWORK_SCAN:
         # CG-06: a sweep from the API host scans the hosting provider's network,
         # not the customer's. Requires an enrolled collector (roadmap Phase 4).
@@ -29,6 +29,7 @@ def run_network_scan(db: Session, user_id, target_range: str) -> NetworkScan:
 
     scan = NetworkScan(
         user_id=user_id,
+        organization_id=organization_id,
         target_range=target_range,
         status=NetworkScanStatus.COMPLETED,
         hosts_scanned=len(hosts),

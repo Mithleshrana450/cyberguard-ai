@@ -64,7 +64,9 @@ def _vt_lookup(lookup_type: LookupType, value: str) -> tia.LookupResult:
     return tia.interpret_analysis_stats(stats)
 
 
-def run_lookup(db: Session, redis_client, user_id, lookup_type: LookupType, value: str) -> ThreatLookup:
+def run_lookup(
+    db: Session, redis_client, user_id, lookup_type: LookupType, value: str, organization_id=None
+) -> ThreatLookup:
     try:
         value = tia.normalize_indicator(lookup_type.value, value)
     except tia.InvalidIndicatorError as exc:
@@ -105,6 +107,7 @@ def run_lookup(db: Session, redis_client, user_id, lookup_type: LookupType, valu
 
     lookup = ThreatLookup(
         user_id=user_id,
+        organization_id=organization_id,
         lookup_type=lookup_type,
         query_value=value,
         verdict=result.verdict,

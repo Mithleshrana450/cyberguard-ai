@@ -1,13 +1,11 @@
-import uuid
-
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
 
-from app.core.deps import get_current_user
+from app.core.permissions import SCANS_READ, SCANS_RUN
+from app.core.tenancy import TenantContext, get_owned_or_404, require_perm
 from app.core.rate_limit import rate_limit
 from app.db.session import get_db
 from app.models.scan import Scan
-from app.models.user import User
 from app.schemas.scanner import ScanListItem, ScanRequest, ScanResponse
 from app.services.scanner_service import run_scan
 
@@ -23,10 +21,10 @@ router = APIRouter(prefix="/scanner", tags=["Website Scanner"])
 def create_scan(
     payload: ScanRequest,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    ctx: TenantContext = Depends(require_perm(SCANS_RUN)),
 ):
     try:
-        scan = run_scan(db, current_user.id, payload.target_url)
+        scan = run_scan(db, ctx.user_id, payload.target_url, organization_id=ctx.org_id)
     except ValueError as exc:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(exc))
     return scan
@@ -35,12 +33,12 @@ def create_scan(
 @router.get("/scans", response_model=list[ScanListItem])
 def list_scans(
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    ctx: TenantContext = Depends(require_perm(SCANS_READ)),
     limit: int = Query(100, ge=1, le=200),
 ):
     return (
         db.query(Scan)
-        .filter(Scan.user_id == current_user.id)
+        .filter(Scan.organization_id == ctx.org_id)
         .order_by(Scan.started_at.desc())
         .limit(limit)
         .all()
@@ -48,16 +46,5 @@ def list_scans(
 
 
 @router.get("/scans/{scan_id}", response_model=ScanResponse)
-def get_scan(scan_id: str, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
-    try:
-        scan_uuid = uuid.UUID(scan_id)
-    except ValueError:
-        # A malformed ID (not even a valid UUID shape) is just as "not
-        # found" from the client's perspective as a well-formed ID that
-        # doesn't exist - both should be 404, not a 500 crash.
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Scan not found.")
-
-    scan = db.query(Scan).filter(Scan.id == scan_uuid, Scan.user_id == current_user.id).first()
-    if not scan:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Scan not found.")
-    return scan
+def get_scan(scan_id: str, db: Session = Depends(get_db), ctx: TenantContext = Depends(require_perm(SCANS_READ))):
+    return get_owned_or_404(db, Scan, scan_id, ctx, "Scan")

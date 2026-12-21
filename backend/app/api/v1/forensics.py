@@ -1,36 +1,44 @@
 import uuid
 
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status, Query
+from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, status
 from sqlalchemy.orm import Session
 
-from app.core.deps import get_current_user
+from app.core.permissions import FORENSICS_READ, FORENSICS_WRITE
+from app.core.rate_limit import rate_limit
 from app.core.redis_client import get_redis
+from app.core.tenancy import TenantContext, get_owned_or_404, require_perm
 from app.db.session import get_db
 from app.models.forensics import ForensicsRecord
-from app.models.user import User
 from app.schemas.forensics import ForensicsRecordResponse, IntegrityCheckResponse
 from app.services.forensics_service import analyze_upload, verify_integrity
 
 router = APIRouter(prefix="/forensics", tags=["Digital Forensics"])
 
 
-@router.post("/analyze", response_model=ForensicsRecordResponse, status_code=status.HTTP_201_CREATED)
+@router.post(
+    "/analyze",
+    response_model=ForensicsRecordResponse,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(rate_limit("forensics_analyze", 20, 600))],
+)
 async def analyze_file(
     file: UploadFile = File(...),
     db: Session = Depends(get_db),
     redis_client=Depends(get_redis),
-    current_user: User = Depends(get_current_user),
+    ctx: TenantContext = Depends(require_perm(FORENSICS_WRITE)),
 ):
-    return await analyze_upload(db, redis_client, current_user.id, file)
+    return await analyze_upload(db, redis_client, ctx.user_id, file, organization_id=ctx.org_id)
 
 
 @router.get("/analyses", response_model=list[ForensicsRecordResponse])
 def list_analyses(
-    db: Session = Depends(get_db), current_user: User = Depends(get_current_user), limit: int = Query(50, ge=1, le=200)
+    db: Session = Depends(get_db),
+    ctx: TenantContext = Depends(require_perm(FORENSICS_READ)),
+    limit: int = Query(50, ge=1, le=200),
 ):
     return (
         db.query(ForensicsRecord)
-        .filter(ForensicsRecord.user_id == current_user.id)
+        .filter(ForensicsRecord.organization_id == ctx.org_id)
         .order_by(ForensicsRecord.created_at.desc())
         .limit(limit)
         .all()
@@ -39,21 +47,9 @@ def list_analyses(
 
 @router.get("/analyses/{record_id}", response_model=ForensicsRecordResponse)
 def get_analysis(
-    record_id: str, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)
+    record_id: str, db: Session = Depends(get_db), ctx: TenantContext = Depends(require_perm(FORENSICS_READ))
 ):
-    try:
-        record_uuid = uuid.UUID(record_id)
-    except ValueError:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Forensics record not found.")
-
-    record = (
-        db.query(ForensicsRecord)
-        .filter(ForensicsRecord.id == record_uuid, ForensicsRecord.user_id == current_user.id)
-        .first()
-    )
-    if not record:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Forensics record not found.")
-    return record
+    return get_owned_or_404(db, ForensicsRecord, record_id, ctx, "Forensics record")
 
 
 @router.post("/analyses/{record_id}/verify", response_model=IntegrityCheckResponse)
@@ -61,11 +57,11 @@ async def verify_file_integrity(
     record_id: str,
     file: UploadFile = File(...),
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    ctx: TenantContext = Depends(require_perm(FORENSICS_READ)),
 ):
     try:
         record_uuid = uuid.UUID(record_id)
     except ValueError:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Forensics record not found.")
 
-    return await verify_integrity(db, record_uuid, current_user.id, file)
+    return await verify_integrity(db, record_uuid, ctx.org_id, file)

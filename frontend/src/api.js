@@ -7,6 +7,18 @@ const API_BASE = rawApiBase.replace(/\/+$/, '').replace(/\/api\/v1$/, '');
 
 export const TOKEN_KEY = 'cyberguard_token';
 export const REFRESH_TOKEN_KEY = 'cyberguard_refresh_token';
+// Selected organization (tenant). Only a hint: the backend validates the
+// user's membership on every request and rejects anything else with 403.
+export const ORG_KEY = 'cyberguard_org_id';
+
+export function getActiveOrgId() {
+    return localStorage.getItem(ORG_KEY) || '';
+}
+
+export function setActiveOrgId(orgId) {
+    if (orgId) localStorage.setItem(ORG_KEY, orgId);
+    else localStorage.removeItem(ORG_KEY);
+}
 
 function formatApiError(data, status) {
     if (Array.isArray(data?.detail)) {
@@ -26,6 +38,7 @@ function formatApiError(data, status) {
 export function clearAuthTokens() {
     localStorage.removeItem(TOKEN_KEY);
     localStorage.removeItem(REFRESH_TOKEN_KEY);
+    localStorage.removeItem(ORG_KEY);
 }
 
 // Refresh tokens are ROTATED by the backend and re-using an old one revokes
@@ -64,10 +77,12 @@ function refreshTokensOnce(refreshToken) {
 
 async function fetchWithAuth(endpoint, options = {}) {
     const token = localStorage.getItem(TOKEN_KEY);
+    const orgId = getActiveOrgId();
     const isFormData = typeof FormData !== 'undefined' && options.body instanceof FormData;
     const headers = {
         ...(isFormData ? {} : { 'Content-Type': 'application/json' }),
         ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        ...(token && orgId ? { 'X-Organization-Id': orgId } : {}),
         ...options.headers,
     };
 
@@ -168,13 +183,14 @@ export async function loginUser(email, password, turnstileToken = '') {
     return fetchCurrentUser();
 }
 
-export async function registerUser(fullName, email, password, turnstileToken = '') {
+export async function registerUser(fullName, email, password, turnstileToken = '', organizationName = '') {
     return apiRequest('/api/v1/auth/register', {
         method: 'POST',
         body: JSON.stringify({
             full_name: fullName,
             email,
             password,
+            ...(organizationName.trim() ? { organization_name: organizationName.trim() } : {}),
             ...(turnstileToken ? { turnstile_token: turnstileToken } : {}),
         }),
     });
@@ -337,3 +353,51 @@ export const updateAdminSetting = (key, value) =>
         method: 'PATCH',
         body: JSON.stringify({ value }),
     });
+
+// ============================================================================
+// ORGANIZATIONS (multi-tenancy)
+// ============================================================================
+
+export const listMyOrganizations = () => apiRequest('/api/v1/organizations');
+export const createOrganization = (name, industry = null) =>
+    apiRequest('/api/v1/organizations', { method: 'POST', body: JSON.stringify({ name, industry }) });
+export const getCurrentOrganization = () => apiRequest('/api/v1/organizations/current');
+export const updateCurrentOrganization = (changes) =>
+    apiRequest('/api/v1/organizations/current', { method: 'PATCH', body: JSON.stringify(changes) });
+export const leaveCurrentOrganization = () =>
+    apiRequest('/api/v1/organizations/current/leave', { method: 'POST' });
+
+export const listMembers = () => apiRequest('/api/v1/organizations/current/members');
+export const updateMember = (memberId, changes) =>
+    apiRequest(`/api/v1/organizations/current/members/${encodeURIComponent(memberId)}`, {
+        method: 'PATCH',
+        body: JSON.stringify(changes),
+    });
+export const removeMember = (memberId) =>
+    apiRequest(`/api/v1/organizations/current/members/${encodeURIComponent(memberId)}`, { method: 'DELETE' });
+
+export const listInvitations = () => apiRequest('/api/v1/organizations/current/invitations');
+export const createInvitation = (email, role) =>
+    apiRequest('/api/v1/organizations/current/invitations', {
+        method: 'POST',
+        body: JSON.stringify({ email, role }),
+    });
+export const revokeInvitation = (invitationId) =>
+    apiRequest(`/api/v1/organizations/current/invitations/${encodeURIComponent(invitationId)}`, {
+        method: 'DELETE',
+    });
+export const acceptInvitation = (token) =>
+    apiRequest('/api/v1/organizations/invitations/accept', { method: 'POST', body: JSON.stringify({ token }) });
+
+export const listDepartments = () => apiRequest('/api/v1/organizations/current/departments');
+export const createDepartment = (name, description = '') =>
+    apiRequest('/api/v1/organizations/current/departments', {
+        method: 'POST',
+        body: JSON.stringify({ name, description }),
+    });
+export const deleteDepartment = (departmentId) =>
+    apiRequest(`/api/v1/organizations/current/departments/${encodeURIComponent(departmentId)}`, {
+        method: 'DELETE',
+    });
+
+export const getOrgAuditLogs = () => apiRequest('/api/v1/organizations/current/audit-logs');

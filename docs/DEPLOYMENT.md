@@ -32,6 +32,13 @@ alembic stamp g1b2c3d4e5f6 # mark the pre-Phase-2 schema as current
 alembic upgrade head       # applies h2a7c1e9d4b3 (idempotent column adds)
 ```
 
+**Phase 3 migration `i3b8d2f0a5c6` (multi-tenancy):**
+- Creates `organizations`, `organization_members`, `departments` and `invitations`.
+- Gives **every existing user a personal organization** (they become its owner), named "<Full name>'s Organization". Users can rename it under Team & Organization.
+- Assigns each existing record to its creator's organization, then makes `organization_id` NOT NULL. Existing SIEM alerts and audit log rows become platform-level (visible to platform admins only).
+- Nothing that was private becomes shared. To merge colleagues into one organization after deploy, the owner invites them from Team & Organization. Their old personal data stays in their personal organization.
+- Take a Neon snapshot first. Downgrade drops the tenancy tables and columns, so organization data created after the upgrade is lost on rollback.
+
 Since Phase 2, `create_all()` runs **only** for SQLite local development. PostgreSQL schema changes happen exclusively through Alembic.
 
 **Side effect:** users who registered but never verified must click "resend code". Their old plaintext codes are cleared because codes are now stored hashed.
