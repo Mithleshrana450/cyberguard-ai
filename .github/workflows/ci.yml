@@ -73,14 +73,15 @@ jobs:
 
   agent:
     runs-on: ubuntu-latest
+    # Oldest supported Python (the agent must run on older servers). setup-python has
+    # no 3.9 build for current Ubuntu runners, so use the official image instead.
+    container: python:3.9-slim
     defaults:
       run:
         working-directory: agent
+        shell: bash
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.9"  # oldest supported version: the agent must run on older servers
       - name: Install test tools (the agent itself has no dependencies)
         run: pip install pytest bandit
       - name: Agent tests
