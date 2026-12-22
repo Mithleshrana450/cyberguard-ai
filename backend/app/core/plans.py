@@ -23,11 +23,12 @@ class Plan:
     max_assets: int | None
     max_seats: int | None
     max_teams: int | None
+    max_schedules: int | None = None
 
 
 PLANS: dict[str, Plan] = {
-    "free": Plan("free", "Free", scans_per_month=30, max_assets=25, max_seats=5, max_teams=3),
-    "pro": Plan("pro", "Pro", scans_per_month=500, max_assets=500, max_seats=25, max_teams=25),
+    "free": Plan("free", "Free", scans_per_month=30, max_assets=25, max_seats=5, max_teams=3, max_schedules=3),
+    "pro": Plan("pro", "Pro", scans_per_month=500, max_assets=500, max_seats=25, max_teams=25, max_schedules=50),
     "enterprise": Plan("enterprise", "Enterprise", scans_per_month=None, max_assets=None, max_seats=None,
                        max_teams=None),
 }

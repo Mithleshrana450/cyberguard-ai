@@ -135,6 +135,18 @@ def setup_db(request, monkeypatch):
 
     monkeypatch.setattr(net_safety, "_resolve", lambda host: ["93.184.215.14"])
 
+    # Phase 4.1: background jobs run synchronously on the test database.
+    from app.services import dns_check, job_runner
+
+    monkeypatch.setattr(settings, "JOBS_INLINE", True)
+    monkeypatch.setattr(job_runner, "session_factory", TestingSessionLocal)
+
+    # Phase 4.2: no real DNS lookups; tests that exercise DNS checks override this.
+    def _no_dns(name, rtype):
+        raise dns_check.DnsUnavailable("offline tests")
+
+    monkeypatch.setattr(dns_check, "_query", _no_dns)
+
     Base.metadata.create_all(bind=engine)
     fake_redis._store.clear()
     fake_redis._expiry.clear()

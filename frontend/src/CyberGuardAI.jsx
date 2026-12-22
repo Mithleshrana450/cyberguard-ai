@@ -5,7 +5,7 @@ import {
     Search, Bell, ChevronLeft, ChevronRight, Menu, X, Lock, Eye, EyeOff,
     CheckCircle2, AlertCircle, Download, Copy, Check, Send, Trash2,
     Play, Pause, RefreshCw, ArrowUpRight, LogOut, Sparkles,
-    ChevronDown, ChevronUp, ShieldAlert, Upload, Plus, ShieldCheck, Building2, Server
+    ChevronDown, ChevronUp, ShieldAlert, Upload, Plus, ShieldCheck, Building2, Server, Bug, CalendarClock
 } from 'lucide-react';
 import {
     loginUser,
@@ -19,7 +19,13 @@ import {
     restoreSession,
     clearAuthTokens,
     getDashboardSummary,
-    createScan,
+    createScanJob,
+    waitForJob,
+    getScanDiff,
+    listScanSchedules,
+    createScanSchedule,
+    updateScanSchedule,
+    deleteScanSchedule,
     listScans,
     getScan,
     listSiemEvents,
@@ -65,6 +71,7 @@ import { ThemeDropdown, AppearanceSettings } from './components/ThemeSwitcher';
 import OrgSwitcher from './components/org/OrgSwitcher';
 import TeamPage from './components/org/TeamPage';
 import AssetsPage from './components/assets/AssetsPage';
+import VulnerabilitiesPage from './components/vulns/VulnerabilitiesPage';
 import OnboardingWizard from './components/onboarding/OnboardingWizard';
 import AdminPlansPanel from './components/org/AdminPlansPanel';
 
@@ -1003,6 +1010,7 @@ const NAV_GROUPS = [
             { id: 'overview', label: 'Overview', icon: LayoutDashboard },
             { id: 'assets', label: 'Assets', icon: Server },
             { id: 'scanner', label: 'Security Scanner', icon: Radar },
+            { id: 'vulnerabilities', label: 'Vulnerabilities', icon: Bug },
             { id: 'siem', label: 'Mini SIEM', icon: Activity },
         ],
     },
@@ -1039,6 +1047,7 @@ const NAV_PERMS = {
     overview: 'dashboard:read',
     assets: 'assets:read',
     scanner: 'scans:read',
+    vulnerabilities: 'vulns:read',
     siem: 'siem:read',
     'threat-intel': 'intel:read',
     forensics: 'forensics:read',
@@ -1100,6 +1109,11 @@ export default function App() {
     const [scanAuthorized, setScanAuthorized] = useState(false);
     const [assetDepartments, setAssetDepartments] = useState([]);
     const [scanning, setScanning] = useState(false);
+    const [scanJob, setScanJob] = useState(null);
+    const [scanDiff, setScanDiff] = useState(null);
+    const [schedules, setSchedules] = useState([]);
+    const [scheduleFreq, setScheduleFreq] = useState('weekly');
+    const [scheduleBusy, setScheduleBusy] = useState(false);
     const [scannerLoading, setScannerLoading] = useState(false);
     const [scannerError, setScannerError] = useState('');
     const [expandedFinding, setExpandedFinding] = useState(null);
@@ -1238,7 +1252,7 @@ export default function App() {
 
     // Clear module state so nothing from the previous organization stays on screen.
     const resetTenantState = useCallback(() => {
-        setDashboardSummary(null); setOverviewAnalytics(null); setScans([]); setSelectedScan(null);
+        setDashboardSummary(null); setOverviewAnalytics(null); setScans([]); setSelectedScan(null); setScanDiff(null); setSchedules([]); setScanJob(null);
         setSiemAlerts([]); setSiemEvents([]); setSelectedLog(null); setSiemLive(false);
         setIocResult(null); setIocHistory([]); setForensicsRecords([]); setSelectedForensics(null);
         setVerifyResult(null); setPhishResult(null); setPhishHistory([]); setNetScans([]);
@@ -1385,14 +1399,16 @@ export default function App() {
                     return first ? first.id : '';
                 });
             }
-            const scanList = await listScans();
+            const [scanList, scheduleList] = await Promise.all([listScans(), listScanSchedules()]);
             setScans(scanList);
+            setSchedules(scheduleList);
             if (scanList.length > 0) {
                 const detail = await getScan(scanList[0].id);
                 setSelectedScan(detail);
                 if (detail.findings?.length > 0) {
                     setExpandedFinding(detail.findings[0].id);
                 }
+                getScanDiff(detail.id).then(setScanDiff).catch(() => setScanDiff(null));
             }
         } catch (err) {
             setScannerError(err.message);
@@ -1642,18 +1658,79 @@ export default function App() {
         }
         setScanning(true);
         setScannerError('');
+        setScanDiff(null);
         try {
-            const created = await createScan(target, scanAssetId, scanAuthorized);
-            setSelectedScan(created);
-            setScans((prev) => [created, ...prev.filter((s) => s.id !== created.id)]);
-            if (created.findings?.length > 0) {
-                setExpandedFinding(created.findings[0].id);
+            // Phase 4.1: the scan runs as a background job; poll its progress.
+            const job = await createScanJob(target, scanAssetId, scanAuthorized);
+            setScanJob(job);
+            const done = await waitForJob(job.id, setScanJob);
+            if (done.scan_id) {
+                const created = await getScan(done.scan_id);
+                setSelectedScan(created);
+                setScans((prev) => [created, ...prev.filter((s) => s.id !== created.id)]);
+                setExpandedFinding(created.findings?.[0]?.id || null);
+                getScanDiff(created.id).then(setScanDiff).catch(() => setScanDiff(null));
             }
-            showToast(`Scan completed for ${created.target_url}`);
+            if (done.status === 'succeeded') {
+                showToast(done.message || `Scan completed for ${target}`);
+            } else {
+                setScannerError(done.error || 'The scan failed.');
+            }
         } catch (err) {
             setScannerError(err.message);
         } finally {
             setScanning(false);
+        }
+    };
+
+    const refreshSchedules = async () => {
+        try {
+            setSchedules(await listScanSchedules());
+        } catch (err) {
+            setScannerError(err.message);
+        }
+    };
+
+    const handleCreateSchedule = async () => {
+        if (!scanAssetId || !scanAuthorized) {
+            setScannerError('Choose a verified asset and confirm you are authorized to scan it.');
+            return;
+        }
+        setScheduleBusy(true);
+        setScannerError('');
+        try {
+            await createScanSchedule(scanAssetId, scanUrl.trim(), scheduleFreq, scanAuthorized);
+            showToast(`Scheduled a ${scheduleFreq} scan of ${scanUrl.trim()}`);
+            await refreshSchedules();
+        } catch (err) {
+            setScannerError(err.message);
+        } finally {
+            setScheduleBusy(false);
+        }
+    };
+
+    const handleToggleSchedule = async (sch) => {
+        setScheduleBusy(true);
+        setScannerError('');
+        try {
+            if (!sch.enabled && !window.confirm(`Resume scheduled scans of ${sch.target_url}? You confirm you are authorized to scan this asset; this is recorded in the audit log.`)) return;
+            await updateScanSchedule(sch.id, sch.enabled ? { enabled: false } : { enabled: true, authorization_confirmed: true });
+            await refreshSchedules();
+        } catch (err) {
+            setScannerError(err.message);
+        } finally {
+            setScheduleBusy(false);
+        }
+    };
+
+    const handleDeleteSchedule = async (sch) => {
+        if (!window.confirm(`Delete the ${sch.frequency} schedule for ${sch.target_url}?`)) return;
+        try {
+            await deleteScanSchedule(sch.id);
+            await refreshSchedules();
+            showToast('Schedule deleted');
+        } catch (err) {
+            setScannerError(err.message);
         }
     };
 
@@ -1663,6 +1740,8 @@ export default function App() {
             const detail = await getScan(scanId);
             setSelectedScan(detail);
             setExpandedFinding(detail.findings?.[0]?.id || null);
+            setScanDiff(null);
+            getScanDiff(scanId).then(setScanDiff).catch(() => setScanDiff(null));
         } catch (err) {
             setScannerError(err.message);
         }
@@ -2167,6 +2246,11 @@ export default function App() {
                         />
                     )}
 
+                    {/* VULNERABILITIES (Phase 4.2) */}
+                    {orgCtx && can(NAV_PERMS['vulnerabilities']) && activeNav === 'vulnerabilities' && (
+                        <VulnerabilitiesPage key={orgCtx.organization.id} can={can} showToast={showToast} />
+                    )}
+
                     {/* ASSETS */}
                     {orgCtx && can(NAV_PERMS['assets']) && activeNav === 'assets' && (
                         <AssetsPage
@@ -2317,7 +2401,7 @@ export default function App() {
                             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                                 <div>
                                     <h1 className="text-xl font-semibold text-white">Website Vulnerability Scanner</h1>
-                                    <p className="text-xs text-slate-400">Passive security header audit, TLS certificate check, and robots.txt exposure analysis.</p>
+                                    <p className="text-xs text-slate-400">Non-destructive checks of verified assets: security headers, TLS certificate and protocol versions, DNS email/CA records (SPF, DMARC, CAA, DNSSEC), technology fingerprint and robots.txt. Issues become tracked vulnerabilities.</p>
                                 </div>
                                 <div className="flex gap-2">
                                     <button onClick={() => handleExportReport('pdf')} className="px-3 py-1.5 rounded-lg bg-[#0B1120] border border-[#1E293B] text-xs text-slate-200 hover:border-cyan-500/50 cursor-pointer flex items-center gap-1.5"><Download className="w-3.5 h-3.5" />PDF</button>
@@ -2359,6 +2443,14 @@ export default function App() {
                                                 {scanning ? 'Scanning...' : 'Run Scan'}
                                             </button>
                                         </div>
+                                        {scanning && scanJob && (
+                                            <div className="space-y-1" role="status" aria-live="polite">
+                                                <div className="h-1.5 rounded bg-[#1E293B] overflow-hidden">
+                                                    <div className="h-full bg-cyan-500 transition-all" style={{ width: `${Math.max(5, scanJob.progress || 0)}%` }} />
+                                                </div>
+                                                <div className="text-[11px] font-mono text-slate-400">{scanJob.status === 'queued' ? 'Queued...' : `${scanJob.progress}% · ${scanJob.message}`}</div>
+                                            </div>
+                                        )}
                                         <label className="flex items-start gap-2 text-[11px] text-slate-400 cursor-pointer">
                                             <input type="checkbox" checked={scanAuthorized} onChange={(e) => setScanAuthorized(e.target.checked)} className="mt-0.5 accent-cyan-500" />
                                             <span>I confirm I am authorized to run a non-destructive security scan of this asset. This confirmation is recorded in the organization audit log.</span>
@@ -2381,6 +2473,37 @@ export default function App() {
                             </div>
 
                             {selectedScan?.error_message && <PanelNotice type="warning" message={selectedScan.error_message} />}
+
+                            {selectedScan && (selectedScan.technologies?.length > 0 || scanDiff?.previous_scan_id) && (
+                                <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                                    {selectedScan.technologies?.length > 0 && (
+                                        <div className="bg-[#0B1120] border border-[#1E293B] rounded-xl p-4 space-y-2">
+                                            <h2 className="text-sm font-semibold text-white">Detected technologies</h2>
+                                            <p className="text-[11px] text-slate-500">From response headers, cookies and page HTML only (passive).</p>
+                                            <div className="flex flex-wrap gap-1.5">
+                                                {selectedScan.technologies.map((t) => (
+                                                    <span key={t.name} title={t.evidence} className="px-2 py-1 rounded border border-[#1E293B] text-[11px] font-mono text-slate-200">{t.name}{t.version ? ` ${t.version}` : ''}</span>
+                                                ))}
+                                            </div>
+                                        </div>
+                                    )}
+                                    {scanDiff?.previous_scan_id && (
+                                        <div className="bg-[#0B1120] border border-[#1E293B] rounded-xl p-4 space-y-2 text-xs">
+                                            <h2 className="text-sm font-semibold text-white">Changes since the previous scan</h2>
+                                            <div className="text-slate-400 font-mono">Score {scanDiff.previous_score ?? '—'} → {scanDiff.score ?? '—'}</div>
+                                            {scanDiff.new.length === 0 && scanDiff.resolved.length === 0 ? (
+                                                <div className="text-slate-400">No changes in findings ({scanDiff.unchanged.length} unchanged).</div>
+                                            ) : (
+                                                <ul className="space-y-1">
+                                                    {scanDiff.new.map((i) => <li key={`n-${i.check_id}`} className="text-red-300">+ New: {i.title}</li>)}
+                                                    {scanDiff.resolved.map((i) => <li key={`r-${i.check_id}`} className="text-emerald-300">− Resolved: {i.title}</li>)}
+                                                </ul>
+                                            )}
+                                            {scanDiff.not_compared.length > 0 && <div className="text-[11px] text-slate-500">Not compared (check ran in only one scan): {scanDiff.not_compared.join(', ')}</div>}
+                                        </div>
+                                    )}
+                                </div>
+                            )}
 
                             <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
                                 <div className="lg:col-span-8 space-y-3">
@@ -2419,6 +2542,40 @@ export default function App() {
                                 </div>
 
                                 <div className="lg:col-span-4 space-y-3">
+                                    <h2 className="text-sm font-semibold text-white flex items-center gap-1.5"><CalendarClock className="w-4 h-4 text-cyan-400" />Scheduled scans</h2>
+                                    <div className="bg-[#0B1120] border border-[#1E293B] rounded-xl p-3 space-y-3 text-xs">
+                                        {can('scans:run') && scanAssets.length > 0 && (
+                                            <div className="space-y-2">
+                                                <div className="flex gap-2">
+                                                    <select value={scheduleFreq} onChange={(e) => setScheduleFreq(e.target.value)} aria-label="Schedule frequency" className="px-2 py-1.5 rounded-lg bg-[#060A12] border border-[#1E293B] text-xs text-white">
+                                                        <option value="daily">Daily</option>
+                                                        <option value="weekly">Weekly</option>
+                                                        <option value="monthly">Monthly</option>
+                                                    </select>
+                                                    <button onClick={handleCreateSchedule} disabled={scheduleBusy || !scanAuthorized} className="px-3 py-1.5 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-[#060A12] text-xs font-semibold cursor-pointer disabled:opacity-50">Schedule this target</button>
+                                                </div>
+                                                <p className="text-[11px] text-slate-500">Uses the asset, URL and authorization confirmation above. Authorization is re-checked before every run; a run stops if the asset is no longer verified.</p>
+                                            </div>
+                                        )}
+                                        {schedules.length === 0 ? (
+                                            <div className="text-slate-500">No scheduled scans.</div>
+                                        ) : schedules.map((sch) => (
+                                            <div key={sch.id} className="border-t border-[#1E293B] pt-2 first:border-0 first:pt-0 space-y-1">
+                                                <div className="flex items-center justify-between gap-2">
+                                                    <span className="font-mono text-white truncate" title={sch.target_url}>{sch.target_url}</span>
+                                                    <span className={`text-[10px] font-mono uppercase ${sch.enabled ? 'text-emerald-300' : 'text-slate-500'}`}>{sch.enabled ? sch.frequency : 'paused'}</span>
+                                                </div>
+                                                <div className="text-[11px] text-slate-500">{sch.enabled ? `Next run ${formatDate(sch.next_run_at)}` : 'Paused'}{sch.last_run_at ? ` · last ${formatDate(sch.last_run_at)}` : ''}</div>
+                                                {sch.last_error && <div className="text-[11px] text-amber-300">{sch.last_error}</div>}
+                                                {can('scans:run') && (
+                                                    <div className="flex gap-3 text-[11px]">
+                                                        <button onClick={() => handleToggleSchedule(sch)} disabled={scheduleBusy} className="text-cyan-400 hover:text-cyan-300 cursor-pointer disabled:opacity-50">{sch.enabled ? 'Pause' : 'Resume'}</button>
+                                                        <button onClick={() => handleDeleteSchedule(sch)} className="text-red-400 hover:text-red-300 cursor-pointer">Delete</button>
+                                                    </div>
+                                                )}
+                                            </div>
+                                        ))}
+                                    </div>
                                     <h2 className="text-sm font-semibold text-white">Scan History</h2>
                                     <div className="bg-[#0B1120] border border-[#1E293B] rounded-xl divide-y divide-[#1E293B] max-h-[460px] overflow-y-auto">
                                         {scans.length === 0 ? (

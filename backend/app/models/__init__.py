@@ -13,3 +13,5 @@ from app.models.organization import (  # noqa: F401
     Department, Invitation, MemberStatus, Organization, OrganizationMember, OrgRole, Team, TeamMember,
 )
 from app.models.asset import Asset, AssetVerification, AssetHistory, AssetType  # noqa: F401
+from app.models.job import Job, JobKind, JobStatus, ScanSchedule, ScheduleFrequency  # noqa: F401
+from app.models.vulnerability import KevEntry, Vulnerability, VulnerabilityEvent, VulnSource, VulnStatus  # noqa: F401

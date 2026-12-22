@@ -9,6 +9,7 @@ by-unit-tests (it needs a real or heavily mocked network) while the actual
 security LOGIC underneath it is fully unit tested.
 """
 
+import json
 from datetime import datetime, timezone
 from urllib.parse import urlparse
 
@@ -18,6 +19,7 @@ from sqlalchemy.orm import Session
 from app.core.net_safety import UnsafeDestinationError, read_text_capped, safe_get, validate_outbound_url
 from app.models.scan import Scan, ScanFinding, ScanStatus
 from app.services import scan_analysis
+from app.services.dns_check import DnsUnavailable, check_dns
 from app.services.tls_check import check_tls_certificate
 
 REQUEST_TIMEOUT = 8  # seconds - a scan that hangs forever is a worse UX than one that fails fast
@@ -35,9 +37,17 @@ def _validate_target_url(target_url: str) -> str:
         raise ValueError(str(exc)) from exc
 
 
-def run_scan(db: Session, user_id, target_url: str, organization_id=None, asset_id=None, host_allowed=None) -> Scan:
+def _noop_progress(_pct: int, _msg: str) -> None:
+    return None
+
+
+def run_scan(db: Session, user_id, target_url: str, organization_id=None, asset_id=None, host_allowed=None,
+             dns_domain: str | None = None, progress=None) -> Scan:
     """host_allowed: callable(hostname) -> bool; every request (redirects and
-    robots.txt included) must stay on hosts the verified asset covers."""
+    robots.txt included) must stay on hosts the verified asset covers.
+    dns_domain: verified domain whose DNS records (SPF/DMARC/CAA/DNSSEC) are checked.
+    progress: callable(percent, message) for background jobs."""
+    progress = progress or _noop_progress
     target_url = _validate_target_url(target_url)
     parsed = urlparse(target_url)
 
@@ -53,18 +63,44 @@ def run_scan(db: Session, user_id, target_url: str, organization_id=None, asset_
     db.refresh(scan)
 
     all_findings: list[scan_analysis.Finding] = []
+    ran: set[str] = set()
 
     try:
+        progress(10, "Fetching the page")
         # safe_get re-validates every redirect hop against the SSRF guard and
-        # only opens the body as a stream - we need headers, not content.
+        # only opens the body as a stream.
         response, _redirects = safe_get(
             target_url, timeout=REQUEST_TIMEOUT, headers={"User-Agent": USER_AGENT}, host_allowed=host_allowed
         )
-        all_findings.extend(scan_analysis.analyze_headers(dict(response.headers), target_url))
+        headers = dict(response.headers)
+        all_findings.extend(scan_analysis.analyze_headers(headers, target_url))
+        ran.update({"headers", "https", "disclosure"})
+
+        progress(25, "Detecting technologies")
+        try:
+            html = read_text_capped(response) if _is_html(headers) else ""
+        except (requests.RequestException, UnicodeError, ValueError):
+            html = ""
+        technologies = scan_analysis.detect_technologies(headers, html)
+        scan.technologies = json.dumps(technologies)
+        all_findings.extend(scan_analysis.analyze_generator(html))
+        ran.add("fingerprint")
 
         if parsed.scheme == "https":
-            all_findings.extend(check_tls_certificate(parsed.hostname))
+            progress(40, "Checking the TLS certificate and protocols")
+            tls_status: dict = {}
+            all_findings.extend(check_tls_certificate(parsed.hostname, status=tls_status))
+            ran.update(k for k, v in tls_status.items() if v)
 
+        if dns_domain:
+            progress(65, "Checking DNS records (SPF, DMARC, CAA, DNSSEC)")
+            try:
+                all_findings.extend(check_dns(dns_domain))
+                ran.add("dns")
+            except DnsUnavailable:
+                pass
+
+        progress(80, "Reading robots.txt")
         try:
             robots_response, _ = safe_get(
                 f"{parsed.scheme}://{parsed.netloc}/robots.txt",
@@ -75,6 +111,7 @@ def run_scan(db: Session, user_id, target_url: str, organization_id=None, asset_
             all_findings.extend(
                 scan_analysis.analyze_robots_txt(read_text_capped(robots_response), robots_response.status_code)
             )
+            ran.add("robots")
         except (requests.RequestException, UnsafeDestinationError):
             # robots.txt is optional/informational - a failure to fetch it
             # shouldn't fail the whole scan.
@@ -82,6 +119,7 @@ def run_scan(db: Session, user_id, target_url: str, organization_id=None, asset_
 
         scan.security_score = scan_analysis.compute_security_score(all_findings)
         scan.status = ScanStatus.COMPLETED
+        scan.checks_run = ",".join(sorted(ran))
 
         for f in all_findings:
             db.add(
@@ -92,6 +130,8 @@ def run_scan(db: Session, user_id, target_url: str, organization_id=None, asset_
                     title=f.title,
                     description=f.description,
                     recommendation=f.recommendation,
+                    check_id=f.check_id or None,
+                    cwe=f.cwe or None,
                 )
             )
 
@@ -106,3 +146,8 @@ def run_scan(db: Session, user_id, target_url: str, organization_id=None, asset_
     db.commit()
     db.refresh(scan)
     return scan
+
+
+def _is_html(headers: dict) -> bool:
+    ctype = next((str(v) for k, v in headers.items() if k.lower() == "content-type"), "")
+    return not ctype or "html" in ctype.lower()

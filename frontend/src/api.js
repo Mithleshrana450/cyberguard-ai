@@ -304,6 +304,77 @@ export const createScan = (targetUrl, assetId, authorizationConfirmed) =>
 export const listScans = () => apiRequest('/api/v1/scanner/scans');
 export const getScan = (scanId) => apiRequest(`/api/v1/scanner/scans/${scanId}`);
 
+// Phase 4.1: background scans. POST returns a job; poll getJob until it is
+// succeeded/failed, then load the scan it produced.
+export const createScanJob = (targetUrl, assetId, authorizationConfirmed) =>
+    apiRequest('/api/v1/scanner/jobs', {
+        method: 'POST',
+        body: JSON.stringify({
+            target_url: targetUrl,
+            asset_id: assetId,
+            authorization_confirmed: Boolean(authorizationConfirmed),
+        }),
+    });
+export const getJob = (jobId) => apiRequest(`/api/v1/jobs/${jobId}`);
+export const listJobs = (limit = 20) => apiRequest(`/api/v1/jobs?limit=${limit}`);
+export const getScanDiff = (scanId) => apiRequest(`/api/v1/scanner/scans/${scanId}/diff`);
+
+/** Poll a job until it finishes. onUpdate(job) is called on every poll. */
+export async function waitForJob(jobId, onUpdate, { intervalMs = 1500, timeoutMs = 10 * 60 * 1000 } = {}) {
+    const started = Date.now();
+    for (;;) {
+        const job = await getJob(jobId);
+        onUpdate?.(job);
+        if (job.status === 'succeeded' || job.status === 'failed' || job.status === 'cancelled') return job;
+        if (Date.now() - started > timeoutMs) {
+            throw new Error('The scan is taking longer than expected. Check the job list again later.');
+        }
+        await new Promise((r) => setTimeout(r, intervalMs));
+    }
+}
+
+export const listScanSchedules = () => apiRequest('/api/v1/scanner/schedules');
+export const createScanSchedule = (assetId, targetUrl, frequency, authorizationConfirmed) =>
+    apiRequest('/api/v1/scanner/schedules', {
+        method: 'POST',
+        body: JSON.stringify({
+            asset_id: assetId,
+            target_url: targetUrl,
+            frequency,
+            authorization_confirmed: Boolean(authorizationConfirmed),
+        }),
+    });
+export const updateScanSchedule = (scheduleId, changes) =>
+    apiRequest(`/api/v1/scanner/schedules/${scheduleId}`, { method: 'PATCH', body: JSON.stringify(changes) });
+export const deleteScanSchedule = (scheduleId) =>
+    apiRequest(`/api/v1/scanner/schedules/${scheduleId}`, { method: 'DELETE' });
+
+// Phase 4.2: vulnerability management
+export const listVulnerabilities = (params = {}) => {
+    const qs = new URLSearchParams(Object.entries(params).filter(([, v]) => v !== '' && v != null && v !== false));
+    return apiRequest(`/api/v1/vulnerabilities?${qs.toString()}`);
+};
+export const getVulnerabilitySummary = () => apiRequest('/api/v1/vulnerabilities/summary');
+export const getVulnerability = (id) => apiRequest(`/api/v1/vulnerabilities/${id}`);
+export const createVulnerability = (data) =>
+    apiRequest('/api/v1/vulnerabilities', { method: 'POST', body: JSON.stringify(data) });
+export const updateVulnerability = (id, changes) =>
+    apiRequest(`/api/v1/vulnerabilities/${id}`, { method: 'PATCH', body: JSON.stringify(changes) });
+export const changeVulnerabilityStatus = (id, status, reason = '', acceptedUntil = null) =>
+    apiRequest(`/api/v1/vulnerabilities/${id}/status`, {
+        method: 'POST',
+        body: JSON.stringify({ status, reason, accepted_until: acceptedUntil }),
+    });
+export const commentOnVulnerability = (id, note) =>
+    apiRequest(`/api/v1/vulnerabilities/${id}/comments`, { method: 'POST', body: JSON.stringify({ note }) });
+export const listVulnerabilityEvents = (id) => apiRequest(`/api/v1/vulnerabilities/${id}/events`);
+export const retestVulnerability = (id, authorizationConfirmed) =>
+    apiRequest(`/api/v1/vulnerabilities/${id}/retest`, {
+        method: 'POST',
+        body: JSON.stringify({ authorization_confirmed: Boolean(authorizationConfirmed) }),
+    });
+export const downloadVulnerabilitiesCsv = () => apiDownload('/api/v1/vulnerabilities/export.csv', 'cyberguard_vulnerabilities.csv');
+
 export const listSiemEvents = (limit = 100) => apiRequest(`/api/v1/siem/events?limit=${limit}`);
 export const listSiemAlerts = (limit = 50) => apiRequest(`/api/v1/siem/alerts?limit=${limit}`);
 

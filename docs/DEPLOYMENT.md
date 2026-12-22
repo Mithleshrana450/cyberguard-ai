@@ -18,6 +18,7 @@ The topology is unchanged: Vercel (frontend), Render (API), Neon (PostgreSQL), R
 | `REDIS_URL` | a real Redis URL | Rate limits and OTP throttles degrade to per-instance memory if Redis is unreachable. `/api/v1/ready` reports `degraded_in_memory_fallback` in that case. |
 | `ALLOW_SERVER_SIDE_NETWORK_SCAN` | leave unset (`false`) | Network sweeps from Render would probe Render's network, not yours. |
 | `ACCESS_TOKEN_EXPIRE_MINUTES` | `15` (default) | Shorter window for stolen access tokens. |
+| `CRON_SECRET` | random, ≥ 24 chars | **Phase 4.1.** Enables `POST /api/v1/internal/cron/tick` (scheduled scans, CISA KEV sync, job cleanup). Unset = endpoint disabled (404). |
 
 Health checks: Render's health check path can stay `/api/v1/health` (liveness). Use `/api/v1/ready` for monitoring and alerting.
 
@@ -46,6 +47,16 @@ alembic upgrade head       # applies h2a7c1e9d4b3 (idempotent column adds)
 - On Render, set `TRUST_VERCEL_FORWARDED_FOR=true` (see the table above) **before or with** this deploy.
 - **Everyone is signed out once**, because old tokens in localStorage are discarded. Users sign in again.
 - Local development: `npm run dev` proxies `/api` to the backend. It uses `VITE_PROXY_TARGET`, or else your existing `VITE_API_URL`, or else `http://127.0.0.1:8000`. Open the app at `http://localhost:5173`.
+
+**Phase 4.1/4.2 migration `l6e2a5c3d8f1` (jobs, schedules, vulnerabilities, KEV):**
+- Creates `jobs`, `scan_schedules`, `vulnerabilities`, `vulnerability_events` and `kev_entries`. Adds `scans.technologies`, `scans.checks_run`, `scan_findings.check_id` and `scan_findings.cwe`, and the values `dns` and `fingerprint` to the PostgreSQL enum `findingcategory` (enum values are not removed on downgrade; that is harmless). Existing data is not changed. Tested upgrade → downgrade → upgrade on PostgreSQL 16 and SQLite.
+- Take a Neon snapshot first. Downgrade drops the new tables (vulnerability history is lost on rollback).
+- **Scheduled scans and the daily CISA KEV sync need the cron tick:**
+  1. On Render, set `CRON_SECRET` to a random value of at least 24 characters (`openssl rand -hex 32`).
+  2. On GitHub → repository → Settings → Secrets and variables → Actions, add `CYBERGUARD_CRON_URL` = `https://cyberguard-ai-mtey.onrender.com/api/v1/internal/cron/tick` and `CYBERGUARD_CRON_SECRET` = the same value.
+  3. The workflow `.github/workflows/cron-tick.yml` then calls it hourly (Actions → "Scheduled maintenance" → Run workflow to test it now). Without these secrets everything else works; schedules just never run.
+  - Each tick wakes the free Render instance for about 15 minutes, roughly 360 instance hours per month. That fits Render's 750 free hours for one service.
+- Background jobs run in the web service (`JOB_WORKERS=2` threads). If Render restarts mid-scan, the job is marked failed ("Interrupted") at startup; run it again.
 
 **Phase 3.3b migration `k5d1f4b2c9e7` (teams, plans):**
 - Creates `teams` and `team_members`. Sets any unknown `organizations.plan` value to `free`.
