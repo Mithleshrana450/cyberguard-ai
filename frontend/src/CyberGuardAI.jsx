@@ -5,7 +5,7 @@ import {
     Search, Bell, ChevronLeft, ChevronRight, Menu, X, Lock, Eye, EyeOff,
     CheckCircle2, AlertCircle, Download, Copy, Check, Send, Trash2,
     Play, Pause, RefreshCw, ArrowUpRight, LogOut, Sparkles,
-    ChevronDown, ChevronUp, ShieldAlert, Upload, Plus, ShieldCheck, Building2
+    ChevronDown, ChevronUp, ShieldAlert, Upload, Plus, ShieldCheck, Building2, Server
 } from 'lucide-react';
 import {
     loginUser,
@@ -58,10 +58,13 @@ import {
     acceptInvitation,
     getActiveOrgId,
     setActiveOrgId,
+    listAssets,
+    listDepartments,
 } from './api';
 import { ThemeDropdown, AppearanceSettings } from './components/ThemeSwitcher';
 import OrgSwitcher from './components/org/OrgSwitcher';
 import TeamPage from './components/org/TeamPage';
+import AssetsPage from './components/assets/AssetsPage';
 
 // Invitation links look like https://app/?invite=<token>. The token is moved
 // to sessionStorage and removed from the address bar immediately so it does
@@ -97,6 +100,12 @@ const REPORT_CSV_TYPES = [
     { id: 'network', label: 'Network Scans CSV' },
     { id: 'incidents', label: 'Incidents CSV' },
 ];
+
+// Default scan URL for a verified asset.
+function assetUrl(asset) {
+    if (!asset) return '';
+    return asset.identifier.startsWith('http') ? asset.identifier : `https://${asset.hostname || asset.identifier}`;
+}
 
 function formatDate(iso) {
     if (!iso) return '—';
@@ -990,6 +999,7 @@ const NAV_GROUPS = [
         label: 'Command',
         items: [
             { id: 'overview', label: 'Overview', icon: LayoutDashboard },
+            { id: 'assets', label: 'Assets', icon: Server },
             { id: 'scanner', label: 'Security Scanner', icon: Radar },
             { id: 'siem', label: 'Mini SIEM', icon: Activity },
         ],
@@ -1025,6 +1035,7 @@ const NAV_GROUPS = [
 // Permission (from the current organization) required to see each page.
 const NAV_PERMS = {
     overview: 'dashboard:read',
+    assets: 'assets:read',
     scanner: 'scans:read',
     siem: 'siem:read',
     'threat-intel': 'intel:read',
@@ -1080,7 +1091,12 @@ export default function App() {
     // Scanner state
     const [scans, setScans] = useState([]);
     const [selectedScan, setSelectedScan] = useState(null);
-    const [scanUrl, setScanUrl] = useState('https://example.com');
+    const [scanUrl, setScanUrl] = useState('');
+    // Only verified assets of the current organization can be scanned.
+    const [scanAssets, setScanAssets] = useState([]);
+    const [scanAssetId, setScanAssetId] = useState('');
+    const [scanAuthorized, setScanAuthorized] = useState(false);
+    const [assetDepartments, setAssetDepartments] = useState([]);
     const [scanning, setScanning] = useState(false);
     const [scannerLoading, setScannerLoading] = useState(false);
     const [scannerError, setScannerError] = useState('');
@@ -1228,6 +1244,7 @@ export default function App() {
         setVerifyResult(null); setPhishResult(null); setPhishHistory([]); setNetScans([]);
         setSelectedNetScan(null); setChatMessages([]); setIncidents([]); setSelectedIncident(null);
         setReportSummary(null); setAnalyticsData(null);
+        setScanAssets([]); setScanAssetId(''); setScanUrl(''); setScanAuthorized(false);
     }, []);
 
     const loadOrganizations = useCallback(async (preferredOrgId = null) => {
@@ -1358,6 +1375,16 @@ export default function App() {
         setScannerLoading(true);
         setScannerError('');
         try {
+            if (orgPerms.has('assets:read')) {
+                const scannable = (await listAssets({ status: 'active', limit: 500 })).filter((a) => a.scannable);
+                setScanAssets(scannable);
+                setScanAssetId((prev) => {
+                    if (prev && scannable.some((a) => a.id === prev)) return prev;
+                    const first = scannable[0];
+                    if (first) setScanUrl(assetUrl(first));
+                    return first ? first.id : '';
+                });
+            }
             const scanList = await listScans();
             setScans(scanList);
             if (scanList.length > 0) {
@@ -1372,7 +1399,7 @@ export default function App() {
         } finally {
             setScannerLoading(false);
         }
-    }, []);
+    }, [orgPerms]);
 
     const loadSiem = useCallback(async () => {
         if (!canSiem) {
@@ -1550,6 +1577,10 @@ export default function App() {
         if (navPerm && !orgPerms.has(navPerm)) return;
         const loaders = {
             overview: loadOverview,
+            assets: () => {
+                if (orgPerms.has('members:read')) listDepartments().then(setAssetDepartments).catch(() => setAssetDepartments([]));
+                else setAssetDepartments([]);
+            },
             scanner: loadScanner,
             siem: loadSiem,
             'threat-intel': loadThreatIntel,
@@ -1601,10 +1632,18 @@ export default function App() {
     const handleRunScan = async () => {
         const target = scanUrl.trim();
         if (!target || scanning) return;
+        if (!scanAssetId) {
+            setScannerError('Choose a verified asset to scan.');
+            return;
+        }
+        if (!scanAuthorized) {
+            setScannerError('Confirm that you are authorized to test this asset.');
+            return;
+        }
         setScanning(true);
         setScannerError('');
         try {
-            const created = await createScan(target);
+            const created = await createScan(target, scanAssetId, scanAuthorized);
             setSelectedScan(created);
             setScans((prev) => [created, ...prev.filter((s) => s.id !== created.id)]);
             if (created.findings?.length > 0) {
@@ -2128,6 +2167,22 @@ export default function App() {
                         />
                     )}
 
+                    {/* ASSETS */}
+                    {orgCtx && can(NAV_PERMS['assets']) && activeNav === 'assets' && (
+                        <AssetsPage
+                            key={orgCtx.organization.id}
+                            can={can}
+                            departments={assetDepartments}
+                            showToast={showToast}
+                            onScanAsset={(a) => {
+                                setScanAssetId(a.id);
+                                setScanUrl(assetUrl(a));
+                                setScanAuthorized(false);
+                                setActiveNav('scanner');
+                            }}
+                        />
+                    )}
+
                     {/* OVERVIEW */}
                     {orgCtx && can(NAV_PERMS['overview']) && activeNav === 'overview' && (
                         <div className="space-y-6">
@@ -2263,13 +2318,44 @@ export default function App() {
                             <PanelNotice message={scannerError} />
 
                             <div className="bg-[#0B1120] border border-[#1E293B] rounded-xl p-5 space-y-4">
-                                <div className="flex flex-col md:flex-row gap-3">
-                                    <input value={scanUrl} onChange={(e) => setScanUrl(e.target.value)} placeholder="https://example.com" className="flex-1 px-3.5 py-2.5 rounded-lg bg-[#060A12] border border-[#1E293B] text-sm font-mono text-white focus:outline-none focus:border-cyan-500" />
-                                    <button onClick={handleRunScan} disabled={scanning} className="px-5 py-2.5 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-[#060A12] text-sm font-semibold flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60">
-                                        {scanning ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Play className="w-4 h-4" />}
-                                        {scanning ? 'Scanning...' : 'Run Scan'}
-                                    </button>
-                                </div>
+                                {!can('scans:run') ? (
+                                    <PanelNotice type="warning" message="Your role can view scan results but cannot start scans." />
+                                ) : scanAssets.length === 0 ? (
+                                    <div className="text-xs text-slate-300 space-y-2">
+                                        <p>Scans only run against assets your organization has <span className="text-white">verified</span> it owns. You have no verified, active assets yet.</p>
+                                        {can('assets:read') && (
+                                            <button onClick={() => setActiveNav('assets')} className="px-3 py-2 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-[#060A12] text-xs font-semibold cursor-pointer flex items-center gap-1.5"><Server className="w-3.5 h-3.5" />Add and verify assets</button>
+                                        )}
+                                    </div>
+                                ) : (
+                                    <div className="space-y-3">
+                                        <div className="flex flex-col md:flex-row gap-3">
+                                            <select
+                                                value={scanAssetId}
+                                                onChange={(e) => {
+                                                    const a = scanAssets.find((x) => x.id === e.target.value);
+                                                    setScanAssetId(e.target.value);
+                                                    setScanAuthorized(false);
+                                                    if (a) setScanUrl(assetUrl(a));
+                                                }}
+                                                aria-label="Verified asset"
+                                                className="md:w-72 px-3 py-2.5 rounded-lg bg-[#060A12] border border-[#1E293B] text-sm text-white focus:outline-none focus:border-cyan-500"
+                                            >
+                                                {scanAssets.map((a) => <option key={a.id} value={a.id}>{a.name} ({a.identifier})</option>)}
+                                            </select>
+                                            <input value={scanUrl} onChange={(e) => setScanUrl(e.target.value)} aria-label="URL to scan" placeholder="https://example.com" className="flex-1 px-3.5 py-2.5 rounded-lg bg-[#060A12] border border-[#1E293B] text-sm font-mono text-white focus:outline-none focus:border-cyan-500" />
+                                            <button onClick={handleRunScan} disabled={scanning || !scanAuthorized} className="px-5 py-2.5 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-[#060A12] text-sm font-semibold flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60">
+                                                {scanning ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Play className="w-4 h-4" />}
+                                                {scanning ? 'Scanning...' : 'Run Scan'}
+                                            </button>
+                                        </div>
+                                        <label className="flex items-start gap-2 text-[11px] text-slate-400 cursor-pointer">
+                                            <input type="checkbox" checked={scanAuthorized} onChange={(e) => setScanAuthorized(e.target.checked)} className="mt-0.5 accent-cyan-500" />
+                                            <span>I confirm I am authorized to run a non-destructive security scan of this asset. This confirmation is recorded in the organization audit log.</span>
+                                        </label>
+                                        <p className="text-[11px] text-slate-500">The URL must be on the selected asset{scanAssets.find((a) => a.id === scanAssetId)?.verification_method === 'dns_txt' && scanAssets.find((a) => a.id === scanAssetId)?.asset_type === 'domain' ? ' or one of its subdomains' : ''}. Redirects to other hosts are not followed.</p>
+                                    </div>
+                                )}
 
                                 {selectedScan && (
                                     <div className="pt-2 flex flex-wrap items-center justify-between gap-3 border-t border-[#1E293B] text-xs">
@@ -2277,7 +2363,7 @@ export default function App() {
                                             Target: <span className="text-cyan-400">{selectedScan.target_url}</span>
                                         </div>
                                         <div className="flex items-center gap-3">
-                                            <span className="font-mono text-emerald-400 font-semibold">Score: {selectedScan.security_score ?? 0}/100</span>
+                                            <span className="font-mono text-emerald-400 font-semibold">Score: {selectedScan.security_score != null ? `${selectedScan.security_score}/100` : '—'}</span>
                                             <SeverityBadge level={selectedScan.status} />
                                         </div>
                                     </div>

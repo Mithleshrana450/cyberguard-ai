@@ -1,3 +1,4 @@
+from tests.conftest import make_verified_asset, scan_body
 """
 Phase 2 security regression tests.
 
@@ -104,7 +105,8 @@ def test_scanner_blocks_hostname_resolving_to_private_ip(mock_get, client, monke
 def test_scanner_does_not_follow_redirect_to_internal_address(mock_get, _tls, client):
     mock_get.return_value = _mock_response(302, {"Location": "http://169.254.169.254/latest/meta-data/"})
     tokens = _user("ssrf3@example.com", client=client)
-    res = client.post("/api/v1/scanner/scans", json={"target_url": "https://example.com"}, headers=_auth(tokens))
+    asset_id = make_verified_asset(client, _auth(tokens))
+    res = client.post("/api/v1/scanner/scans", json=scan_body("https://example.com", asset_id), headers=_auth(tokens))
     assert res.status_code == 201
     body = res.json()
     assert body["status"] == "failed"

@@ -7,7 +7,10 @@ from app.core.rate_limit import rate_limit
 from app.db.session import get_db
 from app.models.scan import Scan
 from app.schemas.scanner import ScanListItem, ScanRequest, ScanResponse
-from app.services.scanner_service import run_scan
+from app.services.asset_analysis import host_is_covered
+from app.services.asset_service import authorize_scan_target, record_scan_result
+from app.services.audit_log import record_audit_log
+from app.services.scanner_service import _validate_target_url, run_scan
 
 router = APIRouter(prefix="/scanner", tags=["Website Scanner"])
 
@@ -23,10 +26,24 @@ def create_scan(
     db: Session = Depends(get_db),
     ctx: TenantContext = Depends(require_perm(SCANS_RUN)),
 ):
+    # Syntax/SSRF validation first, then the ownership gate (Phase 3.4).
     try:
-        scan = run_scan(db, ctx.user_id, payload.target_url, organization_id=ctx.org_id)
+        target = _validate_target_url(payload.target_url)
     except ValueError as exc:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(exc))
+    asset = authorize_scan_target(db, ctx, target, payload.asset_id, payload.authorization_confirmed)
+    record_audit_log(
+        db, ctx.user_id, "scan.started",
+        details=f"{target} (asset {asset.identifier}; authorization confirmed by user)",
+        organization_id=ctx.org_id,
+    )
+
+    def _allowed(host: str) -> bool:
+        return host_is_covered(host, asset.hostname, asset.asset_type, asset.verification_method)
+
+    scan = run_scan(db, ctx.user_id, target, organization_id=ctx.org_id, asset_id=asset.id, host_allowed=_allowed)
+    record_scan_result(db, ctx, asset, scan)
+    db.refresh(scan)
     return scan
 
 

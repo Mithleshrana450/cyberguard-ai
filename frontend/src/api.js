@@ -253,10 +253,16 @@ export async function logoutUser() {
 
 export const getDashboardSummary = () => apiRequest('/api/v1/dashboard/summary');
 
-export const createScan = (targetUrl) =>
+// Scans require a verified asset of the current organization and an explicit
+// authorization confirmation (both re-checked and audit-logged server-side).
+export const createScan = (targetUrl, assetId, authorizationConfirmed) =>
     apiRequest('/api/v1/scanner/scans', {
         method: 'POST',
-        body: JSON.stringify({ target_url: targetUrl }),
+        body: JSON.stringify({
+            target_url: targetUrl,
+            asset_id: assetId || null,
+            authorization_confirmed: Boolean(authorizationConfirmed),
+        }),
     });
 export const listScans = () => apiRequest('/api/v1/scanner/scans');
 export const getScan = (scanId) => apiRequest(`/api/v1/scanner/scans/${scanId}`);
@@ -401,3 +407,32 @@ export const deleteDepartment = (departmentId) =>
     });
 
 export const getOrgAuditLogs = () => apiRequest('/api/v1/organizations/current/audit-logs');
+
+// ============================================================================
+// ASSET INTELLIGENCE
+// ============================================================================
+
+export const listAssets = (params = {}) => {
+    const qs = new URLSearchParams(Object.entries(params).filter(([, v]) => v !== '' && v != null)).toString();
+    return apiRequest(`/api/v1/assets${qs ? `?${qs}` : ''}`);
+};
+export const createAsset = (data) => apiRequest('/api/v1/assets', { method: 'POST', body: JSON.stringify(data) });
+export const updateAsset = (id, changes) =>
+    apiRequest(`/api/v1/assets/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(changes) });
+export const deleteAsset = (id) => apiRequest(`/api/v1/assets/${encodeURIComponent(id)}`, { method: 'DELETE' });
+export const getAssetHistory = (id) => apiRequest(`/api/v1/assets/${encodeURIComponent(id)}/history`);
+export const getAssetVerification = (id) => apiRequest(`/api/v1/assets/${encodeURIComponent(id)}/verification`);
+export const startAssetVerification = (id, method) =>
+    apiRequest(`/api/v1/assets/${encodeURIComponent(id)}/verification`, {
+        method: 'POST',
+        body: JSON.stringify({ method }),
+    });
+export const checkAssetVerification = (id) =>
+    apiRequest(`/api/v1/assets/${encodeURIComponent(id)}/verification/check`, { method: 'POST' });
+export const revokeAssetVerification = (id) =>
+    apiRequest(`/api/v1/assets/${encodeURIComponent(id)}/verification`, { method: 'DELETE' });
+export const importAssetsCsv = (file, dryRun) => {
+    const form = new FormData();
+    form.append('file', file);
+    return apiRequest(`/api/v1/assets/import?dry_run=${dryRun ? 'true' : 'false'}`, { method: 'POST', body: form });
+};

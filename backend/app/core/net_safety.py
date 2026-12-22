@@ -113,8 +113,19 @@ def validate_outbound_url(url: str) -> str:
     return url
 
 
-def safe_get(url: str, *, timeout: float = 8, headers: dict | None = None, max_redirects: int = MAX_REDIRECTS):
+def safe_get(
+    url: str,
+    *,
+    timeout: float = 8,
+    headers: dict | None = None,
+    max_redirects: int = MAX_REDIRECTS,
+    host_allowed=None,
+):
     """GET a URL, validating the destination and every redirect hop.
+
+    host_allowed: optional callable(hostname) -> bool, checked BEFORE each
+    request (including redirect hops), e.g. to keep an authorized scan on the
+    verified asset's hosts.
 
     Returns (final_response, redirect_chain). The response is opened with
     stream=True so callers that only need headers never download the body.
@@ -123,6 +134,12 @@ def safe_get(url: str, *, timeout: float = 8, headers: dict | None = None, max_r
     current = url
     for _ in range(max_redirects + 1):
         validate_outbound_url(current)
+        if host_allowed is not None:
+            hop_host = (urlparse(current).hostname or "").lower()
+            if not host_allowed(hop_host):
+                raise UnsafeDestinationError(
+                    f"Redirect to '{hop_host}' was not followed: it is outside the authorized asset."
+                )
         response = requests.get(current, timeout=timeout, headers=headers or {}, allow_redirects=False, stream=True)
         status_code = getattr(response, "status_code", 200)
         location = None

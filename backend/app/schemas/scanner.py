@@ -8,8 +8,15 @@ from app.models.scan import FindingCategory, FindingSeverity, ScanStatus
 
 class ScanRequest(BaseModel):
     target_url: str = Field(
-        description="Full URL to scan, e.g. https://example.com. You must own or be "
-        "authorized to test this target."
+        description="Full URL to scan, e.g. https://example.com. Its host must be covered by asset_id."
+    )
+    asset_id: uuid.UUID | None = Field(
+        default=None, description="Verified asset of the current organization that authorizes this scan."
+    )
+    authorization_confirmed: bool = Field(
+        default=False,
+        description="The user confirms they are authorized to perform non-destructive security testing "
+        "of this asset. Recorded in the audit log.",
     )
 
 
@@ -26,6 +33,7 @@ class FindingResponse(BaseModel):
 
 class ScanResponse(BaseModel):
     id: uuid.UUID
+    asset_id: uuid.UUID | None = None
     target_url: str
     status: ScanStatus
     security_score: int | None
@@ -42,6 +50,7 @@ class ScanListItem(BaseModel):
     since a list of 50 past scans doesn't need every finding's full text."""
 
     id: uuid.UUID
+    asset_id: uuid.UUID | None = None
     target_url: str
     status: ScanStatus
     security_score: int | None

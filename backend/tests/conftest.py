@@ -170,3 +170,33 @@ def set_org_role(email: str, role: str) -> None:
         db.commit()
     finally:
         db.close()
+
+
+def make_verified_asset(client, headers: dict, host: str = "example.com", asset_type: str = "domain",
+                        method: str = "dns_txt", **fields) -> str:
+    """Create an asset through the API, then mark its ownership verified
+    directly in the DB (as a successful DNS/HTTP check would). Returns its id."""
+    from datetime import datetime, timezone
+
+    from app.models.asset import Asset, VerificationMethod, VerificationStatus
+
+    res = client.post("/api/v1/assets", json={"asset_type": asset_type, "identifier": host, **fields}, headers=headers)
+    assert res.status_code == 201, res.text
+    asset_id = res.json()["id"]
+    db = TestingSessionLocal()
+    try:
+        import uuid as _uuid
+
+        db.query(Asset).filter(Asset.id == _uuid.UUID(asset_id)).update({
+            "verification_status": VerificationStatus.VERIFIED,
+            "verification_method": VerificationMethod(method),
+            "verified_at": datetime.now(timezone.utc),
+        })
+        db.commit()
+    finally:
+        db.close()
+    return asset_id
+
+
+def scan_body(target_url: str, asset_id: str) -> dict:
+    return {"target_url": target_url, "asset_id": asset_id, "authorization_confirmed": True}
