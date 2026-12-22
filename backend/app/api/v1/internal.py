@@ -17,7 +17,7 @@ from sqlalchemy.orm import Session
 from app.core.config import settings
 from app.core.rate_limit import rate_limit
 from app.db.session import get_db
-from app.services import job_runner, kev_service, schedule_service
+from app.services import job_runner, kev_service, schedule_service, siem_pipeline
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/internal", tags=["Internal"], include_in_schema=False)
@@ -40,4 +40,5 @@ def cron_tick(db: Session = Depends(get_db), x_cron_secret: str = Header(default
         logger.warning("KEV sync failed: %s", exc)
         result["kev"] = f"error: {exc}"
     result["purged_jobs"] = job_runner.purge_finished(db)
+    result["purged_siem_events"] = siem_pipeline.purge_expired(db)
     return result
