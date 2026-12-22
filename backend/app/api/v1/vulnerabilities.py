@@ -23,7 +23,7 @@ from app.schemas.vulnerability import (
 from app.services import job_runner, kev_service, plan_service, vuln_service
 from app.services.asset_service import authorize_scan_target
 from app.services.audit_log import record_audit_log
-from app.services.csv_export import dicts_to_csv
+from app.services.csv_export import csv_safe, dicts_to_csv
 
 router = APIRouter(prefix="/vulnerabilities", tags=["Vulnerability management"])
 
@@ -80,11 +80,7 @@ def vulnerability_summary(db: Session = Depends(get_db), ctx: TenantContext = De
     return {**vuln_service.summary(db, ctx), "kev_catalog": kev_service.status_info(db)}
 
 
-def _csv_safe(value):
-    """Neutralize spreadsheet formula injection in exported text cells."""
-    if isinstance(value, str) and value[:1] in ("=", "+", "-", "@", "\t", "\r"):
-        return "'" + value
-    return value
+_csv_safe = csv_safe
 
 
 @router.get("/export.csv")

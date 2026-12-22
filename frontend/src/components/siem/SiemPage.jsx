@@ -491,7 +491,7 @@ function RulesTab({ can, showToast, refreshKey }) {
                     </tbody>
                 </table>
             </div>
-            <p className="text-[11px] text-slate-500">Built-in rules are reviewed in code (backend/app/services/siem_rules.py). The malicious-indicator rule only uses indicators your organization has looked up in Threat Intelligence with a malicious verdict.</p>
+            <p className="text-[11px] text-slate-500">Built-in rules are reviewed in code (backend/app/services/siem_rules.py). The malicious-indicator rule uses your organization's Threat Intelligence indicator list: active malicious or watchlisted indicators alert; allowlisted and expired ones never do.</p>
         </div>
     );
 }

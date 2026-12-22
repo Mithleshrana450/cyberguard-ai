@@ -105,14 +105,26 @@ Permissions: `vulns:read` (all roles), `vulns:manage` (owner, admin, SOC manager
 | DELETE | `/siem/sources/{id}` | `siem:manage` | Revokes the key (kept for history). |
 | POST/DELETE | `/siem/demo` | `siem:manage` | Generate / delete DEMO DATA through the real pipeline (`is_demo=true`). POST returns 403 in production. Demo events never count toward the plan cap and never share a detection window with real events. |
 
-Detection rules (code: `app/services/siem_rules.py`): brute force (≥10 failures per IP+user in 5 min), password spray (≥8 users per IP in 10 min), success after ≥5 failures (15 min), administrator rights granted, new account, audit log cleared/stopped, generated-looking DNS names, and indicators your organization rated malicious in Threat Intelligence. Repeated hits within a rule's suppression window update the open alert instead of creating new ones. Detection runs synchronously on each ingested batch.
+Detection rules (code: `app/services/siem_rules.py`): brute force (≥10 failures per IP+user in 5 min), password spray (≥8 users per IP in 10 min), success after ≥5 failures (15 min), administrator rights granted, new account, audit log cleared/stopped, generated-looking DNS names, and active malicious or watchlisted indicators from your organization's Threat Intelligence list. Repeated hits within a rule's suppression window update the open alert instead of creating new ones. Detection runs synchronously on each ingested batch.
 
 ## Threat intelligence
 
 | Method | Path | Access | RL | Notes |
 |---|---|---|---|---|
-| POST | `/threat-intel/lookup` | auth | 30/5 min | `{lookup_type: ip\|domain\|url\|hash, value}`. **Strict per-type validation** (422 on malformed input). Values are canonicalised: lower-case domain/hash, normalised IP. 503 if `VIRUSTOTAL_API_KEY` is unset. 429 is passed through from VT. |
-| GET | `/threat-intel/history?limit=1..200` | auth | — | Own lookups. |
+| POST | `/threat-intel/lookup` | `intel:query` | 30/5 min | `{lookup_type: ip\|domain\|url\|hash, value}`. **Strict per-type validation** (422); defanged input (`hxxp`, `[.]`) is refanged first. Queries every configured provider that supports the type, in parallel. Returns the combined `verdict`, `score` (0–100), `confidence` (low/medium/high) and `providers[]` (each: `status` ok / not_found / not_configured / rate_limited / error, `verdict`, `score`, `summary`, `reference`). 503 if no configured provider supports the type, 429 if all were rate limited, 502 if all failed; nothing is stored in those cases. Malicious/suspicious results are added to (or refresh) the indicator list. |
+| GET | `/threat-intel/history?limit=1..200` | `intel:read` | — | Own lookups. `GET /threat-intel/history/{id}` returns one. |
+| GET | `/threat-intel/providers` | `intel:read` | — | Which providers are configured and the indicator types each supports. Never returns keys. |
+| GET | `/threat-intel/iocs` | `intel:read` | — | Indicator list. Filters: `q`, `ioc_type`, `verdict`, `watchlist`, `state=active\|expired`, `tag`; `limit`/`offset`. |
+| GET | `/threat-intel/iocs/summary` | `intel:read` | — | Totals by verdict and type, watchlist, expired, SIEM hits in 7 days, plan limit. |
+| GET | `/threat-intel/iocs/export.csv` | `intel:read` | — | CSV export (spreadsheet-formula safe, audited). |
+| POST | `/threat-intel/iocs` | `intel:manage` | — | `{value, ioc_type?: auto, verdict: malicious\|suspicious\|clean, tags, description, on_watchlist, expires_in_days?: 0=never}`. 409 if it exists, 402 at the plan limit. `clean` = allowlist. |
+| POST | `/threat-intel/iocs/import` | `intel:manage` | — | `{text, verdict, tags, on_watchlist, expires_in_days}`; values separated by newlines, commas or spaces, `#` comments, defanged accepted, max 1,000 (413). Existing indicators are updated (tags merged). Returns `created`, `updated`, `invalid`, `errors[]`. |
+| GET / PATCH / DELETE | `/threat-intel/iocs/{id}` | read / `intel:manage` | — | Another organization's indicator is 404. An analyst verdict is never overwritten by later lookups. All changes are audited. |
+| POST | `/threat-intel/iocs/{id}/recheck` | `intel:query` | shares lookup limit | Runs a fresh lookup and refreshes score/provider data. |
+
+Providers (all optional, server-side keys only): VirusTotal (`VIRUSTOTAL_API_KEY`; ip, domain, url, hash), AbuseIPDB (`ABUSEIPDB_API_KEY`; ip), AlienVault OTX (`OTX_API_KEY`; all types), URLhaus (`URLHAUS_AUTH_KEY`; url, domain/ip host, MD5/SHA-256). Each answer is cached for 1 hour per provider; failures are not cached. Combined score = highest provider score + 10 for each other provider scoring ≥ 50 (max 100); ≥ 70 malicious, ≥ 40 suspicious. A provider that is not configured or fails never contributes a verdict.
+
+Indicator expiry defaults: IP 30 days, domain/URL 90 days, hashes never. The SIEM `ioc_match` rule alerts on an **active** indicator that is malicious (high) or watchlisted (medium); domains also match subdomains; allowlisted and expired indicators never alert.
 
 ## Digital forensics
 

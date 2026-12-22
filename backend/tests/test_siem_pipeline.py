@@ -299,33 +299,52 @@ def test_match_rules_admin_user_logclear_dga(client):
     assert len(dga) == 1 and "kq3v9x7zt2mf8w.example" in dga[0]["group_label"]
 
 
-def test_ioc_rule_uses_only_this_orgs_malicious_lookups(client):
+def test_ioc_rule_uses_only_this_orgs_indicator_store(client):
     ha = _signup(client, "ioca@example.com")
     hb = _signup(client, "iocb@example.com")
     db = TestingSessionLocal()
     from app.models.organization import OrganizationMember
+    from app.models.threat_intel import Ioc
+    from app.services.ioc_service import value_key
 
     def org_of(email):
         u = db.query(User).filter(User.email == email).first()
-        return u, db.query(OrganizationMember).filter(OrganizationMember.user_id == u.id).first().organization_id
+        return db.query(OrganizationMember).filter(OrganizationMember.user_id == u.id).first().organization_id
 
-    ub, org_b = org_of("iocb@example.com")
-    ua, org_a = org_of("ioca@example.com")
-    db.add(ThreatLookup(user_id=ub.id, organization_id=org_b, lookup_type=LookupType.IP, query_value="192.0.2.200",
-                        verdict=Verdict.MALICIOUS, summary="b only"))
-    db.add(ThreatLookup(user_id=ua.id, organization_id=org_a, lookup_type=LookupType.DOMAIN,
-                        query_value="Evil.Example", verdict=Verdict.MALICIOUS, summary="a"))
-    db.add(ThreatLookup(user_id=ua.id, organization_id=org_a, lookup_type=LookupType.IP, query_value="192.0.2.201",
-                        verdict=Verdict.CLEAN, summary="clean"))
+    org_a, org_b = org_of("ioca@example.com"), org_of("iocb@example.com")
+    past = datetime.now(timezone.utc) - timedelta(days=1)
+
+    def add(org, t, value, verdict, watch=False, expires=None, tags=""):
+        db.add(Ioc(organization_id=org, ioc_type=LookupType(t), value=value, value_key=value_key(t, value),
+                   verdict=verdict, source="manual", on_watchlist=watch, expires_at=expires, tags=tags))
+
+    add(org_b, "ip", "192.0.2.200", Verdict.MALICIOUS)                 # other tenant
+    add(org_a, "domain", "evil.example", Verdict.MALICIOUS, tags="apt-x")
+    add(org_a, "ip", "192.0.2.201", Verdict.CLEAN, watch=True)          # allowlisted: never alerts
+    add(org_a, "ip", "192.0.2.202", Verdict.MALICIOUS, expires=past)    # expired
+    add(org_a, "ip", "192.0.2.203", Verdict.SUSPICIOUS)                 # suspicious, not watched
+    add(org_a, "ip", "192.0.2.204", Verdict.SUSPICIOUS, watch=True)     # watched -> medium
     db.commit()
     db.close()
 
     ka, _ = _key(client, ha)
     _ingest(client, ka, [{"src_ip": "192.0.2.200", "message": "b's indicator"},
-                         {"src_ip": "192.0.2.201", "message": "clean indicator"},
-                         {"category": "dns", "query": "evil.example", "src_ip": "10.0.0.2"}])
-    iocs = [a for a in _detections(client, ha) if a["rule_id"] == "ioc_match"]
-    assert len(iocs) == 1 and "evil.example" in iocs[0]["group_label"]
+                         {"src_ip": "192.0.2.201", "message": "allowlisted"},
+                         {"src_ip": "192.0.2.202", "message": "expired"},
+                         {"src_ip": "192.0.2.203", "message": "suspicious"},
+                         {"dst_ip": "192.0.2.204", "message": "watched"},
+                         {"category": "dns", "query": "cdn.evil.example", "src_ip": "10.0.0.2"},
+                         {"category": "dns", "query": "notevil.example", "src_ip": "10.0.0.2"}])
+    iocs = {a["group_label"]: a for a in _detections(client, ha) if a["rule_id"] == "ioc_match"}
+    assert set(iocs) == {"indicator=evil.example", "indicator=192.0.2.204"}
+    assert iocs["indicator=evil.example"]["severity"] == "high"
+    assert iocs["indicator=192.0.2.204"]["severity"] == "medium"
+    detail = client.get(f"/api/v1/siem/detections/{iocs['indicator=evil.example']['id']}", headers=ha).json()
+    assert "apt-x" in detail["description"] and "subdomain" in detail["description"]
+    db = TestingSessionLocal()
+    hit = db.query(Ioc).filter(Ioc.value == "evil.example").first()
+    assert hit.hit_count == 1 and hit.last_hit_at is not None
+    db.close()
 
 
 def test_disabled_rule_does_not_fire(client):

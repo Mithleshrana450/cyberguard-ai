@@ -58,6 +58,11 @@ class Settings(BaseSettings):
     # commit a real value here. Empty string means the feature will return
     # a clear "not configured" error instead of crashing.
     VIRUSTOTAL_API_KEY: str = ""
+    # Phase 4.4: optional reputation providers (each is skipped, and reported as
+    # "not configured", when its key is empty; results are never invented).
+    ABUSEIPDB_API_KEY: str = ""
+    OTX_API_KEY: str = ""
+    URLHAUS_AUTH_KEY: str = ""
 
     # --- AI Security Assistant / Phishing Detection (Groq / OpenAI-compatible) ---
     # Uses Groq by default; falls back to OPENAI_API_KEY only if AI_API_KEY is unset.

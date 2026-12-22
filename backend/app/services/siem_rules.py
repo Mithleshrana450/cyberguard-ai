@@ -9,7 +9,7 @@ siem_detect.py. Rule types:
   sequence  - >= `count` events matching `first` followed by one matching `then`
               for the same group within `window`
   ioc       - event values (IPs, domain, file hash) found in the organization's own
-              threat-intel lookups with a MALICIOUS verdict (never invented)
+              indicator store: malicious or watchlisted, not expired, not allowlisted (never invented)
 `where` maps a normalized field to a value or list of allowed values. The
 special key `domain_looks_generated` matches DNS names whose longest label is
 long, high-entropy AND has a machine-like character mix (very few vowels or
@@ -79,8 +79,9 @@ RULES: list[dict] = [
     {
         "id": "ioc_match", "type": "ioc", "severity": "high",
         "name": "Known-malicious indicator seen",
-        "description": "An IP, domain or file hash in the event was rated malicious in your organization's "
-                       "threat-intelligence lookups.",
+        "description": "An IP, domain (or its subdomain) or file hash in the event is a malicious or "
+                       "watchlisted indicator in your organization's Threat Intelligence list. Allowlisted "
+                       "(clean) and expired indicators never alert.",
         "group_by": ["indicator"], "suppress": 3600, "mitre": "",
     },
 ]

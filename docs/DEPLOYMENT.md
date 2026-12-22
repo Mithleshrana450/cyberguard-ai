@@ -48,6 +48,15 @@ alembic upgrade head       # applies h2a7c1e9d4b3 (idempotent column adds)
 - **Everyone is signed out once**, because old tokens in localStorage are discarded. Users sign in again.
 - Local development: `npm run dev` proxies `/api` to the backend. It uses `VITE_PROXY_TARGET`, or else your existing `VITE_API_URL`, or else `http://127.0.0.1:8000`. Open the app at `http://localhost:5173`.
 
+**Phase 4.4 migration `n8a4c7e5f0b3` (threat-intelligence providers and indicator store):**
+- Adds `score`, `confidence` and `providers` to `threat_lookups` and creates `iocs`. Backfill: the latest lookup of each indicator in each organization that was rated malicious becomes an indicator (source "lookup"). Tested upgrade → downgrade → upgrade, with backfill, on PostgreSQL 16 and SQLite. Take a Neon snapshot first; downgrade drops `iocs` (analyst-added indicators are lost).
+- **New optional environment variables on Render** (server only, never in Vercel). Each adds a provider; leave unset to skip it. The page shows which are configured, and an unconfigured provider is reported as such, never guessed:
+  - `ABUSEIPDB_API_KEY`: free key at https://www.abuseipdb.com/account/api (IP reputation, 1,000 checks/day).
+  - `OTX_API_KEY`: free key at https://otx.alienvault.com (Settings → API key).
+  - `URLHAUS_AUTH_KEY`: free Auth-Key at https://auth.abuse.ch (URLhaus requires it).
+  - `VIRUSTOTAL_API_KEY` is unchanged (free tier: 4 requests/min, 500/day).
+- New permission `intel:manage` (SOC manager, security analyst, incident responder) to add, import, edit and delete indicators. Plan limit on stored indicators: Free 1,000, Pro 50,000, Enterprise unlimited.
+
 **Phase 4.3 migration `m7f3b6d4e9a2` (SIEM log pipeline):**
 - Creates `siem_ingest_keys`, `siem_events`, `siem_alerts` and `siem_rule_settings`. Existing tables and the CyberGuard sign-in monitoring (`login_events`, `security_alerts`) are unchanged. Tested upgrade → downgrade → upgrade on PostgreSQL 16 and SQLite. Downgrade drops the new tables (ingested logs and detections are lost).
 - No new environment variables. Retention runs in the existing hourly cron tick (`purged_siem_events` in its output): Free 7 days, Pro 30, Enterprise 90. Daily ingest caps: Free 10,000 events, Pro 500,000, Enterprise 5,000,000; ingest keys: Free 3, Pro 25.

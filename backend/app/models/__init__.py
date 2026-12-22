@@ -2,7 +2,7 @@ from app.models.user import User, UserRole  # noqa: F401
 from app.models.refresh_token import RefreshToken  # noqa: F401
 from app.models.scan import Scan, ScanFinding, ScanStatus, FindingSeverity, FindingCategory  # noqa: F401
 from app.models.security_event import LoginEvent, SecurityAlert, AlertSeverity, AlertType  # noqa: F401
-from app.models.threat_intel import ThreatLookup, LookupType, Verdict  # noqa: F401
+from app.models.threat_intel import Ioc, ThreatLookup, LookupType, Verdict  # noqa: F401
 from app.models.forensics import ForensicsRecord  # noqa: F401
 from app.models.phishing import PhishingAnalysis, AnalysisType, RiskLevel  # noqa: F401
 from app.models.network import NetworkScan, NetworkHost, NetworkScanStatus  # noqa: F401

@@ -111,6 +111,16 @@ def setup_db(request, monkeypatch):
     monkeypatch.setattr(settings, "SMTP_SERVER", "")
     monkeypatch.setattr(settings, "AI_API_KEY", "")
     monkeypatch.setattr(settings, "OPENAI_API_KEY", "")
+    # Phase 4.4: no real reputation lookups in tests; tests set keys and fake HTTP explicitly.
+    for key in ("VIRUSTOTAL_API_KEY", "ABUSEIPDB_API_KEY", "OTX_API_KEY", "URLHAUS_AUTH_KEY"):
+        monkeypatch.setattr(settings, key, "")
+    from app.services import ti_providers
+
+    def _no_provider_http(*args, **kwargs):
+        raise AssertionError("tests must not call real threat-intel providers")
+
+    monkeypatch.setattr(ti_providers, "_http_get", _no_provider_http)
+    monkeypatch.setattr(ti_providers, "_http_post", _no_provider_http)
 
     if request.module.__name__ != "tests.test_auth":
         from app.services import auth_service

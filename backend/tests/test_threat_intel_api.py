@@ -1,6 +1,16 @@
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock
 
+from app.core.config import settings
+from app.services import ti_providers
 from tests.test_auth import TEST_USER
+
+
+def _vt(monkeypatch):
+    """Configure only VirusTotal and return the fake HTTP GET it will call."""
+    monkeypatch.setattr(settings, "VIRUSTOTAL_API_KEY", "fake-key-for-testing")
+    mock_get = MagicMock()
+    monkeypatch.setattr(ti_providers, "_http_get", mock_get)
+    return mock_get
 
 
 def _get_access_token(client):
@@ -24,9 +34,8 @@ def test_lookup_requires_auth(client):
     assert response.status_code == 401
 
 
-@patch("app.services.threat_intel_service.settings")
-def test_lookup_returns_503_when_api_key_not_configured(mock_settings, client):
-    mock_settings.VIRUSTOTAL_API_KEY = ""
+def test_lookup_returns_503_when_api_key_not_configured(client):
+    # conftest clears every provider key: nothing is configured, nothing is invented.
     token = _get_access_token(client)
     response = client.post(
         "/api/v1/threat-intel/lookup",
@@ -36,10 +45,8 @@ def test_lookup_returns_503_when_api_key_not_configured(mock_settings, client):
     assert response.status_code == 503
 
 
-@patch("app.services.threat_intel_service.settings")
-@patch("app.services.threat_intel_service.requests.get")
-def test_lookup_returns_malicious_verdict(mock_get, mock_settings, client):
-    mock_settings.VIRUSTOTAL_API_KEY = "fake-key-for-testing"
+def test_lookup_returns_malicious_verdict(client, monkeypatch):
+    mock_get = _vt(monkeypatch)
     mock_get.return_value = _mock_vt_response(
         stats={"malicious": 5, "suspicious": 0, "harmless": 60, "undetected": 5, "timeout": 0}
     )
@@ -57,10 +64,8 @@ def test_lookup_returns_malicious_verdict(mock_get, mock_settings, client):
     assert data["malicious_count"] == 5
 
 
-@patch("app.services.threat_intel_service.settings")
-@patch("app.services.threat_intel_service.requests.get")
-def test_lookup_returns_unknown_on_404(mock_get, mock_settings, client):
-    mock_settings.VIRUSTOTAL_API_KEY = "fake-key-for-testing"
+def test_lookup_returns_unknown_on_404(client, monkeypatch):
+    mock_get = _vt(monkeypatch)
     mock_get.return_value = _mock_vt_response(status_code=404)
 
     token = _get_access_token(client)
@@ -74,10 +79,8 @@ def test_lookup_returns_unknown_on_404(mock_get, mock_settings, client):
     assert response.json()["verdict"] == "unknown"
 
 
-@patch("app.services.threat_intel_service.settings")
-@patch("app.services.threat_intel_service.requests.get")
-def test_second_identical_lookup_uses_cache_not_second_api_call(mock_get, mock_settings, client):
-    mock_settings.VIRUSTOTAL_API_KEY = "fake-key-for-testing"
+def test_second_identical_lookup_uses_cache_not_second_api_call(client, monkeypatch):
+    mock_get = _vt(monkeypatch)
     mock_get.return_value = _mock_vt_response(
         stats={"malicious": 1, "suspicious": 0, "harmless": 60, "undetected": 9, "timeout": 0}
     )
