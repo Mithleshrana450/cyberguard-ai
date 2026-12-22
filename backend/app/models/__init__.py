@@ -9,5 +9,7 @@ from app.models.network import NetworkScan, NetworkHost, NetworkScanStatus  # no
 from app.models.assistant import ChatMessage, MessageRole  # noqa: F401
 from app.models.incident import Incident, IncidentNote, IncidentStatus, IncidentSeverity  # noqa: F401
 from app.models.admin import AuditLog, PlatformSetting  # noqa: F401
-from app.models.organization import Organization, OrganizationMember, Department, Invitation, OrgRole, MemberStatus  # noqa: F401
+from app.models.organization import (  # noqa: F401
+    Department, Invitation, MemberStatus, Organization, OrganizationMember, OrgRole, Team, TeamMember,
+)
 from app.models.asset import Asset, AssetVerification, AssetHistory, AssetType  # noqa: F401

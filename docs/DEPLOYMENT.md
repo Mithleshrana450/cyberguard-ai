@@ -39,6 +39,12 @@ alembic upgrade head       # applies h2a7c1e9d4b3 (idempotent column adds)
 - Nothing that was private becomes shared. To merge colleagues into one organization after deploy, the owner invites them from Team & Organization. Their old personal data stays in their personal organization.
 - Take a Neon snapshot first. Downgrade drops the tenancy tables and columns, so organization data created after the upgrade is lost on rollback.
 
+**Phase 3.3b migration `k5d1f4b2c9e7` (teams, plans):**
+- Creates `teams` and `team_members`. Sets any unknown `organizations.plan` value to `free`.
+- **Behaviour change:** every organization is on the **Free** plan (30 scans/month, 25 assets, 5 seats, 3 teams) until a platform admin changes it under Platform Administration → Organizations & plans. Limits only block *new* actions; nothing existing is deleted. Raise your own organization's plan right after deploying if you need more.
+- Organizations whose setup is not finished see the setup guide on Overview (owners/admins only). "Hide for now" lasts for the browser session; "Finish setup" stores it on the organization.
+- Downgrade drops `teams` and `team_members`.
+
 **Phase 3.4 migration `j4c9e3a1b7d8` (Asset Intelligence):**
 - Creates `assets`, `asset_verifications` and `asset_history`, and adds a nullable `scans.asset_id` (FK, `ON DELETE SET NULL`). Existing scans keep `asset_id = NULL` and remain visible.
 - Adds the `dnspython` requirement (DNS TXT ownership checks). Render installs it from `requirements.txt`.

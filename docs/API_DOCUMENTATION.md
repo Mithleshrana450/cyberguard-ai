@@ -122,6 +122,8 @@ The same auth routes are also mounted at `/api/auth/*` for backward compatibilit
 | GET | `/admin/audit-logs` | admin | Latest 100. |
 | GET | `/admin/settings` | admin | — |
 | PATCH | `/admin/settings/{key}` | admin | Audited. |
+| GET | `/admin/organizations` | admin | All organizations with plan and active member count (Phase 3.3b). |
+| PUT | `/admin/organizations/{id}/plan` | admin | `{plan: free\|pro\|enterprise}`. No payment integration; audit-logged in both the platform and the organization log. |
 
 ## Assets (Phase 3.4)
 All scoped to the current organization (`X-Organization-Id`); other organizations' assets → 404. Read: `assets:read` (every role). Write: `assets:manage` (owner, admin, soc_manager, security_analyst, vulnerability_manager).
@@ -157,6 +159,20 @@ All scoped to the current organization (`X-Organization-Id`); other organization
 | POST | `/organizations/current/invitations` | `members:manage`, RL 30/h | `{email, role}`. The response includes `invite_url` **once** plus `email_sent`. The token is stored as SHA-256 |
 | DELETE | `/organizations/current/invitations/{id}` | `members:manage` | Revoke a pending invitation |
 | GET | `/organizations/current/audit-logs` | `audit:read` | Tenant audit trail. `/admin/audit-logs` now shows platform-level events only |
+| GET | `/organizations/current/onboarding` | `org:read` | Setup progress derived from real data: `steps.{profile, department, asset, verified_asset, scan, team_invited}`, `completed`, `can_manage`. Finish/reopen with `PATCH /organizations/current {onboarding_completed}` (`org:manage`). |
+| GET | `/organizations/current/usage` | `org:read` | `plan`, `limits` (`null` = no plan limit), real `usage` (scans this UTC month, assets, seats = active members + pending invitations, teams). |
+| GET / POST | `/organizations/current/teams` | `members:read` / `members:manage` | `{name, description?, department_id?}`. Name unique per org (409). |
+| PATCH / DELETE | `/organizations/current/teams/{id}` | `members:manage` | `clear_department` to unlink. Other orgs' teams → 404. |
+| POST | `/organizations/current/teams/{id}/members` | `members:manage` | `{member_id}` (an organization member id). Another org's member → 404. |
+| DELETE | `/organizations/current/teams/{id}/members/{member_id}` | `members:manage` | |
+
+**Plan limits (Phase 3.3b).** Exceeding a limit returns **402** with a message naming the plan and limit. Enforced on: website scans (`POST /scanner/scans`), asset create/CSV import (valid rows only), invitations (a re-invite of a pending address needs no extra seat), invitation accept and member reactivation, team create. `PATCH /organizations/current` validates `company_size` (`1-10 … 5000+`) and `website` (http/https, no credentials); `plan` cannot be changed there.
+
+| Plan | Scans / month | Assets | Seats | Teams |
+|---|---|---|---|---|
+| Free (default) | 30 | 25 | 5 | 3 |
+| Pro | 500 | 500 | 25 | 25 |
+| Enterprise | no limit | no limit (hard cap 5000) | no limit | no limit |
 
 `POST /auth/register` accepts an optional `organization_name`. Every new account owns a new organization.
 

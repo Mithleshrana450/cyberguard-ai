@@ -140,6 +140,9 @@ def _assert_capacity(db: Session, ctx: TenantContext, adding: int = 1) -> None:
     count = db.query(func.count(Asset.id)).filter(Asset.organization_id == ctx.org_id).scalar()
     if count + adding > MAX_ASSETS_PER_ORG:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, f"An organization can hold at most {MAX_ASSETS_PER_ORG} assets.")
+    from app.services import plan_service  # local import: plan_service imports the Asset model
+
+    plan_service.assert_can_add_assets(db, ctx.org_id, adding)
 
 
 def _duplicate(db: Session, ctx: TenantContext, asset_type: AssetType, identifier: str, exclude_id=None):
@@ -312,7 +315,7 @@ def import_csv(db: Session, ctx: TenantContext, raw: bytes, dry_run: bool = Fals
     rows = list(reader)
     if len(rows) > CSV_MAX_ROWS:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, f"CSV may contain at most {CSV_MAX_ROWS} rows.")
-    _assert_capacity(db, ctx, adding=len(rows))
+    valid: list[dict] = []
 
     for index, row in enumerate(rows, start=2):  # row 1 is the header
         row = {(k or "").strip().lower(): (v or "").strip() for k, v in row.items() if k}
@@ -336,12 +339,17 @@ def import_csv(db: Session, ctx: TenantContext, raw: bytes, dry_run: bool = Fals
             data = {"name": row.get("name") or identifier, "asset_type": asset_type, "identifier": identifier,
                     "environment": env, "criticality": int(crit_raw), "tags": tags,
                     "description": row.get("description", "")}
-            if not dry_run:
-                create_asset(db, ctx, data, commit=False)
+            valid.append(data)
             created.append({"row": index, "identifier": identifier, "asset_type": asset_type.value})
         except (InvalidAssetError, HTTPException) as exc:
             errors.append({"row": index, "error": exc.detail if isinstance(exc, HTTPException) else str(exc)})
 
+    # Capacity (hard cap + plan limit) is checked once, for the valid rows only.
+    if created:
+        _assert_capacity(db, ctx, adding=len(created))
+    if not dry_run:
+        for data in valid:
+            create_asset(db, ctx, data, commit=False)
     if not dry_run and created:
         _audit(db, ctx, "asset.imported", f"{len(created)} asset(s) from CSV, {len(errors)} row error(s)")
         db.commit()

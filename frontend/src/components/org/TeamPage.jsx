@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Building2, Copy, Check, Mail, RefreshCw, Trash2, UserPlus, Users, FolderTree, ScrollText, LogOut } from 'lucide-react';
+import { Building2, Copy, Check, Mail, RefreshCw, Trash2, UserPlus, Users, FolderTree, ScrollText, LogOut, UsersRound, Gauge } from 'lucide-react';
 import {
     listMembers,
     updateMember,
@@ -15,6 +15,9 @@ import {
     leaveCurrentOrganization,
 } from '../../api';
 import { ORG_ROLES, assignableRoles, roleLabel } from './roles';
+import TeamsPanel from './TeamsPanel';
+import UsagePanel from './UsagePanel';
+import { COMPANY_SIZES, INDUSTRIES } from '../onboarding/OnboardingWizard';
 
 const card = 'bg-[#0B1120] border border-[#1E293B] rounded-xl';
 const input = 'px-3 py-2 rounded-lg bg-[#060A12] border border-[#1E293B] text-xs text-white focus:outline-none focus:border-cyan-500';
@@ -67,6 +70,9 @@ export default function TeamPage({ org, currentUserId, can, onOrgChanged, onLeft
     const [deptName, setDeptName] = useState('');
     const [orgName, setOrgName] = useState(org?.organization?.name || '');
     const [industry, setIndustry] = useState(org?.organization?.industry || '');
+    const [companySize, setCompanySize] = useState(org?.organization?.company_size || '');
+    const [country, setCountry] = useState(org?.organization?.country || '');
+    const [website, setWebsite] = useState(org?.organization?.website || '');
 
     const canManageMembers = can('members:manage');
     const canManageOrg = can('org:manage');
@@ -142,7 +148,12 @@ export default function TeamPage({ org, currentUserId, can, onOrgChanged, onLeft
     const saveOrg = (e) => {
         e.preventDefault();
         run(async () => {
-            await updateCurrentOrganization({ name: orgName.trim(), industry: industry.trim() || null });
+            const changes = { name: orgName.trim() };
+            if (industry.trim()) changes.industry = industry.trim();
+            if (companySize) changes.company_size = companySize;
+            if (country.trim()) changes.country = country.trim();
+            if (website.trim()) changes.website = website.trim();
+            await updateCurrentOrganization(changes);
             await onOrgChanged();
         }, 'Organization updated');
     };
@@ -178,6 +189,8 @@ export default function TeamPage({ org, currentUserId, can, onOrgChanged, onLeft
         { id: 'members', label: `Members (${members.length})`, icon: Users },
         ...(canManageMembers ? [{ id: 'invites', label: 'Invitations', icon: Mail }] : []),
         { id: 'departments', label: 'Departments', icon: FolderTree },
+        { id: 'teams', label: 'Teams', icon: UsersRound },
+        { id: 'usage', label: 'Plan & usage', icon: Gauge },
         ...(canReadAudit ? [{ id: 'audit', label: 'Audit log', icon: ScrollText }] : []),
         { id: 'org', label: 'Organization', icon: Building2 },
     ];
@@ -325,6 +338,12 @@ export default function TeamPage({ org, currentUserId, can, onOrgChanged, onLeft
                 </div>
             )}
 
+            {tab === 'teams' && (
+                <TeamsPanel members={members} departments={departments} canManage={canManageMembers} showToast={showToast} />
+            )}
+
+            {tab === 'usage' && <UsagePanel />}
+
             {tab === 'audit' && canReadAudit && (
                 <div className={`${card} overflow-x-auto`}>
                     <table className="w-full text-xs">
@@ -353,11 +372,31 @@ export default function TeamPage({ org, currentUserId, can, onOrgChanged, onLeft
                             <input value={orgName} onChange={(e) => setOrgName(e.target.value)} disabled={!canManageOrg} minLength={2} maxLength={255} className={`${input} w-full mt-1 disabled:opacity-60`} />
                         </label>
                         <label className="block text-xs text-slate-400">Industry
-                            <input value={industry} onChange={(e) => setIndustry(e.target.value)} disabled={!canManageOrg} maxLength={64} placeholder="e.g. Finance, Healthcare, Education" className={`${input} w-full mt-1 disabled:opacity-60`} />
+                            <select value={industry} onChange={(e) => setIndustry(e.target.value)} disabled={!canManageOrg} className={`${input} w-full mt-1 disabled:opacity-60`}>
+                                <option value="">—</option>
+                                {[...new Set([...INDUSTRIES, ...(industry ? [industry] : [])])].map((i) => <option key={i} value={i}>{i}</option>)}
+                            </select>
+                        </label>
+                        <div className="grid grid-cols-2 gap-2">
+                            <label className="block text-xs text-slate-400">Company size
+                                <select value={companySize} onChange={(e) => setCompanySize(e.target.value)} disabled={!canManageOrg} className={`${input} w-full mt-1 disabled:opacity-60`}>
+                                    <option value="">—</option>
+                                    {COMPANY_SIZES.map((sz) => <option key={sz} value={sz}>{sz}</option>)}
+                                </select>
+                            </label>
+                            <label className="block text-xs text-slate-400">Country
+                                <input value={country} onChange={(e) => setCountry(e.target.value)} disabled={!canManageOrg} maxLength={64} className={`${input} w-full mt-1 disabled:opacity-60`} />
+                            </label>
+                        </div>
+                        <label className="block text-xs text-slate-400">Website
+                            <input value={website} onChange={(e) => setWebsite(e.target.value)} disabled={!canManageOrg} maxLength={255} placeholder="https://example.com" className={`${input} w-full mt-1 disabled:opacity-60`} />
                         </label>
                         <div className="text-[11px] text-slate-500">Plan: <span className="text-slate-300">{org.organization.plan}</span> · ID: <span className="font-mono">{org.organization.id}</span></div>
                         {canManageOrg && <button type="submit" className={btn}>Save changes</button>}
                     </form>
+                    {canManageOrg && org.organization.onboarding_completed && (
+                        <button onClick={() => run(async () => { await updateCurrentOrganization({ onboarding_completed: false }); sessionStorage.removeItem('cg_onboarding_hidden'); await onOrgChanged(); }, 'Setup guide reopened on Overview')} className="px-3 py-2 rounded-lg border border-[#1E293B] text-xs text-slate-300 hover:text-white cursor-pointer">Reopen setup guide</button>
+                    )}
                     {!org.via_platform_admin && (
                         <button onClick={handleLeave} className="px-3 py-2 rounded-lg border border-red-500/30 text-red-300 hover:bg-red-500/10 text-xs cursor-pointer flex items-center gap-1.5"><LogOut className="w-3.5 h-3.5" />Leave organization</button>
                     )}

@@ -14,6 +14,8 @@ from app.schemas.admin import (
     SettingUpdateRequest,
     UserUpdateRequest,
 )
+from app.models.organization import MemberStatus, Organization, OrganizationMember
+from app.schemas.organization import AdminOrganizationResponse, PlanAssign
 from app.services.admin_service import list_audit_logs, list_users, update_user
 from app.services.audit_log import record_audit_log
 from app.services.platform_settings import set_setting
@@ -65,3 +67,43 @@ def patch_setting(
         db, actor_id=current_user.id, action="setting.updated", details=f"{key} = {payload.value}"
     )
     return updated
+
+
+# ----------------------------------------------- plans (Phase 3.3b) --------
+
+def _admin_org_out(db: Session, org: Organization) -> AdminOrganizationResponse:
+    members = (
+        db.query(OrganizationMember)
+        .filter(OrganizationMember.organization_id == org.id, OrganizationMember.status == MemberStatus.ACTIVE)
+        .count()
+    )
+    return AdminOrganizationResponse(id=org.id, name=org.name, slug=org.slug, plan=org.plan, members=members,
+                                     created_at=org.created_at)
+
+
+@router.get("/organizations", response_model=list[AdminOrganizationResponse])
+def list_organizations(db: Session = Depends(get_db), current_user: User = Depends(_ADMIN_ONLY)):
+    orgs = db.query(Organization).order_by(Organization.created_at.desc()).limit(500).all()
+    return [_admin_org_out(db, o) for o in orgs]
+
+
+@router.put("/organizations/{org_id}/plan", response_model=AdminOrganizationResponse)
+def assign_plan(
+    org_id: uuid.UUID,
+    payload: PlanAssign,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(_ADMIN_ONLY),
+):
+    """Platform super-admin only. No payment integration: plans are assigned manually."""
+    org = db.query(Organization).filter(Organization.id == org_id).first()
+    if org is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Organization not found.")
+    old = org.plan
+    org.plan = payload.plan
+    record_audit_log(db, current_user.id, "org.plan_changed", details=f"{old} -> {payload.plan}",
+                     organization_id=org.id, commit=False)
+    record_audit_log(db, current_user.id, "org.plan_changed", details=f"{org.name}: {old} -> {payload.plan}",
+                     commit=False)
+    db.commit()
+    db.refresh(org)
+    return _admin_org_out(db, org)

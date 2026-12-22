@@ -436,3 +436,39 @@ export const importAssetsCsv = (file, dryRun) => {
     form.append('file', file);
     return apiRequest(`/api/v1/assets/import?dry_run=${dryRun ? 'true' : 'false'}`, { method: 'POST', body: form });
 };
+
+// ============================================================================
+// ONBOARDING, PLANS & USAGE, TEAMS (Phase 3.3b)
+// ============================================================================
+
+export const getOnboardingStatus = () => apiRequest('/api/v1/organizations/current/onboarding');
+export const getOrgUsage = () => apiRequest('/api/v1/organizations/current/usage');
+
+export const listTeams = () => apiRequest('/api/v1/organizations/current/teams');
+export const createTeam = (data) =>
+    apiRequest('/api/v1/organizations/current/teams', { method: 'POST', body: JSON.stringify(data) });
+export const updateTeam = (teamId, changes) =>
+    apiRequest(`/api/v1/organizations/current/teams/${encodeURIComponent(teamId)}`, {
+        method: 'PATCH',
+        body: JSON.stringify(changes),
+    });
+export const deleteTeam = (teamId) =>
+    apiRequest(`/api/v1/organizations/current/teams/${encodeURIComponent(teamId)}`, { method: 'DELETE' });
+export const addTeamMember = (teamId, memberId) =>
+    apiRequest(`/api/v1/organizations/current/teams/${encodeURIComponent(teamId)}/members`, {
+        method: 'POST',
+        body: JSON.stringify({ member_id: memberId }),
+    });
+export const removeTeamMember = (teamId, memberId) =>
+    apiRequest(
+        `/api/v1/organizations/current/teams/${encodeURIComponent(teamId)}/members/${encodeURIComponent(memberId)}`,
+        { method: 'DELETE' },
+    );
+
+// Platform super-admin only.
+export const adminListOrganizations = () => apiRequest('/api/v1/admin/organizations');
+export const adminAssignPlan = (orgId, plan) =>
+    apiRequest(`/api/v1/admin/organizations/${encodeURIComponent(orgId)}/plan`, {
+        method: 'PUT',
+        body: JSON.stringify({ plan }),
+    });
