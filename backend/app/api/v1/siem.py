@@ -92,7 +92,7 @@ async def _read_capped(request: Request) -> bytes:
     async for chunk in request.stream():
         body.extend(chunk)
         if len(body) > INGEST_MAX_BYTES:
-            raise HTTPException(status.HTTP_413_CONTENT_TOO_LARGE, "Request body too large (max 1 MB).")
+            raise HTTPException(413, "Request body too large (max 1 MB).")
     return bytes(body)
 
 

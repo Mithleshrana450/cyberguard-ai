@@ -134,7 +134,7 @@ def ingest(db: Session, org_id, fmt: str, records: list, *, source: str = "", ke
     if not records:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "No events in the batch.")
     if len(records) > MAX_BATCH:
-        raise HTTPException(status.HTTP_413_CONTENT_TOO_LARGE, f"At most {MAX_BATCH} events per request.")
+        raise HTTPException(413, f"At most {MAX_BATCH} events per request.")
     if not is_demo:
         plan_service.assert_siem_capacity(db, org_id, events_today(db, org_id), len(records))
 
