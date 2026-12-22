@@ -1,14 +1,39 @@
+"""
+Network monitoring models.
+
+* NetworkScan / NetworkHost - host discovery. Since Phase 4.6 a scan is normally
+  a job for an enrolled *collector* (an endpoint agent inside the customer's
+  network): created as `pending`, claimed by the collector (`running`), then
+  completed with the hosts it found. The old server-side sweep still exists
+  behind ALLOW_SERVER_SIDE_NETWORK_SCAN for self-hosted installs.
+* NetworkMonitor        - a recurring check run by a collector: ICMP ping, TCP
+  connect or SNMP v2c interface polling. Holds the current state.
+* NetworkMonitorResult  - one check result (history; purged by plan retention).
+* NetworkInterface      - interfaces of an SNMP-polled device (latest values).
+* NetworkInterfaceSample- bandwidth history of an interface.
+
+Every value comes from a collector: nothing here is estimated or generated.
+SNMP community strings are never stored here; they stay on the collector.
+"""
+
 import enum
 import uuid
 from datetime import datetime, timezone
 
-from sqlalchemy import Boolean, DateTime, Enum, ForeignKey, Integer, String, Text
+from sqlalchemy import (BigInteger, Boolean, DateTime, Enum, Float, ForeignKey, Index, Integer, String, Text,
+                        UniqueConstraint)
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base
 
 
+def _utcnow() -> datetime:
+    return datetime.now(timezone.utc)
+
+
 class NetworkScanStatus(str, enum.Enum):
+    PENDING = "pending"
+    RUNNING = "running"
     COMPLETED = "completed"
     FAILED = "failed"
 
@@ -29,6 +54,11 @@ class NetworkScan(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), index=True
     )
+    # Phase 4.6: discovery run by a collector inside the customer's network.
+    collector_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("endpoint_devices.id", ondelete="SET NULL"), nullable=True, index=True)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     hosts: Mapped[list["NetworkHost"]] = relationship(back_populates="scan", cascade="all, delete-orphan")
 
@@ -46,3 +76,92 @@ class NetworkHost(Base):
     open_ports_json: Mapped[str] = mapped_column(Text, nullable=False, default="[]")
 
     scan: Mapped["NetworkScan"] = relationship(back_populates="hosts")
+
+
+class NetworkMonitor(Base):
+    __tablename__ = "network_monitors"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    organization_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False, index=True)
+    collector_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("endpoint_devices.id", ondelete="SET NULL"), nullable=True, index=True)
+    name: Mapped[str] = mapped_column(String(120), nullable=False)
+    check_type: Mapped[str] = mapped_column(String(10), nullable=False)  # icmp | tcp | snmp
+    target: Mapped[str] = mapped_column(String(253), nullable=False)
+    port: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    snmp_profile: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    interval_seconds: Mapped[int] = mapped_column(Integer, nullable=False, default=60)
+    timeout_ms: Mapped[int] = mapped_column(Integer, nullable=False, default=2000)
+    failure_threshold: Mapped[int] = mapped_column(Integer, nullable=False, default=3)
+    latency_warn_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    # current state
+    status: Mapped[str] = mapped_column(String(10), nullable=False, default="pending")  # pending|up|degraded|down
+    last_check_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_change_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_latency_ms: Mapped[float | None] = mapped_column(Float, nullable=True)
+    last_loss_pct: Mapped[float | None] = mapped_column(Float, nullable=True)
+    last_error: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    consecutive_failures: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    down_alerted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # SNMP system group (snmp monitors only)
+    sys_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    sys_descr: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    sys_uptime_seconds: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    created_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+
+
+class NetworkMonitorResult(Base):
+    __tablename__ = "network_monitor_results"
+    __table_args__ = (Index("ix_network_monitor_results_monitor_time", "monitor_id", "checked_at"),)
+
+    id: Mapped[int] = mapped_column(BigInteger().with_variant(Integer, "sqlite"), primary_key=True, autoincrement=True)
+    organization_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False, index=True)
+    monitor_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("network_monitors.id", ondelete="CASCADE"), nullable=False)
+    checked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, index=True)
+    ok: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    latency_ms: Mapped[float | None] = mapped_column(Float, nullable=True)
+    loss_pct: Mapped[float | None] = mapped_column(Float, nullable=True)
+    error: Mapped[str | None] = mapped_column(String(300), nullable=True)
+
+
+class NetworkInterface(Base):
+    __tablename__ = "network_interfaces"
+    __table_args__ = (UniqueConstraint("monitor_id", "if_index", name="uq_network_interfaces_monitor_index"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    organization_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False, index=True)
+    monitor_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("network_monitors.id", ondelete="CASCADE"), nullable=False, index=True)
+    if_index: Mapped[int] = mapped_column(Integer, nullable=False)
+    name: Mapped[str] = mapped_column(String(255), nullable=False, default="")
+    alias: Mapped[str] = mapped_column(String(255), nullable=False, default="")
+    admin_status: Mapped[str] = mapped_column(String(16), nullable=False, default="unknown")
+    oper_status: Mapped[str] = mapped_column(String(16), nullable=False, default="unknown")
+    speed_bps: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    in_bps: Mapped[float | None] = mapped_column(Float, nullable=True)
+    out_bps: Mapped[float | None] = mapped_column(Float, nullable=True)
+    in_errors_per_min: Mapped[float | None] = mapped_column(Float, nullable=True)
+    out_errors_per_min: Mapped[float | None] = mapped_column(Float, nullable=True)
+    alert_on_down: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    down_alerted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_change_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+
+
+class NetworkInterfaceSample(Base):
+    __tablename__ = "network_interface_samples"
+    __table_args__ = (Index("ix_network_interface_samples_iface_time", "interface_id", "checked_at"),)
+
+    id: Mapped[int] = mapped_column(BigInteger().with_variant(Integer, "sqlite"), primary_key=True, autoincrement=True)
+    organization_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False, index=True)
+    interface_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("network_interfaces.id", ondelete="CASCADE"), nullable=False)
+    checked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, index=True)
+    in_bps: Mapped[float | None] = mapped_column(Float, nullable=True)
+    out_bps: Mapped[float | None] = mapped_column(Float, nullable=True)

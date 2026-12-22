@@ -232,6 +232,7 @@ def heartbeat(db: Session, device: Device, data: dict, client_ip: str | None) ->
         "heartbeat_interval": device.heartbeat_interval,
         "inventory_due": inv is None or _now() - inv > INVENTORY_MAX_AGE,
         "server_time": _now(),
+        "collector": bool(device.collector_enabled),
     }
 
 

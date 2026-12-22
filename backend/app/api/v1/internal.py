@@ -17,7 +17,8 @@ from sqlalchemy.orm import Session
 from app.core.config import settings
 from app.core.rate_limit import rate_limit
 from app.db.session import get_db
-from app.services import endpoint_service, job_runner, kev_service, schedule_service, siem_pipeline
+from app.services import (endpoint_service, job_runner, kev_service, network_monitor_service, schedule_service,
+                          siem_pipeline)
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/internal", tags=["Internal"], include_in_schema=False)
@@ -42,4 +43,6 @@ def cron_tick(db: Session = Depends(get_db), x_cron_secret: str = Header(default
     result["purged_jobs"] = job_runner.purge_finished(db)
     result["purged_siem_events"] = siem_pipeline.purge_expired(db)
     result["offline_endpoints"] = endpoint_service.check_offline(db)
+    result["stale_discovery"] = network_monitor_service.fail_stale_discovery(db)
+    result["purged_network_results"] = network_monitor_service.purge_expired(db)
     return result

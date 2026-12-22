@@ -173,13 +173,42 @@ Detection: the SIEM rule `endpoint_offline` (type `system`, medium severity) rai
 | POST | `/phishing/analyze-email` | auth | Raw email text heuristics. |
 | GET | `/phishing/history?limit=1..200` | auth | Own analyses. |
 
-## Network
+## Network (Phase 4.6a)
+
+Checks run on your own **collectors**: enrolled endpoint agents (0.2.0 or newer) with collector mode turned on. The server never probes your network itself. Everything shown is a measured result; a monitor with no recent result is reported as `stale`, never as up.
+
+**Admin routes** (scoped to the organization; another organization's collector, monitor or interface returns 404):
 
 | Method | Path | Access | Notes |
 |---|---|---|---|
-| POST | `/network/scan` | analyst+ | **Returns 503 unless `ALLOW_SERVER_SIDE_NETWORK_SCAN=true`.** When enabled: private IPv4 only, ≤ /27, **loopback/link-local/multicast rejected** (403). |
-| GET | `/network/scans?limit=1..200` | analyst+ | Own scans. |
-| GET | `/network/scans/{id}` | analyst+ | Own scans. |
+| GET | `/network/overview` | `network:read` | Monitor counts by state, collectors enabled/online, watched interfaces down, plan limit, retention days, `server_side_scan`. |
+| GET | `/network/collectors` | `network:read` | Every enrolled, non-revoked device with `collector_enabled`, status and monitor count. |
+| PATCH | `/network/collectors/{device_id}` | `network:manage` | `{collector_enabled}`. 409 for a revoked device. Audited. The agent starts or stops at its next heartbeat. |
+| GET | `/network/monitors` | `network:read` | Filters: `q`, `check_type=icmp\|tcp\|snmp`, `state=up\|degraded\|down\|stale\|pending\|paused\|no_collector`, `collector_id`. |
+| POST | `/network/monitors` | `network:manage` | `{name?, check_type, target, port?, collector_id, interval_seconds?, timeout_ms?, failure_threshold? (1–10), latency_warn_ms?, snmp_profile?}`. Target: IP or hostname (multicast, unspecified and broadcast refused). **SNMP targets must be private IP addresses.** Interval min 30 s (ICMP/TCP) or 60 s (SNMP), max 3600 s. The collector must be in this organization and enabled (422). 402 at the plan's monitor limit. Audited. |
+| GET / PATCH / DELETE | `/network/monitors/{id}` | read / `network:manage` | PATCH accepts the create fields plus `enabled`. Changing target, port or collector resets the state. DELETE removes the history. Audited. |
+| GET | `/network/monitors/{id}/history?hours=1..168` | `network:read` | Up to 120 buckets of `{at, checks, failures, latency_ms, loss_pct}`, plus `uptime_pct`, `avg_latency_ms` and `checks`. |
+| GET | `/network/monitors/{id}/interfaces` | `network:read` | SNMP interfaces: name, alias, admin/oper status, speed, in/out bps, errors per minute, `alert_on_down`. |
+| PATCH | `/network/interfaces/{id}` | `network:manage` | `{alert_on_down}`. Audited. Watching an interface that is already down does not alert until it recovers and fails again. |
+| GET | `/network/interfaces/{id}/samples?hours=1..168` | `network:read` | `{at, in_bps, out_bps}` points. |
+| POST | `/network/scan` | `network:scan` | 20/h. With `collector_id`: queues a **discovery job** for that collector. It needs `confirm_authorized: true` (422 otherwise; recorded in the audit log), a private IPv4 range of /24 or smaller (403 otherwise; loopback, link-local and multicast refused), and at most 3 active jobs (429). Without `collector_id`: the legacy server-side sweep, still **503 unless `ALLOW_SERVER_SIDE_NETWORK_SCAN=true`**. |
+| GET | `/network/scans?limit=1..200`, `/network/scans/{id}` | `network:read` | Discovery history and hosts. Status `pending` → `running` → `completed`/`failed`; a job that has not finished within 30 minutes is failed by the maintenance tick. |
+
+**Agent routes** (device credential, 1 MB body limit, per-device rate limits):
+
+| Method | Path | RL | Notes |
+|---|---|---|---|
+| POST | `/endpoints/agent/collector/config` | 30/min | Returns `{enabled, monitors: [{id, type, target, port, interval, timeout_ms, snmp_profile}], discovery: [{id, target_range, ports}]}` and marks returned discovery jobs `running`. `enabled: false` with empty lists when collector mode is off. |
+| POST | `/endpoints/agent/collector/results` | 60/min | `{results: [{monitor_id, checked_at, ok, latency_ms?, loss_pct?, error?, snmp?}]}`, 1–500. 409 when collector mode is off. Results for monitors not assigned to this device are rejected (counted, not stored); timestamps in the future are clamped; results not newer than the last one are ignored. `snmp`: `{sys_name, sys_descr, sys_uptime_seconds, interfaces: [≤512]}`. |
+| POST | `/endpoints/agent/collector/discovery` | 30/h | `{job_id, hosts: [{ip, hostname?, ports}], error?}`. Only for a running job of this device. Hosts outside the job's range, and ports outside the common-port list, are dropped. |
+
+The heartbeat response now includes `collector: true|false`.
+
+**SNMP credentials never reach the server.** The community string is stored on the collector (`snmp-profile set`, file mode 0600) and the server only knows the profile name. Only SNMP v2c GET/GETNEXT/GETBULK requests are sent: no SET.
+
+**Detections** (type `system`, can be turned off under SIEM → Rules): `network_monitor_down` (high) raises one alert per outage, when a monitor reaches its failure threshold, and recovery re-arms it. `network_interface_down` (medium) fires when a watched interface that is administratively up goes from oper up to not up.
+
+**Retention:** check results and interface samples are kept per plan (Free 7 days, Pro 30, Enterprise 90) and purged by the hourly tick (`purged_network_results`). Monitor limit: Free 20, Pro 500, Enterprise unlimited.
 
 ## AI assistant
 

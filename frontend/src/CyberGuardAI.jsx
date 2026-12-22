@@ -36,9 +36,6 @@ import {
     analyzePhishingUrl,
     analyzePhishingEmail,
     getPhishingHistory,
-    runNetworkScan,
-    listNetworkScans,
-    getNetworkScan,
     sendAssistantChat,
     getAssistantHistory,
     clearAssistantHistory,
@@ -73,6 +70,7 @@ import VulnerabilitiesPage from './components/vulns/VulnerabilitiesPage';
 import SiemPage from './components/siem/SiemPage';
 import ThreatIntelPage from './components/intel/ThreatIntelPage';
 import EndpointsPage from './components/endpoints/EndpointsPage';
+import NetworkPage from './components/network/NetworkPage';
 import OnboardingWizard from './components/onboarding/OnboardingWizard';
 import AdminPlansPanel from './components/org/AdminPlansPanel';
 
@@ -1077,8 +1075,6 @@ export default function App() {
     const can = useCallback((perm) => orgPerms.has(perm), [orgPerms]);
     const canSiem = can('siem:read');
     const canAnalytics = can('analytics:read');
-    const canNetworkRead = can('network:read');
-    const canNetworkScan = can('network:scan');
     const canManageIncidents = can('incidents:manage');
 
     const [activeNav, setActiveNav] = useState('overview');
@@ -1148,14 +1144,6 @@ export default function App() {
     const [phishHistory, setPhishHistory] = useState([]);
     const [phishLoading, setPhishLoading] = useState(false);
     const [phishError, setPhishError] = useState('');
-
-    // Network Monitoring state
-    const [netRange, setNetRange] = useState('192.168.1.0/28');
-    const [netScans, setNetScans] = useState([]);
-    const [selectedNetScan, setSelectedNetScan] = useState(null);
-    const [netLoading, setNetLoading] = useState(false);
-    const [netScanning, setNetScanning] = useState(false);
-    const [netError, setNetError] = useState('');
 
     // AI Assistant state
     const [chatInput, setChatInput] = useState('');
@@ -1249,8 +1237,8 @@ export default function App() {
         setDashboardSummary(null); setOverviewAnalytics(null); setScans([]); setSelectedScan(null); setScanDiff(null); setSchedules([]); setScanJob(null);
         setSiemAlerts([]); setSiemEvents([]); setSelectedLog(null); setSiemLive(false);
         setIocResult(null); setIocHistory([]); setForensicsRecords([]); setSelectedForensics(null);
-        setVerifyResult(null); setPhishResult(null); setPhishHistory([]); setNetScans([]);
-        setSelectedNetScan(null); setChatMessages([]); setIncidents([]); setSelectedIncident(null);
+        setVerifyResult(null); setPhishResult(null); setPhishHistory([]);
+        setChatMessages([]); setIncidents([]); setSelectedIncident(null);
         setReportSummary(null); setAnalyticsData(null);
         setScanAssets([]); setScanAssetId(''); setScanUrl(''); setScanAuthorized(false);
     }, []);
@@ -1461,27 +1449,6 @@ export default function App() {
         }
     }, [phishResult]);
 
-    const loadNetwork = useCallback(async () => {
-        if (!canNetworkRead) {
-            setNetError('Your role in this organization cannot view Network Monitoring (requires network:read).');
-            return;
-        }
-        setNetLoading(true);
-        setNetError('');
-        try {
-            const scanList = await listNetworkScans(50);
-            setNetScans(scanList);
-            if (scanList.length > 0) {
-                const detail = await getNetworkScan(scanList[0].id);
-                setSelectedNetScan(detail);
-            }
-        } catch (err) {
-            setNetError(err.message);
-        } finally {
-            setNetLoading(false);
-        }
-    }, [canNetworkRead]);
-
     const loadAssistant = useCallback(async () => {
         setChatLoading(true);
         setChatError('');
@@ -1579,7 +1546,6 @@ export default function App() {
             siem: loadSiem,
             forensics: loadForensics,
             phishing: loadPhishing,
-            network: loadNetwork,
             'ai-assistant': loadAssistant,
             incidents: loadIncidents,
             reports: loadReports,
@@ -1599,7 +1565,6 @@ export default function App() {
         loadSiem,
         loadForensics,
         loadPhishing,
-        loadNetwork,
         loadAssistant,
         loadIncidents,
         loadReports,
@@ -1790,33 +1755,6 @@ export default function App() {
             setPhishError(err.message);
         } finally {
             setPhishLoading(false);
-        }
-    };
-
-    const handleRunNetworkScan = async () => {
-        const range = netRange.trim();
-        if (!range || netScanning) return;
-        setNetScanning(true);
-        setNetError('');
-        try {
-            const scan = await runNetworkScan(range);
-            setSelectedNetScan(scan);
-            setNetScans((prev) => [scan, ...prev.filter((s) => s.id !== scan.id)]);
-            showToast(`Scanned ${scan.target_range} (${scan.hosts_up} hosts up)`);
-        } catch (err) {
-            setNetError(err.message);
-        } finally {
-            setNetScanning(false);
-        }
-    };
-
-    const handleSelectNetScan = async (scanId) => {
-        setNetError('');
-        try {
-            const detail = await getNetworkScan(scanId);
-            setSelectedNetScan(detail);
-        } catch (err) {
-            setNetError(err.message);
         }
     };
 
@@ -2799,77 +2737,7 @@ export default function App() {
 
                     {/* NETWORK MONITORING */}
                     {orgCtx && can(NAV_PERMS['network']) && activeNav === 'network' && (
-                        <div className="space-y-6">
-                            <div>
-                                <h1 className="text-xl font-semibold text-white">Network Monitoring</h1>
-                                <p className="text-xs text-slate-400">TCP connect host discovery for private RFC1918 ranges (max /27). Runs from the server, so it is disabled on hosted deployments until on-premises collectors ship.</p>
-                            </div>
-
-                            <PanelNotice message={netError} />
-
-                            {canNetworkScan && (
-                                <div className="bg-[#0B1120] border border-[#1E293B] rounded-xl p-5 flex flex-col sm:flex-row gap-3">
-                                    <input value={netRange} onChange={(e) => setNetRange(e.target.value)} placeholder="192.168.1.0/28" className="flex-1 px-3.5 py-2.5 rounded-lg bg-[#060A12] border border-[#1E293B] text-sm font-mono text-white focus:outline-none focus:border-cyan-500" />
-                                    <button onClick={handleRunNetworkScan} disabled={netScanning} className="px-5 py-2.5 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-[#060A12] text-sm font-semibold cursor-pointer disabled:opacity-60 flex items-center gap-2">
-                                        {netScanning && <RefreshCw className="w-4 h-4 animate-spin" />}
-                                        {netScanning ? 'Scanning...' : 'Run Network Scan'}
-                                    </button>
-                                </div>
-                            )}
-
-                            {selectedNetScan && (
-                                <div className="bg-[#0B1120] border border-[#1E293B] rounded-xl overflow-hidden">
-                                    <div className="p-4 border-b border-[#1E293B] flex items-center justify-between text-xs">
-                                        <span className="font-mono text-white">Target: <span className="text-cyan-400">{selectedNetScan.target_range}</span> ({selectedNetScan.hosts_up}/{selectedNetScan.hosts_scanned} up)</span>
-                                        <SeverityBadge level={selectedNetScan.status} />
-                                    </div>
-                                    {(selectedNetScan.hosts?.length || 0) === 0 ? (
-                                        <EmptyPanel text="No live hosts discovered in this scan." />
-                                    ) : (
-                                        <div className="overflow-x-auto">
-                                            <table className="w-full text-left text-xs">
-                                                <thead className="bg-[#111827] text-slate-400 font-mono text-[10px] uppercase">
-                                                    <tr><th className="px-4 py-3">IP Address</th><th className="px-4 py-3">Hostname</th><th className="px-4 py-3">Status</th><th className="px-4 py-3">Open Ports</th></tr>
-                                                </thead>
-                                                <tbody className="divide-y divide-[#1E293B]">
-                                                    {selectedNetScan.hosts.map((h) => {
-                                                        const ports = safeJsonParse(h.open_ports_json, []);
-                                                        return (
-                                                            <tr key={h.id} className="hover:bg-slate-800/30">
-                                                                <td className="px-4 py-3 font-mono text-cyan-400">{h.ip_address}</td>
-                                                                <td className="px-4 py-3 font-mono text-white">{h.hostname || '—'}</td>
-                                                                <td className="px-4 py-3"><SeverityBadge level={h.is_up ? 'online' : 'closed'} /></td>
-                                                                <td className="px-4 py-3 font-mono text-slate-300">{Array.isArray(ports) && ports.length ? ports.join(', ') : 'None'}</td>
-                                                            </tr>
-                                                        );
-                                                    })}
-                                                </tbody>
-                                            </table>
-                                        </div>
-                                    )}
-                                </div>
-                            )}
-
-                            {canNetworkRead && (
-                                <div className="bg-[#0B1120] border border-[#1E293B] rounded-xl overflow-hidden">
-                                    <div className="p-4 border-b border-[#1E293B] text-sm font-semibold text-white">Network Scan History</div>
-                                    {netLoading && netScans.length === 0 ? (
-                                        <EmptyPanel text="Loading network scans..." />
-                                    ) : netScans.length === 0 ? (
-                                        <EmptyPanel text="No network scans recorded yet." />
-                                    ) : (
-                                        <div className="divide-y divide-[#1E293B]">
-                                            {netScans.map((s) => (
-                                                <button key={s.id} onClick={() => handleSelectNetScan(s.id)} className="w-full p-3.5 text-left hover:bg-slate-800/30 flex items-center justify-between text-xs cursor-pointer">
-                                                    <span className="font-mono text-cyan-400">{s.target_range}</span>
-                                                    <span className="font-mono text-slate-300">{s.hosts_up}/{s.hosts_scanned} up • {formatDate(s.created_at)}</span>
-                                                </button>
-                                            ))}
-                                        </div>
-                                    )}
-                                </div>
-                            )}
-                        </div>
+                        <NetworkPage key={orgCtx.organization.id} can={can} showToast={showToast} />
                     )}
 
                     {/* AI ASSISTANT */}

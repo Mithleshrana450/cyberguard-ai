@@ -443,13 +443,30 @@ export const analyzePhishingEmail = (rawEmail) =>
     });
 export const getPhishingHistory = (limit = 50) => apiRequest(`/api/v1/phishing/history?limit=${limit}`);
 
-export const runNetworkScan = (targetRange) =>
+// Network monitoring. Discovery runs on a collector (an enrolled agent in your network).
+export const runNetworkScan = (targetRange, collectorId = null, confirmAuthorized = false) =>
     apiRequest('/api/v1/network/scan', {
         method: 'POST',
-        body: JSON.stringify({ target_range: targetRange }),
+        body: JSON.stringify(collectorId
+            ? { target_range: targetRange, collector_id: collectorId, confirm_authorized: confirmAuthorized }
+            : { target_range: targetRange }),
     });
 export const listNetworkScans = (limit = 50) => apiRequest(`/api/v1/network/scans?limit=${limit}`);
 export const getNetworkScan = (scanId) => apiRequest(`/api/v1/network/scans/${scanId}`);
+export const getNetworkOverview = () => apiRequest('/api/v1/network/overview');
+export const listCollectors = () => apiRequest('/api/v1/network/collectors');
+export const setCollectorEnabled = (deviceId, enabled) =>
+    apiRequest(`/api/v1/network/collectors/${deviceId}`, { method: 'PATCH', body: JSON.stringify({ collector_enabled: enabled }) });
+export const listMonitors = (params = {}) => apiRequest(`/api/v1/network/monitors?${siemQs(params)}`);
+export const getMonitor = (id) => apiRequest(`/api/v1/network/monitors/${id}`);
+export const createMonitor = (data) => apiRequest('/api/v1/network/monitors', { method: 'POST', body: JSON.stringify(data) });
+export const updateMonitor = (id, data) => apiRequest(`/api/v1/network/monitors/${id}`, { method: 'PATCH', body: JSON.stringify(data) });
+export const deleteMonitor = (id) => apiRequest(`/api/v1/network/monitors/${id}`, { method: 'DELETE' });
+export const getMonitorHistory = (id, hours = 24) => apiRequest(`/api/v1/network/monitors/${id}/history?hours=${hours}`);
+export const getMonitorInterfaces = (id) => apiRequest(`/api/v1/network/monitors/${id}/interfaces`);
+export const setInterfaceAlert = (id, alertOnDown) =>
+    apiRequest(`/api/v1/network/interfaces/${id}`, { method: 'PATCH', body: JSON.stringify({ alert_on_down: alertOnDown }) });
+export const getInterfaceSamples = (id, hours = 24) => apiRequest(`/api/v1/network/interfaces/${id}/samples?hours=${hours}`);
 
 export const sendAssistantChat = (message) =>
     apiRequest('/api/v1/assistant/chat', {

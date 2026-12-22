@@ -4,6 +4,9 @@ The loop sends a heartbeat every `heartbeat_interval` seconds (set by the
 server, clamped to 30-3600), uploads the software inventory when the server
 says it is due, and forwards new security log lines every 15 seconds. A log
 cursor only moves forward after the server accepted the batch.
+
+When the server marks the device as a collector (heartbeat `collector: true`),
+a second thread runs the assigned network checks (see collector.py).
 """
 
 from __future__ import annotations
@@ -15,6 +18,7 @@ from datetime import datetime, timezone
 
 from . import VERSION, software, system
 from .client import AgentError, AuthError, Client, RateLimited, TransientError
+from .collector import Collector
 from .config import State, normalize_server
 from .logsources import sources_for_platform
 
@@ -68,6 +72,9 @@ class Agent:
         self.stop = stop or threading.Event()
         self.inventory_due = True
         self.source_status: list[dict] = []
+        self.collector_wanted = False
+        self._collector: Collector | None = None
+        self._collector_thread: threading.Thread | None = None
 
     # one step each ---------------------------------------------------------
     def check_sources(self) -> None:
@@ -82,6 +89,10 @@ class Agent:
             self.interval = new_interval
             self.state.save({**self.state.load(), "heartbeat_interval": new_interval})
         self.inventory_due = bool(resp.get("inventory_due"))
+        wanted = bool(resp.get("collector"))
+        if wanted != self.collector_wanted:
+            log.info("collector mode %s by the server", "enabled" if wanted else "disabled")
+        self.collector_wanted = wanted
 
     def inventory(self) -> None:
         items, note = software.inventory()
@@ -128,7 +139,22 @@ class Agent:
         self.inventory()
         sent = self.forward_logs()
         # Sources start at the end of their log on first run; a second read picks up anything new since.
-        return {"events_sent": sent, "sources": self.source_status}
+        result = {"events_sent": sent, "sources": self.source_status, "collector": None}
+        if self.collector_wanted:
+            result["collector"] = Collector(self.client, self.state, self.stop).once()
+        return result
+
+    def _sync_collector(self) -> None:
+        """Start or stop the collector thread to match what the server asked for."""
+        alive = self._collector_thread is not None and self._collector_thread.is_alive()
+        if self._collector is not None and self._collector.auth_failed:
+            raise AuthError("credential rejected (collector)")
+        if self.collector_wanted and not alive:
+            self._collector = Collector(self.client, self.state, threading.Event())
+            self._collector_thread = threading.Thread(target=self._collector.run, name="cg-collector", daemon=True)
+            self._collector_thread.start()
+        elif not self.collector_wanted and alive:
+            self._collector.stop.set()
 
     def run(self) -> None:
         log.info("CyberGuard agent %s started; server %s", VERSION, self.client.server)
@@ -143,6 +169,7 @@ class Agent:
                 if now >= next_beat:
                     self.heartbeat()
                     next_beat = now + self.interval
+                    self._sync_collector()
                 if self.inventory_due:
                     self.inventory()
                 if now >= next_logs:
@@ -163,4 +190,6 @@ class Agent:
                 self.stop.wait(backoff)
                 continue
             self.stop.wait(max(1.0, min(next_beat, next_logs) - time.monotonic()))
+        if self._collector is not None:
+            self._collector.stop.set()
         log.info("agent stopped")

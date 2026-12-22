@@ -16,6 +16,7 @@ from urllib.parse import urlsplit
 
 STATE_FILE = "state.json"
 CURSORS_FILE = "cursors.json"
+SNMP_FILE = "snmp.json"  # SNMP community strings: kept on this machine, never sent to the server
 LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1"}
 
 
@@ -55,6 +56,11 @@ def _write_private(path: Path, data: dict) -> None:
             json.dump(data, fh, indent=2)
         if os.name == "posix":
             os.chmod(tmp, 0o600)
+            # Written by root (e.g. `sudo ... snmp-profile set`) into the service's directory:
+            # hand the file to the directory's owner so the service account can read it.
+            st = os.stat(path.parent)
+            if os.geteuid() == 0 and st.st_uid != 0:
+                os.chown(tmp, st.st_uid, st.st_gid)
         os.replace(tmp, path)
     except BaseException:
         try:
@@ -96,3 +102,11 @@ class State:
 
     def save_cursors(self, data: dict) -> None:
         _write_private(self.dir / CURSORS_FILE, data)
+
+    # SNMP profiles (community strings stay on the collector) ------------------
+    def snmp_profiles(self) -> dict:
+        data = _read(self.dir / SNMP_FILE).get("profiles", {})
+        return data if isinstance(data, dict) else {}
+
+    def save_snmp_profiles(self, profiles: dict) -> None:
+        _write_private(self.dir / SNMP_FILE, {"profiles": profiles})

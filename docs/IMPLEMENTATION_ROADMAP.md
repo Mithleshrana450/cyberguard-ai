@@ -117,6 +117,15 @@ Not built (yet): syslog relay (needs a public TCP/UDP host), table partitioning 
 - **Vulnerabilities:** dedup, SLA due dates, status workflow with reasons, assignment, comments, history, retest, auto-verify only when the check ran, regression reopen, scan diff, CSV export, summary metrics, CISA KEV catalog sync and flags, manual findings with CVE/CWE/CVSS.
 - **Not yet (moved to later slices):** `safe-active` profile (Nuclei/ZAP need binaries and a worker image); OSV dependency analysis (needs dependency manifests as input); NVD enrichment (needs an API key); PDF vulnerability report (CSV and JSON only); TLS cipher enumeration; SSE push.
 
+### Delivered in 4.6a
+- **Collector mode** for the existing agent (0.2.0), turned on per device by an admin; no separate install. The server-side sweep stays disabled.
+- **Monitors:** ICMP (latency, loss), TCP port, and SNMP v2c (sysName/sysDescr/uptime; MIB-II and ifXTable interfaces with 64-bit counters, bandwidth and errors). States are up, degraded, down, pending, stale, paused and no-collector. "Stale" is shown when results stop, never a guessed "up".
+- **SNMP credentials stay on the collector** (`snmp-profile set`, mode 0600). SNMP goes to private addresses only, with no SET requests.
+- **Discovery** via a collector: private /24 or smaller, an explicit authorisation tick (audited), 3 active jobs at most, and the 18 common ports.
+- **SIEM rules:** `network_monitor_down` (one alert per outage) and `network_interface_down` (only for interfaces the admin chooses to watch).
+- **UI:** overview tiles, a latency chart with failed-check marks, bandwidth charts, interface table, discovery and collector management. Plan limits and retention.
+- **Not yet:** SNMP v3, NetFlow/IPFIX, firewall syslog (4.6b), vendor-specific MIBs, topology maps.
+
 ## Phase 5 — AI, compliance, reporting, enterprise integrations (est. 4–5 weeks)
 - **AI Copilot** per `SYSTEM_ARCHITECTURE.md` §B.6: provider abstraction, scoped context, structured output, read-only tools, proposed actions, prompt-injection defences, `ai_interactions` audit log.
 - **Compliance Center:** control library seeded from openly licensed sources (NIST CSF 2.0, CIS Controls v8 IDs/titles; ISO 27001 Annex A and SOC 2 as **control IDs + owner-entered descriptions** because of licensing), evidence mapping to platform records, assessment status, risk register and treatment, policy management, gap analysis, audit history, reports. Never claim certification.
@@ -153,6 +162,7 @@ Not built (yet): syslog relay (needs a public TCP/UDP host), table partitioning 
 **Phase 4.1 + 4.2 ✅** on branch `phase4/vuln-management`: background scan jobs with progress, scheduled scans (cron tick), DNS/TLS/fingerprint checks, and vulnerability management (dedup, workflow, SLA, retest/verify, KEV, export).
 **Phase 4.3 ✅** live (PR #6): SIEM log ingestion, normalization, detection rules and alert triage.
 **Phase 4.4 ✅** live (PR #7): multi-provider threat intelligence and the indicator store feeding SIEM detection.
-**Phase 4.5 ✅** on branch `phase4/endpoint-agent`: endpoint monitoring (server) and the Python agent.
-1. Merge `phase4/endpoint-agent` (migration `o9b5d8f6a1c4`; take a Neon snapshot first). No new environment variables are needed. Then enrol one real machine from Endpoints → Enrol devices.
-2. **Phase 4.6:** network monitoring (collector mode for the agent: availability, latency, SNMP, flow and firewall syslog).
+**Phase 4.5 ✅** live (PR #8): endpoint monitoring (server) and the Python agent.
+**Phase 4.6a ✅** on branch `phase4/network-monitoring`: collector mode, ICMP/TCP/SNMP monitors, discovery via collectors.
+1. Merge `phase4/network-monitoring` (migration `p1c6e9a7b2d5`; take a Neon snapshot first). No new environment variables are needed. Update one agent to 0.2.0 and turn on collector mode under Network Monitoring → Collectors.
+2. **Phase 4.6b:** NetFlow/IPFIX receiver and firewall syslog on the collector, feeding the SIEM.

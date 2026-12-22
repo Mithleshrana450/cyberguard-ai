@@ -14,6 +14,9 @@ Agent routes (no user session):
   POST /endpoints/agent/heartbeat  - health; returns interval + whether inventory is due
   POST /endpoints/agent/inventory  - OS details and installed software
   POST /endpoints/agent/events     - OS security events -> SIEM pipeline
+  POST /endpoints/agent/collector/config    - (collectors) monitors + claimed discovery jobs
+  POST /endpoints/agent/collector/results   - (collectors) monitor results
+  POST /endpoints/agent/collector/discovery - (collectors) discovery results
 Agents authenticate with `Authorization: Bearer cgd_...`. The organization
 always comes from the credential, never from the request. The server never
 returns commands for the agent to run.
@@ -48,14 +51,17 @@ from app.schemas.endpoint import (
     TokenCreated,
     TokenResponse,
 )
+from app.schemas.network import AgentDiscoveryRequest, AgentResultsRequest
 from app.schemas.siem import IngestResult
 from app.services import endpoint_service as svc
+from app.services import network_monitor_service as netsvc
 
 router = APIRouter(prefix="/endpoints", tags=["Endpoints"])
 
 MAX_AGENT_BODY = 1024 * 1024
 # Per-device request budgets (per minute unless noted).
-PER_DEVICE = {"heartbeat": (20, 60), "inventory": (10, 3600), "events": (60, 60)}
+PER_DEVICE = {"heartbeat": (20, 60), "inventory": (10, 3600), "events": (60, 60),
+              "collector_config": (30, 60), "collector_results": (60, 60), "collector_discovery": (30, 3600)}
 
 
 # ---------------------------------------------------------------- helpers
@@ -136,6 +142,39 @@ async def agent_events(request: Request, db: Session = Depends(get_db), redis_cl
     _device_budget(redis_client, device.id, "events")
     payload = await _body(request, AgentEventsRequest)
     return svc.forward_events(db, device, payload.format, payload.events, get_client_ip(request))
+
+
+class _CollectorPoll(BaseModel):
+    agent_version: str | None = None
+
+
+@router.post("/agent/collector/config")
+async def agent_collector_config(request: Request, db: Session = Depends(get_db), redis_client=Depends(get_redis)):
+    """Monitors assigned to this collector and newly claimed discovery jobs (check definitions only)."""
+    device = svc.authenticate_device(db, _bearer(request))
+    _device_budget(redis_client, device.id, "collector_config")
+    await _body(request, _CollectorPoll)
+    svc._touch(device, get_client_ip(request))
+    return netsvc.collector_config(db, device)
+
+
+@router.post("/agent/collector/results")
+async def agent_collector_results(request: Request, db: Session = Depends(get_db), redis_client=Depends(get_redis)):
+    device = svc.authenticate_device(db, _bearer(request))
+    _device_budget(redis_client, device.id, "collector_results")
+    payload = await _body(request, AgentResultsRequest)
+    svc._touch(device, get_client_ip(request))
+    return netsvc.ingest_results(db, device, [r.model_dump() for r in payload.results])
+
+
+@router.post("/agent/collector/discovery")
+async def agent_collector_discovery(request: Request, db: Session = Depends(get_db), redis_client=Depends(get_redis)):
+    device = svc.authenticate_device(db, _bearer(request))
+    _device_budget(redis_client, device.id, "collector_discovery")
+    payload = await _body(request, AgentDiscoveryRequest)
+    svc._touch(device, get_client_ip(request))
+    scan = netsvc.discovery_result(db, device, payload.job_id, [h.model_dump() for h in payload.hosts], payload.error)
+    return {"job_id": str(scan.id), "status": scan.status.value, "hosts_up": scan.hosts_up}
 
 
 # ---------------------------------------------------------------- admin

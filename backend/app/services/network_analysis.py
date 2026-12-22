@@ -46,7 +46,7 @@ class AuthorizationResult:
     error: str | None
 
 
-def check_target_authorized(target_range: str) -> AuthorizationResult:
+def check_target_authorized(target_range: str, max_prefix: int = MAX_SCAN_PREFIX_LENGTH) -> AuthorizationResult:
     """
     Validates a target BEFORE any scanning happens. Two independent checks:
       1. Must be a private/local range (ipaddress.is_private covers RFC1918
@@ -82,12 +82,12 @@ def check_target_authorized(target_range: str) -> AuthorizationResult:
     if network.version != 4:
         return AuthorizationResult(False, None, "Only IPv4 ranges are supported.")
 
-    if network.prefixlen < MAX_SCAN_PREFIX_LENGTH:
+    if network.prefixlen < max_prefix:
         return AuthorizationResult(
             False,
             None,
-            f"Range too large - maximum {2 ** (32 - MAX_SCAN_PREFIX_LENGTH)} addresses per scan "
-            f"(/{MAX_SCAN_PREFIX_LENGTH} or smaller). Requested range covers "
+            f"Range too large - maximum {2 ** (32 - max_prefix)} addresses per scan "
+            f"(/{max_prefix} or smaller). Requested range covers "
             f"{network.num_addresses} addresses.",
         )
 
