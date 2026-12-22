@@ -30,8 +30,6 @@ import {
     getScan,
     listSiemEvents,
     listSiemAlerts,
-    lookupIoc,
-    getThreatHistory,
     analyzeForensicsFile,
     listForensicsAnalyses,
     verifyForensicsFile,
@@ -73,6 +71,7 @@ import TeamPage from './components/org/TeamPage';
 import AssetsPage from './components/assets/AssetsPage';
 import VulnerabilitiesPage from './components/vulns/VulnerabilitiesPage';
 import SiemPage from './components/siem/SiemPage';
+import ThreatIntelPage from './components/intel/ThreatIntelPage';
 import OnboardingWizard from './components/onboarding/OnboardingWizard';
 import AdminPlansPanel from './components/org/AdminPlansPanel';
 
@@ -144,14 +143,6 @@ function safeJsonParse(str, fallback) {
     } catch {
         return fallback;
     }
-}
-
-function detectLookupType(value) {
-    const v = value.trim();
-    if (/^https?:\/\//i.test(v)) return 'url';
-    if (/^(\d{1,3}\.){3}\d{1,3}$/.test(v) || v.includes(':')) return 'ip';
-    if (/^[a-f0-9]{32}$/i.test(v) || /^[a-f0-9]{40}$/i.test(v) || /^[a-f0-9]{64}$/i.test(v)) return 'hash';
-    return 'domain';
 }
 
 function parseMessageBlocks(content = '') {
@@ -667,7 +658,7 @@ function AuthView({ onLoginSuccess }) {
         {
             icon: Globe,
             title: 'Threat Intelligence',
-            desc: 'IP, domain & hash IOC lookups via VirusTotal',
+            desc: 'Multi-provider IOC reputation & watchlists',
         },
         {
             icon: MailWarning,
@@ -1131,12 +1122,6 @@ export default function App() {
     const [selectedLog, setSelectedLog] = useState(null);
 
     // Threat Intel state
-    const [iocType, setIocType] = useState('auto');
-    const [iocInput, setIocInput] = useState('');
-    const [iocResult, setIocResult] = useState(null);
-    const [iocHistory, setIocHistory] = useState([]);
-    const [iocLoading, setIocLoading] = useState(false);
-    const [iocError, setIocError] = useState('');
 
     // Forensics state
     const [forensicsRecords, setForensicsRecords] = useState([]);
@@ -1436,22 +1421,6 @@ export default function App() {
         }
     }, [canSiem]);
 
-    const loadThreatIntel = useCallback(async () => {
-        setIocLoading(true);
-        setIocError('');
-        try {
-            const history = await getThreatHistory(50);
-            setIocHistory(history);
-            if (history.length > 0 && !iocResult) {
-                setIocResult(history[0]);
-            }
-        } catch (err) {
-            setIocError(err.message);
-        } finally {
-            setIocLoading(false);
-        }
-    }, [iocResult]);
-
     const loadForensics = useCallback(async () => {
         setForensicsLoading(true);
         setForensicsError('');
@@ -1600,7 +1569,6 @@ export default function App() {
             },
             scanner: loadScanner,
             siem: loadSiem,
-            'threat-intel': loadThreatIntel,
             forensics: loadForensics,
             phishing: loadPhishing,
             network: loadNetwork,
@@ -1621,7 +1589,6 @@ export default function App() {
         loadOverview,
         loadScanner,
         loadSiem,
-        loadThreatIntel,
         loadForensics,
         loadPhishing,
         loadNetwork,
@@ -1762,24 +1729,6 @@ export default function App() {
             showToast(err.message, 'error');
         } finally {
             setDownloadingReport('');
-        }
-    };
-
-    const handleIocLookup = async () => {
-        const val = iocInput.trim();
-        if (!val || iocLoading) return;
-        setIocLoading(true);
-        setIocError('');
-        const resolvedType = iocType === 'auto' ? detectLookupType(val) : iocType;
-        try {
-            const result = await lookupIoc(resolvedType, val);
-            setIocResult(result);
-            setIocHistory((prev) => [result, ...prev.filter((r) => r.id !== result.id)]);
-            showToast(`IOC lookup completed (${result.verdict})`);
-        } catch (err) {
-            setIocError(err.message);
-        } finally {
-            setIocLoading(false);
         }
     };
 
@@ -2677,82 +2626,7 @@ export default function App() {
 
                     {/* THREAT INTELLIGENCE */}
                     {orgCtx && can(NAV_PERMS['threat-intel']) && activeNav === 'threat-intel' && (
-                        <div className="space-y-6">
-                            <div>
-                                <h1 className="text-xl font-semibold text-white">Threat Intelligence</h1>
-                                <p className="text-xs text-slate-400">IP, domain, URL, and file-hash reputation lookup powered by VirusTotal + Redis cache.</p>
-                            </div>
-
-                            <PanelNotice message={iocError} />
-
-                            <div className="bg-[#0B1120] border border-[#1E293B] rounded-xl p-5 flex flex-col sm:flex-row gap-3">
-                                <select value={iocType} onChange={(e) => setIocType(e.target.value)} className="px-3.5 py-2.5 rounded-lg bg-[#060A12] border border-[#1E293B] text-sm text-white focus:outline-none focus:border-cyan-500">
-                                    <option value="auto">Auto-detect</option>
-                                    <option value="ip">IP</option>
-                                    <option value="domain">Domain</option>
-                                    <option value="url">URL</option>
-                                    <option value="hash">File Hash</option>
-                                </select>
-                                <input value={iocInput} onChange={(e) => setIocInput(e.target.value)} placeholder="Enter IP, domain, URL, or SHA-256 hash..." className="flex-1 px-3.5 py-2.5 rounded-lg bg-[#060A12] border border-[#1E293B] text-sm font-mono text-white focus:outline-none focus:border-cyan-500" />
-                                <button onClick={handleIocLookup} disabled={iocLoading} className="px-5 py-2.5 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-[#060A12] text-sm font-semibold cursor-pointer disabled:opacity-60 flex items-center gap-2">
-                                    {iocLoading && <RefreshCw className="w-4 h-4 animate-spin" />}
-                                    Lookup IOC
-                                </button>
-                            </div>
-
-                            {iocResult && (
-                                <div className="bg-[#0B1120] border border-[#1E293B] rounded-xl p-5 grid grid-cols-1 md:grid-cols-3 gap-6">
-                                    <div>
-                                        <div className="text-xs text-slate-400 mb-1 uppercase font-mono">Indicator ({iocResult.lookup_type})</div>
-                                        <div className="text-sm font-mono text-white break-all">{iocResult.query_value}</div>
-                                        <div className="mt-2"><SeverityBadge level={iocResult.verdict} /></div>
-                                    </div>
-                                    <div>
-                                        <div className="flex justify-between text-xs mb-2">
-                                            <span className="text-slate-400">Malicious / Total Engines</span>
-                                            <span className="font-mono text-rose-400">{iocResult.malicious_count} / {iocResult.total_engines}</span>
-                                        </div>
-                                        <div className="h-3 rounded-full bg-[#111827] overflow-hidden">
-                                            <div
-                                                className={`h-full ${iocResult.malicious_count > 0 ? 'bg-rose-500' : 'bg-emerald-500'}`}
-                                                style={{ width: `${iocResult.total_engines ? Math.min(100, (iocResult.malicious_count / iocResult.total_engines) * 100) : 0}%` }}
-                                            />
-                                        </div>
-                                        <div className="text-[11px] font-mono text-slate-400 mt-2">Suspicious: {iocResult.suspicious_count}</div>
-                                    </div>
-                                    <div className="text-xs space-y-1.5">
-                                        <div className="text-slate-400 font-mono">Summary</div>
-                                        <p className="text-slate-200">{iocResult.summary}</p>
-                                    </div>
-                                </div>
-                            )}
-
-                            <div className="bg-[#0B1120] border border-[#1E293B] rounded-xl overflow-hidden">
-                                <div className="p-4 border-b border-[#1E293B] text-sm font-semibold text-white">Lookup History</div>
-                                <div className="overflow-x-auto">
-                                    {iocHistory.length === 0 ? (
-                                        <EmptyPanel text="No threat intelligence lookups yet." />
-                                    ) : (
-                                        <table className="w-full text-left text-xs">
-                                            <thead className="bg-[#111827] text-slate-400 font-mono text-[10px] uppercase">
-                                                <tr><th className="px-4 py-3">Indicator</th><th className="px-4 py-3">Type</th><th className="px-4 py-3">Verdict</th><th className="px-4 py-3">Detections</th><th className="px-4 py-3">Date</th></tr>
-                                            </thead>
-                                            <tbody className="divide-y divide-[#1E293B]">
-                                                {iocHistory.map((row) => (
-                                                    <tr key={row.id} onClick={() => setIocResult(row)} className="hover:bg-slate-800/30 cursor-pointer">
-                                                        <td className="px-4 py-3 font-mono text-cyan-400 max-w-xs truncate">{row.query_value}</td>
-                                                        <td className="px-4 py-3 text-slate-300 uppercase font-mono">{row.lookup_type}</td>
-                                                        <td className="px-4 py-3"><SeverityBadge level={row.verdict} /></td>
-                                                        <td className="px-4 py-3 font-mono text-rose-400">{row.malicious_count}/{row.total_engines}</td>
-                                                        <td className="px-4 py-3 font-mono text-slate-400">{formatDate(row.created_at)}</td>
-                                                    </tr>
-                                                ))}
-                                            </tbody>
-                                        </table>
-                                    )}
-                                </div>
-                            </div>
-                        </div>
+                        <ThreatIntelPage key={orgCtx.organization.id} can={can} showToast={showToast} />
                     )}
 
                     {/* DIGITAL FORENSICS */}

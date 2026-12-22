@@ -32,6 +32,7 @@ _LABELS = {
     "max_schedules": ("scheduled scans", "schedules"),
     "siem_events_per_day": ("SIEM events per day", "siem_events_today"),
     "max_ingest_keys": ("active SIEM ingest keys", "ingest_keys"),
+    "max_iocs": ("threat indicators", "iocs"),
 }
 
 
@@ -111,6 +112,7 @@ def usage(db: Session, org_id) -> dict:
             "siem_events_per_day": plan.siem_events_per_day,
             "siem_retention_days": plan.siem_retention_days,
             "ingest_keys": plan.max_ingest_keys,
+            "iocs": plan.max_iocs,
         },
         "usage": {
             "scans_this_month": count_scans_this_month(db, org_id),
@@ -122,6 +124,7 @@ def usage(db: Session, org_id) -> dict:
             "schedules": count_schedules(db, org_id),
             "siem_events_today": _siem_events_today(db, org_id),
             "ingest_keys": count_ingest_keys(db, org_id),
+            "iocs": _count_iocs(db, org_id),
         },
         "period_start": _month_start(),
     }
@@ -155,6 +158,12 @@ def _siem_events_today(db: Session, org_id) -> int:
     from app.services.siem_pipeline import events_today
 
     return events_today(db, org_id)
+
+
+def _count_iocs(db: Session, org_id) -> int:
+    from app.services.ioc_service import count
+
+    return count(db, org_id)
 
 
 def assert_can_add_ingest_key(db: Session, org_id) -> None:

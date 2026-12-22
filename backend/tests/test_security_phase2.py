@@ -375,11 +375,14 @@ def test_client_ip_ignores_forwarded_header_unless_trusted(monkeypatch):
 )
 def test_threat_intel_rejects_malformed_indicators(client, monkeypatch, lookup_type, value):
     from app.core.config import settings
-    from app.services import threat_intel_service
+    from app.services import ti_providers
 
-    monkeypatch.setattr(settings, "VIRUSTOTAL_API_KEY", "test-key")
+    # Every provider configured: a malformed value must still never reach any of them.
+    for key in ("VIRUSTOTAL_API_KEY", "ABUSEIPDB_API_KEY", "OTX_API_KEY", "URLHAUS_AUTH_KEY"):
+        monkeypatch.setattr(settings, key, "test-key")
     called = []
-    monkeypatch.setattr(threat_intel_service.requests, "get", lambda *a, **k: called.append(a))
+    monkeypatch.setattr(ti_providers, "_http_get", lambda *a, **k: called.append(a))
+    monkeypatch.setattr(ti_providers, "_http_post", lambda *a, **k: called.append(a))
     tokens = _user("intel@example.com", client=client)
     r = client.post("/api/v1/threat-intel/lookup", json={"lookup_type": lookup_type, "value": value},
                     headers=_auth(tokens))

@@ -27,7 +27,7 @@ from app.core.config import settings
 from app.core.tenancy import TenantContext, get_owned_or_404
 from app.models.organization import Organization
 from app.models.siem import SiemAlert, SiemAlertStatus, SiemEvent, SiemIngestKey, SiemRuleSetting
-from app.models.threat_intel import ThreatLookup, Verdict
+from app.models.threat_intel import Verdict
 from app.services import siem_normalize
 from app.services.audit_log import record_audit_log
 from app.services.siem_rules import RULES, RULES_BY_ID, matches
@@ -284,19 +284,28 @@ def detect(db: Session, org_id, events: list[SiemEvent], *, is_demo: bool = Fals
                     tally(_raise(db, org_id, rule, g, [e], is_demo=is_demo, count=fails + 1,
                                  detail=f"{fails} failures before the successful login."))
         elif kind == "ioc":
-            indicators: dict[str, list] = defaultdict(list)
+            from app.services import ioc_service
+
+            # value_key -> (indicator value, events); domains also try their parent domains.
+            wanted: dict[str, tuple[str, list]] = {}
             for e, d in evs:
                 for field in ("src_ip", "dst_ip", "domain", "file_hash"):
                     if d.get(field):
-                        indicators[d[field].lower()].append(e)
-            if not indicators:
-                continue
-            bad = {row[0].lower() for row in db.query(ThreatLookup.query_value).filter(
-                ThreatLookup.organization_id == org_id, ThreatLookup.verdict == Verdict.MALICIOUS,
-                func.lower(ThreatLookup.query_value).in_(list(indicators)[:1000]))}
-            for value in list(bad)[:MAX_GROUPS_PER_RULE]:
-                tally(_raise(db, org_id, rule, (value,), indicators[value], is_demo=is_demo,
-                             detail=f"Indicator: {value}."))
+                        for key, matched in ioc_service.siem_candidates(field, d[field].lower()):
+                            wanted.setdefault(key, (matched, []))[1].append(e)
+            hits = ioc_service.matching_iocs(db, org_id, list(wanted))
+            for key, ioc in list(hits.items())[:MAX_GROUPS_PER_RULE]:
+                matched, hit_events = wanted[key]
+                malicious = ioc.verdict == Verdict.MALICIOUS
+                label = ", ".join(t for t in (ioc.tags or "").split(",") if t)
+                detail = (f"Indicator: {ioc.value} ({ioc.ioc_type.value}, "
+                          f"{'malicious' if malicious else 'watchlist, ' + ioc.verdict.value}"
+                          f"{', score ' + str(ioc.score) if ioc.score else ''}{', tags: ' + label if label else ''})."
+                          + (f" Matched {matched} as a subdomain." if matched != ioc.value else ""))
+                tally(_raise(db, org_id, rule, (ioc.value,), hit_events, is_demo=is_demo, detail=detail,
+                             severity=None if malicious else "medium"))
+                if not is_demo:
+                    ioc_service.record_hit(ioc, len(hit_events), max(_aware(h.event_time) for h in hit_events))
     db.commit()
     return stats
 

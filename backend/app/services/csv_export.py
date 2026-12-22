@@ -21,3 +21,10 @@ def dicts_to_csv(rows: list[dict]) -> str:
     writer.writeheader()
     writer.writerows(rows)
     return output.getvalue()
+
+
+def csv_safe(value):
+    """Neutralize spreadsheet formula injection in exported text cells."""
+    if isinstance(value, str) and value[:1] in ("=", "+", "-", "@", "\t", "\r"):
+        return "'" + value
+    return value

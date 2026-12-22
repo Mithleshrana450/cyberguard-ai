@@ -1,122 +1,139 @@
 """
-Threat intelligence orchestration service.
+Threat intelligence orchestration (Phase 4.4: multi-provider).
 
-Redis caching strategy: results are cached for 1 hour, keyed by lookup
-type + value. This matters for two reasons:
-  1. VirusTotal's free tier allows only 4 requests/minute - a user
-     re-checking the same IP a few times (or refreshing a page) would
-     otherwise burn through that quota fast.
-  2. Threat intel data doesn't change second-to-second - an hour-old
-     verdict on whether an IP is known-malicious is still useful.
+A lookup asks every configured provider that supports the indicator type
+(in parallel), combines their answers into one score / verdict / confidence,
+stores the lookup (history) and updates the organization's IOC store.
+
+Caching: each provider's answer is cached in Redis for 1 hour per indicator
+(free tiers have tight quotas; reputation does not change by the second).
+Errors and rate-limit answers are never cached.
+
+Combining (documented in docs/API_DOCUMENTATION.md):
+  score      = highest provider score, +10 for each additional provider that
+               also scores >= 50 (agreement), capped at 100
+  verdict    = malicious >= 70, suspicious >= 40, clean if any provider
+               returned data and none flagged it, otherwise unknown
+  confidence = high (>= 2 providers flag it), medium (1 flags it, or >= 2
+               returned data), low otherwise
+If no provider is configured for the type -> 503; if every configured
+provider failed -> 502 (or 429 when all were rate limited). Nothing is
+stored in those cases, so no result is ever invented.
 """
 
-import json
-from urllib.parse import quote
+from __future__ import annotations
 
-import requests
+import json
+from concurrent.futures import ThreadPoolExecutor
+
 from fastapi import HTTPException, status
 from sqlalchemy.orm import Session
 
-from app.core.config import settings
-from app.models.threat_intel import LookupType, ThreatLookup
+from app.models.threat_intel import LookupType, ThreatLookup, Verdict
 from app.services import threat_intel_analysis as tia
+from app.services import ti_providers
+from app.services.ti_providers import ProviderResult
 
-VT_BASE_URL = "https://www.virustotal.com/api/v3"
 CACHE_TTL_SECONDS = 3600
-REQUEST_TIMEOUT = 10
+CACHEABLE = {"ok", "not_found"}
 
 
-def _vt_lookup(lookup_type: LookupType, value: str) -> tia.LookupResult:
-    if not settings.VIRUSTOTAL_API_KEY:
-        raise HTTPException(
-            status.HTTP_503_SERVICE_UNAVAILABLE,
-            "Threat intelligence is not configured. An administrator needs to set "
-            "VIRUSTOTAL_API_KEY in the environment (see docs/api/module5-threat-intel.md).",
-        )
-
-    endpoint_map = {
-        LookupType.IP: f"{VT_BASE_URL}/ip_addresses/{quote(value, safe='')}",
-        LookupType.DOMAIN: f"{VT_BASE_URL}/domains/{quote(value, safe='')}",
-        LookupType.URL: f"{VT_BASE_URL}/urls/{tia.url_to_vt_id(value)}",
-        LookupType.HASH: f"{VT_BASE_URL}/files/{quote(value, safe='')}",
-    }
-
-    response = requests.get(
-        endpoint_map[lookup_type],
-        headers={"x-apikey": settings.VIRUSTOTAL_API_KEY},
-        timeout=REQUEST_TIMEOUT,
-    )
-
-    if response.status_code == 404:
-        return tia.unknown_result()
-
-    if response.status_code == 401:
-        raise HTTPException(status.HTTP_502_BAD_GATEWAY, "VirusTotal rejected the configured API key.")
-
-    if response.status_code == 429:
-        raise HTTPException(
-            status.HTTP_429_TOO_MANY_REQUESTS,
-            "VirusTotal rate limit reached (free tier: 4 requests/minute). Try again shortly.",
-        )
-
-    response.raise_for_status()
-    stats = response.json()["data"]["attributes"]["last_analysis_stats"]
-    return tia.interpret_analysis_stats(stats)
+def combine(results: list[ProviderResult]) -> dict:
+    answered = [r for r in results if r.status in ("ok", "not_found")]
+    with_data = [r for r in results if r.status == "ok"]
+    flagged = [r for r in with_data if r.score >= 50]
+    score = max((r.score for r in with_data), default=0)
+    if len(flagged) >= 2:
+        score = min(100, score + 10 * (len(flagged) - 1))
+    if score >= ti_providers.MALICIOUS_AT:
+        verdict = Verdict.MALICIOUS
+    elif score >= ti_providers.SUSPICIOUS_AT:
+        verdict = Verdict.SUSPICIOUS
+    elif any(r.verdict == "clean" for r in with_data):
+        verdict = Verdict.CLEAN
+    else:
+        verdict = Verdict.UNKNOWN
+    if len(flagged) >= 2:
+        confidence = "high"
+    elif len(flagged) == 1 or len(with_data) >= 2:
+        confidence = "medium"
+    else:
+        confidence = "low"
+    parts = [f"{ti_providers.PROVIDERS[r.provider]['name']}: {r.summary}" for r in answered]
+    if not parts:
+        summary = "No provider returned data."
+    else:
+        summary = " ".join(parts)
+    return {"score": score, "verdict": verdict, "confidence": confidence, "summary": summary[:4000]}
 
 
-def run_lookup(
-    db: Session, redis_client, user_id, lookup_type: LookupType, value: str, organization_id=None
-) -> ThreatLookup:
+def _query_all(redis_client, ioc_type: str, value: str) -> list[ProviderResult]:
+    pids = ti_providers.applicable(ioc_type, value)
+    results: dict[str, ProviderResult] = {}
+    to_fetch = []
+    for pid in pids:
+        cached = redis_client.get(f"ti:{pid}:{ioc_type}:{value}")
+        if cached:
+            results[pid] = ProviderResult(**json.loads(cached))
+        elif ti_providers.is_configured(pid):
+            to_fetch.append(pid)
+        else:
+            results[pid] = ti_providers.query(pid, ioc_type, value)  # not_configured, no network
+    if to_fetch:
+        with ThreadPoolExecutor(max_workers=len(to_fetch)) as pool:
+            for pid, res in zip(to_fetch, pool.map(lambda p: ti_providers.query(p, ioc_type, value), to_fetch)):
+                results[pid] = res
+                if res.status in CACHEABLE:
+                    redis_client.setex(f"ti:{pid}:{ioc_type}:{value}", CACHE_TTL_SECONDS, json.dumps(res.to_dict()))
+    return [results[p] for p in pids]
+
+
+def run_lookup(db: Session, redis_client, user_id, lookup_type: LookupType, value: str,
+               organization_id=None, *, update_store: bool = True) -> ThreatLookup:
+    from app.services.ioc_service import refang
+
     try:
-        value = tia.normalize_indicator(lookup_type.value, value)
+        value = tia.normalize_indicator(lookup_type.value, refang(value or ""))
     except tia.InvalidIndicatorError as exc:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(exc))
-    cache_key = f"threat_intel:{lookup_type.value}:{value}"
-    cached = redis_client.get(cache_key)
 
-    if cached:
-        cached_data = json.loads(cached)
-        result = tia.LookupResult(
-            verdict=tia.Verdict(cached_data["verdict"]),
-            malicious_count=cached_data["malicious_count"],
-            suspicious_count=cached_data["suspicious_count"],
-            total_engines=cached_data["total_engines"],
-            summary=cached_data["summary"],
+    results = _query_all(redis_client, lookup_type.value, value)
+    configured = [r for r in results if r.status != "not_configured"]
+    if not configured:
+        raise HTTPException(
+            status.HTTP_503_SERVICE_UNAVAILABLE,
+            "Threat intelligence is not configured for this indicator type. An administrator needs to set at least "
+            "one provider key (VIRUSTOTAL_API_KEY, ABUSEIPDB_API_KEY, OTX_API_KEY or URLHAUS_AUTH_KEY).",
         )
-    else:
-        try:
-            result = _vt_lookup(lookup_type, value)
-        except requests.RequestException as exc:
-            raise HTTPException(
-                status.HTTP_502_BAD_GATEWAY, f"Could not reach VirusTotal ({type(exc).__name__}). Try again later."
-            )
+    if not any(r.status in ("ok", "not_found") for r in configured):
+        if all(r.status == "rate_limited" for r in configured):
+            raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS,
+                                "Every configured provider is rate limited. Try again shortly.")
+        detail = "; ".join(f"{ti_providers.PROVIDERS[r.provider]['name']}: {r.summary}" for r in configured)
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, f"No provider could be reached. {detail}"[:500])
 
-        redis_client.setex(
-            cache_key,
-            CACHE_TTL_SECONDS,
-            json.dumps(
-                {
-                    "verdict": result.verdict.value,
-                    "malicious_count": result.malicious_count,
-                    "suspicious_count": result.suspicious_count,
-                    "total_engines": result.total_engines,
-                    "summary": result.summary,
-                }
-            ),
-        )
-
+    combined = combine(results)
+    vt = next((r for r in results if r.provider == "virustotal" and r.status == "ok"), None)
     lookup = ThreatLookup(
         user_id=user_id,
         organization_id=organization_id,
         lookup_type=lookup_type,
         query_value=value,
-        verdict=result.verdict,
-        malicious_count=result.malicious_count,
-        suspicious_count=result.suspicious_count,
-        total_engines=result.total_engines,
-        summary=result.summary,
+        verdict=combined["verdict"],
+        malicious_count=(vt.details.get("malicious", 0) if vt else 0),
+        suspicious_count=(vt.details.get("suspicious", 0) if vt else 0),
+        total_engines=(vt.details.get("engines", 0) if vt else 0),
+        summary=combined["summary"],
+        score=combined["score"],
+        confidence=combined["confidence"],
+        providers=json.dumps([r.to_dict() for r in results]),
     )
     db.add(lookup)
+    db.flush()
+    if update_store and organization_id is not None:
+        from app.services import ioc_service
+
+        ioc_service.upsert_from_lookup(db, organization_id, user_id, lookup)
     db.commit()
     db.refresh(lookup)
     return lookup

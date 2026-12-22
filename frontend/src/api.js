@@ -405,6 +405,20 @@ export const lookupIoc = (lookupType, value) =>
     });
 export const getThreatHistory = (limit = 50) => apiRequest(`/api/v1/threat-intel/history?limit=${limit}`);
 
+// Phase 4.4: providers and the indicator (IOC) store
+export const getThreatProviders = () => apiRequest('/api/v1/threat-intel/providers');
+export const getThreatLookup = (id) => apiRequest(`/api/v1/threat-intel/history/${id}`);
+export const listIocs = (params = {}) => apiRequest(`/api/v1/threat-intel/iocs?${siemQs(params)}`);
+export const getIoc = (id) => apiRequest(`/api/v1/threat-intel/iocs/${id}`);
+export const getIocSummary = () => apiRequest('/api/v1/threat-intel/iocs/summary');
+export const createIoc = (data) => apiRequest('/api/v1/threat-intel/iocs', { method: 'POST', body: JSON.stringify(data) });
+export const importIocs = (data) => apiRequest('/api/v1/threat-intel/iocs/import', { method: 'POST', body: JSON.stringify(data) });
+export const updateIoc = (id, changes) =>
+    apiRequest(`/api/v1/threat-intel/iocs/${id}`, { method: 'PATCH', body: JSON.stringify(changes) });
+export const deleteIoc = (id) => apiRequest(`/api/v1/threat-intel/iocs/${id}`, { method: 'DELETE' });
+export const recheckIoc = (id) => apiRequest(`/api/v1/threat-intel/iocs/${id}/recheck`, { method: 'POST' });
+export const downloadIocsCsv = () => apiDownload('/api/v1/threat-intel/iocs/export.csv', 'indicators.csv');
+
 export const analyzeForensicsFile = (file) => {
     const formData = new FormData();
     formData.append('file', file);
