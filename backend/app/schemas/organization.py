@@ -177,6 +177,8 @@ class UsageLimits(BaseModel):
     ingest_keys: int | None = None
     iocs: int | None = None
     devices: int | None = None
+    monitors: int | None = None
+    network_retention_days: int | None = None
 
 
 class UsageCounts(BaseModel):
@@ -191,6 +193,7 @@ class UsageCounts(BaseModel):
     ingest_keys: int = 0
     iocs: int = 0
     devices: int = 0
+    monitors: int = 0
 
 
 class UsageResponse(BaseModel):

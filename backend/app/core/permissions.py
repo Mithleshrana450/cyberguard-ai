@@ -31,6 +31,7 @@ PHISHING_READ = "phishing:read"
 PHISHING_ANALYZE = "phishing:analyze"
 NETWORK_READ = "network:read"
 NETWORK_SCAN = "network:scan"
+NETWORK_MANAGE = "network:manage"  # monitors, collectors, interface alerting (Phase 4.6)
 INCIDENTS_READ = "incidents:read"
 INCIDENTS_CREATE = "incidents:create"
 INCIDENTS_MANAGE = "incidents:manage"
@@ -57,6 +58,7 @@ ROLE_PERMISSIONS: dict[OrgRole, frozenset[str]] = {
     OrgRole.SOC_MANAGER: frozenset(
         _READ_ALL
         | {AUDIT_READ, ASSETS_MANAGE, SCANS_RUN, VULNS_MANAGE, SIEM_TRIAGE, SIEM_MANAGE, ENDPOINTS_MANAGE, INTEL_QUERY, INTEL_MANAGE, FORENSICS_WRITE, PHISHING_ANALYZE, NETWORK_SCAN,
+           NETWORK_MANAGE,
            INCIDENTS_CREATE, INCIDENTS_MANAGE, REPORTS_EXPORT, AI_USE}
     ),
     OrgRole.SECURITY_ANALYST: frozenset(

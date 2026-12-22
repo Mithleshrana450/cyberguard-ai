@@ -1,4 +1,4 @@
-"""Command line: enroll | run | status.
+"""Command line: enroll | run | status | snmp-profile | test-check.
 
 Exit codes: 0 ok, 1 error, 2 usage, 3 credential invalid or revoked (the
 service manager should not restart the agent in that case).
@@ -7,6 +7,8 @@ service manager should not restart the agent in that case).
 from __future__ import annotations
 
 import argparse
+import getpass
+import json
 import logging
 import logging.handlers
 import os
@@ -14,7 +16,7 @@ import signal
 import sys
 import threading
 
-from . import VERSION
+from . import VERSION, netcheck, snmp
 from .client import AgentError, AuthError, TransientError
 from .config import ConfigError, State
 from .runner import Agent, enroll
@@ -46,6 +48,16 @@ def main(argv: list[str] | None = None) -> int:
     p_run = sub.add_parser("run", help="run the agent")
     p_run.add_argument("--once", action="store_true", help="one heartbeat, inventory and log pass, then exit")
     sub.add_parser("status", help="show enrolment state")
+    p_snmp = sub.add_parser("snmp-profile", help="manage SNMP v2c communities used in collector mode "
+                                                 "(stored only on this machine)")
+    p_snmp.add_argument("action", choices=["set", "list", "remove"])
+    p_snmp.add_argument("name", nargs="?", default="default", help="profile name (default: default)")
+    p_test = sub.add_parser("test-check", help="run one network check from this machine and print the result")
+    p_test.add_argument("type", choices=["icmp", "tcp", "snmp"])
+    p_test.add_argument("target")
+    p_test.add_argument("--port", type=int)
+    p_test.add_argument("--profile", default="default", help="SNMP profile (snmp checks)")
+    p_test.add_argument("--timeout-ms", type=int, default=2000)
     args = parser.parse_args(argv)
 
     state = State(args.state_dir)
@@ -70,6 +82,10 @@ def main(argv: list[str] | None = None) -> int:
                   f"Credential: {cred[:12]}... (hidden)\nEnrolled:   {data.get('enrolled_at')}\n"
                   f"Interval:   {data.get('heartbeat_interval')}s\nCursors:    {state.cursors() or '(none yet)'}")
             return 0
+        if args.command == "snmp-profile":
+            return _snmp_profile(state, args.action, args.name, parser)
+        if args.command == "test-check":
+            return _test_check(state, args)
         stop = threading.Event()
         for sig in (signal.SIGINT, signal.SIGTERM):
             try:
@@ -82,6 +98,10 @@ def main(argv: list[str] | None = None) -> int:
             print(f"Heartbeat and inventory sent; {result['events_sent']} events forwarded.")
             for s in result["sources"]:
                 print(f"  {s['name']}: {s['status']} - {s['detail']}")
+            col = result.get("collector")
+            if col:
+                print(f"Collector: {col['checks']} checks run, {col['sent']} results accepted, "
+                      f"{col.get('discovery', 0)} discovery jobs.")
             return 0
         agent.run()
         return 0
@@ -92,6 +112,52 @@ def main(argv: list[str] | None = None) -> int:
     except (AgentError, ConfigError, TransientError) as exc:
         log.error("%s", exc)
         return 1
+
+
+def _snmp_profile(state: State, action: str, name: str, parser) -> int:
+    if not netcheck.re.match(r"^[A-Za-z0-9_.-]{1,40}$", name):
+        parser.error("profile names use letters, digits, '.', '_' and '-' (max 40)")
+    profiles = state.snmp_profiles()
+    if action == "list":
+        print("\n".join(sorted(profiles)) or "(no SNMP profiles)")
+        return 0
+    if action == "remove":
+        profiles.pop(name, None)
+        state.save_snmp_profiles(profiles)
+        print(f"Removed SNMP profile {name!r}.")
+        return 0
+    community = os.environ.get("CYBERGUARD_SNMP_COMMUNITY") or getpass.getpass(f"SNMP v2c community for {name!r}: ")
+    if not community or len(community) > 128:
+        parser.error("community must be 1-128 characters")
+    profiles[name] = {"version": "2c", "community": community}
+    state.save_snmp_profiles(profiles)
+    print(f"Saved SNMP profile {name!r} in {state.dir} (not sent to the server).")
+    return 0
+
+
+def _test_check(state: State, args) -> int:
+    try:
+        if args.type == "icmp":
+            result = netcheck.ping(args.target, args.timeout_ms)
+        elif args.type == "tcp":
+            if not args.port:
+                print("tcp checks need --port")
+                return 2
+            result = netcheck.tcp(args.target, args.port, args.timeout_ms)
+        else:
+            profile = state.snmp_profiles().get(args.profile)
+            if not profile:
+                print(f"SNMP profile {args.profile!r} is not configured (snmp-profile set {args.profile}).")
+                return 1
+            client = snmp.SnmpClient(args.target, profile["community"], args.port or 161, args.timeout_ms / 1000)
+            data = snmp.poll_interfaces(client)
+            result = {"ok": True, "sys_name": data["sys_name"], "sys_descr": data["sys_descr"][:120],
+                      "uptime_seconds": data["sys_uptime_seconds"],
+                      "interfaces": [f"{i}: {v['name']} {v['oper_status']}" for i, v in sorted(data["interfaces"].items())]}
+    except (netcheck.CheckError, snmp.SnmpError, OSError) as exc:
+        result = {"ok": False, "error": str(exc)}
+    print(json.dumps(result, indent=2))
+    return 0 if result.get("ok") else 1
 
 
 if __name__ == "__main__":

@@ -75,6 +75,7 @@ class HeartbeatResponse(BaseModel):
     heartbeat_interval: int
     inventory_due: bool
     server_time: datetime
+    collector: bool = False  # Phase 4.6: the agent should also run network checks
 
 
 class SoftwareItem(BaseModel):

@@ -93,6 +93,21 @@ RULES: list[dict] = [
                        "the agent may have been stopped. Checked by the scheduled maintenance tick.",
         "group_by": ["host"], "suppress": 86400, "mitre": "T1562.001",
     },
+    {
+        "id": "network_monitor_down", "type": "system", "severity": "high",
+        "name": "Network target unreachable",
+        "description": "A network monitor (ping, TCP port or SNMP) failed its configured number of consecutive "
+                       "checks from the organization's collector. The device or service may be down, or the path "
+                       "to it broken. Raised when the collector reports the results; one alert per outage.",
+        "group_by": ["host"], "suppress": 86400, "mitre": "",
+    },
+    {
+        "id": "network_interface_down", "type": "system", "severity": "medium",
+        "name": "Watched network interface went down",
+        "description": "An SNMP-polled interface marked 'alert when down' changed to operationally down while "
+                       "administratively up (cable unplugged, link or peer failure). One alert per outage.",
+        "group_by": ["host"], "suppress": 86400, "mitre": "",
+    },
 ]
 
 RULE_TYPES = {"match", "threshold", "distinct", "sequence", "ioc", "system"}

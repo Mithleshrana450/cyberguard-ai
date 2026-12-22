@@ -34,6 +34,7 @@ _LABELS = {
     "max_ingest_keys": ("active SIEM ingest keys", "ingest_keys"),
     "max_iocs": ("threat indicators", "iocs"),
     "max_devices": ("enrolled endpoint devices", "devices"),
+    "max_monitors": ("network monitors", "monitors"),
 }
 
 
@@ -99,6 +100,16 @@ def assert_can_add_device(db: Session, org_id) -> None:
     assert_within(db, org_id, "max_devices", count_devices(db, org_id))
 
 
+def count_monitors(db: Session, org_id) -> int:
+    from app.models.network import NetworkMonitor
+
+    return db.query(func.count(NetworkMonitor.id)).filter(NetworkMonitor.organization_id == org_id).scalar()
+
+
+def assert_can_add_monitor(db: Session, org_id) -> None:
+    assert_within(db, org_id, "max_monitors", count_monitors(db, org_id))
+
+
 def count_teams(db: Session, org_id) -> int:
     return db.query(func.count(Team.id)).filter(Team.organization_id == org_id).scalar()
 
@@ -125,6 +136,8 @@ def usage(db: Session, org_id) -> dict:
             "ingest_keys": plan.max_ingest_keys,
             "iocs": plan.max_iocs,
             "devices": plan.max_devices,
+            "monitors": plan.max_monitors,
+            "network_retention_days": plan.network_retention_days,
         },
         "usage": {
             "scans_this_month": count_scans_this_month(db, org_id),
@@ -138,6 +151,7 @@ def usage(db: Session, org_id) -> dict:
             "ingest_keys": count_ingest_keys(db, org_id),
             "iocs": _count_iocs(db, org_id),
             "devices": count_devices(db, org_id),
+            "monitors": count_monitors(db, org_id),
         },
         "period_start": _month_start(),
     }

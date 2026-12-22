@@ -5,7 +5,10 @@ from app.models.security_event import LoginEvent, SecurityAlert, AlertSeverity, 
 from app.models.threat_intel import Ioc, ThreatLookup, LookupType, Verdict  # noqa: F401
 from app.models.forensics import ForensicsRecord  # noqa: F401
 from app.models.phishing import PhishingAnalysis, AnalysisType, RiskLevel  # noqa: F401
-from app.models.network import NetworkScan, NetworkHost, NetworkScanStatus  # noqa: F401
+from app.models.network import (  # noqa: F401
+    NetworkHost, NetworkInterface, NetworkInterfaceSample, NetworkMonitor, NetworkMonitorResult, NetworkScan,
+    NetworkScanStatus,
+)
 from app.models.assistant import ChatMessage, MessageRole  # noqa: F401
 from app.models.incident import Incident, IncidentNote, IncidentStatus, IncidentSeverity  # noqa: F401
 from app.models.admin import AuditLog, PlatformSetting  # noqa: F401
