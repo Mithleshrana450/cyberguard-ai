@@ -614,3 +614,17 @@ export const adminAssignPlan = (orgId, plan) =>
         method: 'PUT',
         body: JSON.stringify({ plan }),
     });
+
+// Phase 4.5: endpoint monitoring
+export const getEndpointOverview = () => apiRequest('/api/v1/endpoints/overview');
+export const listDevices = (params = {}) => apiRequest(`/api/v1/endpoints/devices?${siemQs(params)}`);
+export const getDevice = (id) => apiRequest(`/api/v1/endpoints/devices/${id}`);
+export const getDeviceSoftware = (id, q = '') => apiRequest(`/api/v1/endpoints/devices/${id}/software?${siemQs({ q })}`);
+export const getDeviceEvents = (id, limit = 50) => apiRequest(`/api/v1/endpoints/devices/${id}/events?limit=${limit}`);
+export const updateDevice = (id, changes) =>
+    apiRequest(`/api/v1/endpoints/devices/${id}`, { method: 'PATCH', body: JSON.stringify(changes) });
+export const revokeDevice = (id) => apiRequest(`/api/v1/endpoints/devices/${id}/revoke`, { method: 'POST' });
+export const deleteDevice = (id) => apiRequest(`/api/v1/endpoints/devices/${id}`, { method: 'DELETE' });
+export const listEnrollmentTokens = () => apiRequest('/api/v1/endpoints/tokens');
+export const createEnrollmentToken = (data) => apiRequest('/api/v1/endpoints/tokens', { method: 'POST', body: JSON.stringify(data) });
+export const revokeEnrollmentToken = (id) => apiRequest(`/api/v1/endpoints/tokens/${id}`, { method: 'DELETE' });

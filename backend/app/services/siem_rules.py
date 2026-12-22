@@ -8,6 +8,7 @@ siem_detect.py. Rule types:
   distinct  - >= `count` distinct values of `distinct` per group within `window`
   sequence  - >= `count` events matching `first` followed by one matching `then`
               for the same group within `window`
+  system    - raised by the platform itself, not by events (e.g. an endpoint that stopped reporting)
   ioc       - event values (IPs, domain, file hash) found in the organization's own
               indicator store: malicious or watchlisted, not expired, not allowlisted (never invented)
 `where` maps a normalized field to a value or list of allowed values. The
@@ -84,9 +85,17 @@ RULES: list[dict] = [
                        "(clean) and expired indicators never alert.",
         "group_by": ["indicator"], "suppress": 3600, "mitre": "",
     },
+    {
+        "id": "endpoint_offline", "type": "system", "severity": "medium",
+        "name": "Endpoint stopped reporting",
+        "description": "An enrolled endpoint agent has not checked in for longer than its offline threshold "
+                       "(5 missed heartbeats, at least 15 minutes). The machine may be off, disconnected, or "
+                       "the agent may have been stopped. Checked by the scheduled maintenance tick.",
+        "group_by": ["host"], "suppress": 86400, "mitre": "T1562.001",
+    },
 ]
 
-RULE_TYPES = {"match", "threshold", "distinct", "sequence", "ioc"}
+RULE_TYPES = {"match", "threshold", "distinct", "sequence", "ioc", "system"}
 SEVERITIES = {"info", "low", "medium", "high", "critical"}
 
 

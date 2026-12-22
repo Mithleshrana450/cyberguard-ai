@@ -124,7 +124,7 @@ def events_today(db: Session, org_id) -> int:
 
 
 def ingest(db: Session, org_id, fmt: str, records: list, *, source: str = "", key_id=None,
-           is_demo: bool = False) -> dict:
+           is_demo: bool = False, device_id=None, default_host: str | None = None) -> dict:
     from app.services import plan_service
 
     if fmt not in siem_normalize.FORMATS:
@@ -147,8 +147,10 @@ def ingest(db: Session, org_id, fmt: str, records: list, *, source: str = "", ke
             if len(errors) < 20:
                 errors.append({"index": i, "error": str(exc)[:200]})
             continue
-        row = SiemEvent(organization_id=org_id, ingest_key_id=key_id, received_at=received, source=source[:120],
-                        source_type=fmt, is_demo=is_demo, **data)
+        if default_host and not data.get("host"):
+            data["host"] = default_host[:255]
+        row = SiemEvent(organization_id=org_id, ingest_key_id=key_id, device_id=device_id, received_at=received,
+                        source=source[:120], source_type=fmt, is_demo=is_demo, **data)
         db.add(row)
         rows.append(row)
     db.commit()

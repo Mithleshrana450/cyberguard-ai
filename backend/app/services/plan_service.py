@@ -33,6 +33,7 @@ _LABELS = {
     "siem_events_per_day": ("SIEM events per day", "siem_events_today"),
     "max_ingest_keys": ("active SIEM ingest keys", "ingest_keys"),
     "max_iocs": ("threat indicators", "iocs"),
+    "max_devices": ("enrolled endpoint devices", "devices"),
 }
 
 
@@ -88,6 +89,16 @@ def count_ingest_keys(db: Session, org_id) -> int:
     ).scalar()
 
 
+def count_devices(db: Session, org_id) -> int:
+    from app.models.endpoint import Device
+
+    return db.query(func.count(Device.id)).filter(Device.organization_id == org_id, Device.revoked_at.is_(None)).scalar()
+
+
+def assert_can_add_device(db: Session, org_id) -> None:
+    assert_within(db, org_id, "max_devices", count_devices(db, org_id))
+
+
 def count_teams(db: Session, org_id) -> int:
     return db.query(func.count(Team.id)).filter(Team.organization_id == org_id).scalar()
 
@@ -113,6 +124,7 @@ def usage(db: Session, org_id) -> dict:
             "siem_retention_days": plan.siem_retention_days,
             "ingest_keys": plan.max_ingest_keys,
             "iocs": plan.max_iocs,
+            "devices": plan.max_devices,
         },
         "usage": {
             "scans_this_month": count_scans_this_month(db, org_id),
@@ -125,6 +137,7 @@ def usage(db: Session, org_id) -> dict:
             "siem_events_today": _siem_events_today(db, org_id),
             "ingest_keys": count_ingest_keys(db, org_id),
             "iocs": _count_iocs(db, org_id),
+            "devices": count_devices(db, org_id),
         },
         "period_start": _month_start(),
     }

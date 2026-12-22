@@ -70,3 +70,22 @@ jobs:
       - name: Dependency vulnerability audit
         run: npm audit --audit-level=high
         continue-on-error: true  # report-only for now
+
+  agent:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: agent
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.9"  # oldest supported version: the agent must run on older servers
+      - name: Install test tools (the agent itself has no dependencies)
+        run: pip install pytest bandit
+      - name: Agent tests
+        run: python -m pytest -q tests
+      - name: Static security analysis (bandit, medium severity and up)
+        run: bandit -q -r cyberguard_agent -ll
+      - name: Install scripts parse
+        run: bash -n install/install-linux.sh && bash -n install/uninstall-linux.sh

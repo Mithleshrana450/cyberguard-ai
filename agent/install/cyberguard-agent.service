@@ -1,0 +1,36 @@
+[Unit]
+Description=CyberGuard endpoint monitoring agent
+Documentation=https://github.com/Mithleshrana450/cyberguard-ai/tree/main/agent
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=cyberguard-agent
+Group=cyberguard-agent
+WorkingDirectory=/opt/cyberguard-agent
+ExecStart=@PYTHON@ -m cyberguard_agent --state-dir /var/lib/cyberguard-agent run
+Restart=on-failure
+RestartSec=30
+# Exit code 3 = credential revoked: do not restart in a loop.
+RestartPreventExitStatus=3
+
+# Hardening: read-only system, no privilege escalation, writes only to its state directory.
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ReadWritePaths=/var/lib/cyberguard-agent
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+LockPersonality=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+CapabilityBoundingSet=
+AmbientCapabilities=
+
+[Install]
+WantedBy=multi-user.target

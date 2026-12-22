@@ -126,6 +126,36 @@ Providers (all optional, server-side keys only): VirusTotal (`VIRUSTOTAL_API_KEY
 
 Indicator expiry defaults: IP 30 days, domain/URL 90 days, hashes never. The SIEM `ioc_match` rule alerts on an **active** indicator that is malicious (high) or watchlisted (medium); domains also match subdomains; allowlisted and expired indicators never alert.
 
+## Endpoints (Phase 4.5)
+
+Monitoring only: the agent reports health, inventory and OS security events. It does not block or remove anything and receives no commands.
+
+**Agent routes.** Each is authenticated with `Authorization: Bearer <device credential>`, except enrol. The body limit is 1 MB (413), and the body is validated strictly (422).
+
+| Method | Path | RL | Notes |
+|---|---|---|---|
+| POST | `/endpoints/agent/enroll` | 20/10 min per IP | `{token, machine_key (sha256 hex), hostname, platform: windows\|linux\|macos, os_name, os_version, arch, agent_version}`. Exchanges an enrolment token for a per-device credential (`cgd_…`), which is shown only once and stored hashed. 401 if the token is invalid, expired, revoked or used up. The same `machine_key` re-enrols (rotates the credential of) the existing active device. 402 at the plan's device limit. |
+| POST | `/endpoints/agent/heartbeat` | 20/min per device | Health: CPU, memory, disks, IPs (invalid entries dropped), uptime and log-source status. Returns `heartbeat_interval`, `inventory_due` and `server_time`. |
+| POST | `/endpoints/agent/inventory` | 10/h per device | `{software: [{name, version, publisher}]}`, up to 10,000 entries; stored deduplicated, up to 5,000. Replaces the previous list. |
+| POST | `/endpoints/agent/events` | 60/min per device | `{format: linux_auth\|windows_security\|json, events: [...]}`, 1–500 events. Goes through the SIEM pipeline as source `agent:<hostname>`: the device's daily ingest cap and detection rules apply, events are linked to the device, and missing hosts are filled in. |
+
+A revoked device gets 401 on every agent route. A device credential is not accepted as a user token, and a user token is not accepted as a device credential.
+
+**Admin routes.** These are scoped to the organization: another organization's device or token returns 404.
+
+| Method | Path | Access | Notes |
+|---|---|---|---|
+| GET | `/endpoints/overview` | `endpoints:read` | Totals: online, offline and revoked devices; counts by platform; stale inventory; events in the last 24 h; the plan limit; `download_url`. |
+| GET | `/endpoints/devices` | `endpoints:read` | Filters: `q` (hostname, name, IP or OS), `state=online\|offline\|revoked`, `platform`; `limit`/`offset`. A device is offline after 5 missed heartbeats, and no sooner than 15 minutes. |
+| GET | `/endpoints/devices/{id}` (+ `/software`, `/events`) | `endpoints:read` | Detail; software list (search with `q`, up to 500 entries); recent SIEM events from this device. |
+| PATCH | `/endpoints/devices/{id}` | `endpoints:manage` | `{display_name?, heartbeat_interval?: 30–3600}`. Audited. |
+| POST | `/endpoints/devices/{id}/revoke` | `endpoints:manage` | Invalidates the credential. Audited. |
+| DELETE | `/endpoints/devices/{id}` | `endpoints:manage` | Revoked devices only (409 otherwise). Deletes the software list. SIEM events are kept, unlinked from the device. Audited. |
+| GET / POST | `/endpoints/tokens` | `endpoints:manage` | Create with `{name, expires_in_hours: 1–720 (default 168), max_uses: 1–10,000 or null}`. The token (`cge_…`) is returned only once, with `download_url`. |
+| DELETE | `/endpoints/tokens/{id}` | `endpoints:manage` | Revokes the token; devices already enrolled are unaffected. Audited. |
+
+Detection: the SIEM rule `endpoint_offline` (type `system`, medium severity) raises one alert per offline period. The hourly maintenance tick (`offline_endpoints` in its output) runs this check. The rule can be turned off under SIEM → Rules. Agent source and install scripts: [`agent/`](../agent/README.md).
+
 ## Digital forensics
 
 | Method | Path | Access | Notes |

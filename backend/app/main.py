@@ -21,7 +21,7 @@ from fastapi.responses import JSONResponse
 from app.core.config import settings, validate_production_settings
 from app.core.middleware import BodySizeLimitMiddleware, SecurityHeadersMiddleware
 from app.api.v1 import health, auth, dashboard, scanner, siem, threat_intel, forensics, phishing, network, assistant, incidents, reports, admin, analytics, organizations, assets
-from app.api.v1 import internal, vulnerabilities
+from app.api.v1 import endpoints, internal, vulnerabilities
 
 logger = logging.getLogger(__name__)
 
@@ -188,6 +188,7 @@ app.include_router(organizations.router, prefix="/api/v1")
 app.include_router(assets.router, prefix="/api/v1")
 app.include_router(scanner.jobs_router, prefix="/api/v1")
 app.include_router(vulnerabilities.router, prefix="/api/v1")
+app.include_router(endpoints.router, prefix="/api/v1")
 app.include_router(internal.router, prefix="/api/v1")
 
 

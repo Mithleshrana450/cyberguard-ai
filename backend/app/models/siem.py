@@ -62,6 +62,9 @@ class SiemEvent(Base):
     ingest_key_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("siem_ingest_keys.id", ondelete="SET NULL"), nullable=True
     )
+    device_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("endpoint_devices.id", ondelete="SET NULL"), nullable=True, index=True
+    )
     received_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, index=True)
     event_time: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     source: Mapped[str] = mapped_column(String(120), nullable=False, default="")

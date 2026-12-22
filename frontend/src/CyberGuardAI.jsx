@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import {
-    Shield, LayoutDashboard, Radar, Activity, Globe, Fingerprint, MailWarning,
+    Shield, LayoutDashboard, Radar, Activity, Globe, Fingerprint, MailWarning, Laptop,
     Network, Bot, AlertTriangle, FileText, BarChart3, Users, Settings,
     Search, Bell, ChevronLeft, ChevronRight, Menu, X, Lock, Eye, EyeOff,
     CheckCircle2, AlertCircle, Download, Copy, Check, Send, Trash2,
@@ -72,6 +72,7 @@ import AssetsPage from './components/assets/AssetsPage';
 import VulnerabilitiesPage from './components/vulns/VulnerabilitiesPage';
 import SiemPage from './components/siem/SiemPage';
 import ThreatIntelPage from './components/intel/ThreatIntelPage';
+import EndpointsPage from './components/endpoints/EndpointsPage';
 import OnboardingWizard from './components/onboarding/OnboardingWizard';
 import AdminPlansPanel from './components/org/AdminPlansPanel';
 
@@ -661,6 +662,11 @@ function AuthView({ onLoginSuccess }) {
             desc: 'Multi-provider IOC reputation & watchlists',
         },
         {
+            icon: Laptop,
+            title: 'Endpoint Monitoring',
+            desc: 'Agent health, inventory & OS security events',
+        },
+        {
             icon: MailWarning,
             title: 'Phishing Detection',
             desc: 'Risk scoring & URL/email red-flag analysis',
@@ -1004,6 +1010,7 @@ const NAV_GROUPS = [
             { id: 'scanner', label: 'Security Scanner', icon: Radar },
             { id: 'vulnerabilities', label: 'Vulnerabilities', icon: Bug },
             { id: 'siem', label: 'SIEM', icon: Activity },
+            { id: 'endpoints', label: 'Endpoints', icon: Laptop },
         ],
     },
     {
@@ -1041,6 +1048,7 @@ const NAV_PERMS = {
     scanner: 'scans:read',
     vulnerabilities: 'vulns:read',
     siem: 'siem:read',
+    endpoints: 'endpoints:read',
     'threat-intel': 'intel:read',
     forensics: 'forensics:read',
     phishing: 'phishing:read',
@@ -2622,6 +2630,11 @@ export default function App() {
                             </div>
                         </div>
                         )} />
+                    )}
+
+                    {/* ENDPOINTS */}
+                    {orgCtx && can(NAV_PERMS['endpoints']) && activeNav === 'endpoints' && (
+                        <EndpointsPage key={orgCtx.organization.id} can={can} showToast={showToast} />
                     )}
 
                     {/* THREAT INTELLIGENCE */}
