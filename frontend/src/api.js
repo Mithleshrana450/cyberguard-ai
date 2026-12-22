@@ -378,6 +378,26 @@ export const downloadVulnerabilitiesCsv = () => apiDownload('/api/v1/vulnerabili
 export const listSiemEvents = (limit = 100) => apiRequest(`/api/v1/siem/events?limit=${limit}`);
 export const listSiemAlerts = (limit = 50) => apiRequest(`/api/v1/siem/alerts?limit=${limit}`);
 
+// Phase 4.3: SIEM log pipeline (booleans are sent explicitly, so include_demo=false works)
+const siemQs = (params = {}) =>
+    new URLSearchParams(Object.entries(params).filter(([, v]) => v !== '' && v != null).map(([k, v]) => [k, String(v)])).toString();
+export const getSiemOverview = () => apiRequest('/api/v1/siem/overview');
+export const listSiemDetections = (params = {}) => apiRequest(`/api/v1/siem/detections?${siemQs(params)}`);
+export const getSiemDetection = (id) => apiRequest(`/api/v1/siem/detections/${id}`);
+export const changeSiemDetectionStatus = (id, status, note = '') =>
+    apiRequest(`/api/v1/siem/detections/${id}/status`, { method: 'POST', body: JSON.stringify({ status, note }) });
+export const escalateSiemDetection = (id) => apiRequest(`/api/v1/siem/detections/${id}/incident`, { method: 'POST' });
+export const searchSiemLogs = (params = {}) => apiRequest(`/api/v1/siem/logs?${siemQs(params)}`);
+export const getSiemLog = (id) => apiRequest(`/api/v1/siem/logs/${id}`);
+export const listSiemRules = () => apiRequest('/api/v1/siem/rules');
+export const setSiemRuleEnabled = (ruleId, enabled) =>
+    apiRequest(`/api/v1/siem/rules/${ruleId}`, { method: 'PATCH', body: JSON.stringify({ enabled }) });
+export const listSiemSources = () => apiRequest('/api/v1/siem/sources');
+export const createSiemSource = (name) => apiRequest('/api/v1/siem/sources', { method: 'POST', body: JSON.stringify({ name }) });
+export const revokeSiemSource = (id) => apiRequest(`/api/v1/siem/sources/${id}`, { method: 'DELETE' });
+export const seedSiemDemo = () => apiRequest('/api/v1/siem/demo', { method: 'POST' });
+export const deleteSiemDemo = () => apiRequest('/api/v1/siem/demo', { method: 'DELETE' });
+
 export const lookupIoc = (lookupType, value) =>
     apiRequest('/api/v1/threat-intel/lookup', {
         method: 'POST',

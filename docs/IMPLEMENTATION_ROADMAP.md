@@ -59,7 +59,7 @@ Effort estimates assume one experienced engineer. "Ext." marks work that needs a
 - Risk score = f(criticality, open findings by severity, exposure, age), recomputed by a worker.
 
 ## Phase 4 — Real security workflows (est. 6–8 weeks)
-**Status (branch `phase4/vuln-management`):** 4.1 and the core of 4.2 are ✅ done. See "Delivered in 4.1/4.2" below.
+**Status:** 4.1 and the core of 4.2 are ✅ done and live (PR #5). 4.3 ✅ on branch `phase4/siem`. See "Delivered in 4.1/4.2" and "Delivered in 4.3" below.
 
 **4.1 Worker platform:** RQ worker service, `jobs` table, progress API/SSE, scheduler, Render worker deploy.
 
@@ -76,6 +76,9 @@ Effort estimates assume one experienced engineer. "Ext." marks work that needs a
 - Rule engine (YAML-defined; threshold, sequence, field match), seeded with defensible rules: brute force, password spray, impossible travel (needs GeoIP, Ext.: MaxMind licence), new admin, suspicious DNS (high-entropy/DGA-like, known-bad from intel), malware hash match.
 - Alerts: dedup key + suppression window, status (new/ack/resolved/false-positive), convert to incident.
 - Retention job per org policy. SSE stream. **Demo seeder** flagged `is_demo=true` and labelled DEMO DATA in the UI, never run in production.
+
+**Delivered in 4.3 (branch `phase4/siem`):** per-org ingest keys (hashed, revocable, plan-limited), `POST /siem/ingest` (JSON batch, text/plain and NDJSON lines; 500 events / 1 MB; per-key rate limit; daily plan cap), normalizers for generic JSON, Linux auth.log, Windows Security JSON and CloudTrail, a declarative rule engine (match, threshold, distinct-count, sequence, IOC) with 8 built-in rules mapped to MITRE ATT&CK, alert dedup/suppression, triage workflow with audit log, escalation to incidents, log search, per-org rule enable/disable, plan-based retention in the cron tick, and a DEMO DATA seeder refused in production.
+Not built (yet): syslog relay (needs a public TCP/UDP host), table partitioning (plain indexed table for now), YAML-authored custom rules (built-in rules are reviewed in code), impossible travel (needs a GeoIP licence), malware hash match beyond the org's own intel lookups, SSE streaming (the UI polls every 30 s when auto-refresh is on), a packaged log-shipping agent (use curl/cron or Fluent Bit/Vector HTTP output).
 
 **4.4 Threat intelligence:** provider adapters for VirusTotal (existing), AbuseIPDB (Ext. key), URLhaus (free), AlienVault OTX (Ext. key), NVD, CISA KEV. Normalized IOC store, confidence scoring (provider agreement × recency), tags, watchlists, campaigns, expiry/freshness.
 
@@ -130,5 +133,6 @@ Effort estimates assume one experienced engineer. "Ext." marks work that needs a
 
 ## Exact next step after this delivery
 **Phase 4.1 + 4.2 ✅** on branch `phase4/vuln-management`: background scan jobs with progress, scheduled scans (cron tick), DNS/TLS/fingerprint checks, and vulnerability management (dedup, workflow, SLA, retest/verify, KEV, export).
-1. Merge `phase4/vuln-management` (migration `l6e2a5c3d8f1`; take a Neon snapshot first), set `CRON_SECRET` on Render and the two GitHub secrets.
-2. **Phase 4.3:** SIEM ingestion and detection (ingest API keys, normalizers, rule engine, alerts, DEMO DATA seeder for non-production).
+**Phase 4.3 ✅** on branch `phase4/siem`: SIEM log ingestion, normalization, detection rules and alert triage.
+1. Merge `phase4/siem` (migration `m7f3b6d4e9a2`; take a Neon snapshot first). No new environment variables.
+2. **Phase 4.4:** threat-intelligence provider adapters and a normalized IOC store (feeds the SIEM `ioc_match` rule).

@@ -172,6 +172,9 @@ class UsageLimits(BaseModel):
     seats: int | None
     teams: int | None
     schedules: int | None = None
+    siem_events_per_day: int | None = None
+    siem_retention_days: int | None = None
+    ingest_keys: int | None = None
 
 
 class UsageCounts(BaseModel):
@@ -182,6 +185,8 @@ class UsageCounts(BaseModel):
     pending_invitations: int
     teams: int
     schedules: int = 0
+    siem_events_today: int = 0
+    ingest_keys: int = 0
 
 
 class UsageResponse(BaseModel):

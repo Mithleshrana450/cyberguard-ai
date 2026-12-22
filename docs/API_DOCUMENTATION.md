@@ -84,8 +84,28 @@ Permissions: `vulns:read` (all roles), `vulns:manage` (owner, admin, SOC manager
 
 | Method | Path | Access | Notes |
 |---|---|---|---|
-| GET | `/siem/alerts?limit=1..200` | analyst+ | Brute-force alerts. |
-| GET | `/siem/events?limit=1..200` | analyst+ | Login events. |
+| GET | `/siem/alerts?limit=1..200` | `siem:read` | Brute-force alerts on CyberGuard's own sign-in. |
+| GET | `/siem/events?limit=1..200` | `siem:read` | CyberGuard sign-in events of members. |
+
+### SIEM log pipeline (Phase 4.3)
+
+| Method | Path | Access | Notes |
+|---|---|---|---|
+| POST | `/siem/ingest` | ingest key | `Authorization: Bearer cgk_...` (or `X-CyberGuard-Key`). JSON `{"format", "source", "events": [...]}` or `text/plain` / `application/x-ndjson` lines with `?format=&source=`. Formats: `json`, `linux_auth`, `windows_security`, `cloudtrail` (a `{"Records": [...]}` file is unwrapped). Max 500 events and 1 MB per request; 120 requests/min per key. The organization comes from the key only. Returns `{accepted, rejected, errors[≤20], alerts_created, alerts_updated}`. 401 bad/revoked key, 413 too large, 429 per-key rate or plan daily cap (`Retry-After`). |
+| GET | `/siem/overview` | `siem:read` | Events (24h) by category, open detections by severity, active sources, today's ingest vs plan cap, retention, demo flags. |
+| GET | `/siem/detections?view=open\|closed\|all&severity=&rule_id=&q=&include_demo=&limit=&offset=` | `siem:read` | `{items, total}` |
+| GET | `/siem/detections/{id}` | `siem:read` | Alert plus up to 20 evidence events with the original `raw` record. |
+| POST | `/siem/detections/{id}/status` | `siem:triage` | `{status: new\|acknowledged\|resolved\|false_positive, note}`. False positive needs a note (≥5 chars). Resolved/false positive can only be reopened. Audited. |
+| POST | `/siem/detections/{id}/incident` | `siem:triage` + `incidents:create` | Creates an incident (`source_type=siem_alert`), links it, acknowledges a new alert. 409 if already linked. Demo alerts give a `[DEMO DATA]` incident title. |
+| GET | `/siem/logs?q=&category=&outcome=&source_type=&src_ip=&user_name=&host=&hours=1..2160&include_demo=&limit=&offset=` | `siem:read` | Normalized events (no `raw`). |
+| GET | `/siem/logs/{id}` | `siem:read` | One event including `raw`. |
+| GET | `/siem/rules` | `siem:read` | Built-in rules with enabled flag and 7-day alert count. |
+| PATCH | `/siem/rules/{rule_id}` | `siem:manage` | `{enabled}`; per organization, audited. |
+| GET/POST | `/siem/sources` | `siem:manage` | Ingest keys. POST `{name}` returns the key once (`key`); only a SHA-256 hash is stored. Plan limit → 402. |
+| DELETE | `/siem/sources/{id}` | `siem:manage` | Revokes the key (kept for history). |
+| POST/DELETE | `/siem/demo` | `siem:manage` | Generate / delete DEMO DATA through the real pipeline (`is_demo=true`). POST returns 403 in production. Demo events never count toward the plan cap and never share a detection window with real events. |
+
+Detection rules (code: `app/services/siem_rules.py`): brute force (≥10 failures per IP+user in 5 min), password spray (≥8 users per IP in 10 min), success after ≥5 failures (15 min), administrator rights granted, new account, audit log cleared/stopped, generated-looking DNS names, and indicators your organization rated malicious in Threat Intelligence. Repeated hits within a rule's suppression window update the open alert instead of creating new ones. Detection runs synchronously on each ingested batch.
 
 ## Threat intelligence
 

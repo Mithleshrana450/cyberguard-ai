@@ -30,6 +30,8 @@ _LABELS = {
     "max_seats": ("seats (members + pending invitations)", "seats"),
     "max_teams": ("teams", "teams"),
     "max_schedules": ("scheduled scans", "schedules"),
+    "siem_events_per_day": ("SIEM events per day", "siem_events_today"),
+    "max_ingest_keys": ("active SIEM ingest keys", "ingest_keys"),
 }
 
 
@@ -77,6 +79,14 @@ def count_schedules(db: Session, org_id) -> int:
     return db.query(func.count(ScanSchedule.id)).filter(ScanSchedule.organization_id == org_id).scalar()
 
 
+def count_ingest_keys(db: Session, org_id) -> int:
+    from app.models.siem import SiemIngestKey
+
+    return db.query(func.count(SiemIngestKey.id)).filter(
+        SiemIngestKey.organization_id == org_id, SiemIngestKey.revoked_at.is_(None)
+    ).scalar()
+
+
 def count_teams(db: Session, org_id) -> int:
     return db.query(func.count(Team.id)).filter(Team.organization_id == org_id).scalar()
 
@@ -98,6 +108,9 @@ def usage(db: Session, org_id) -> dict:
             "seats": plan.max_seats,
             "teams": plan.max_teams,
             "schedules": plan.max_schedules,
+            "siem_events_per_day": plan.siem_events_per_day,
+            "siem_retention_days": plan.siem_retention_days,
+            "ingest_keys": plan.max_ingest_keys,
         },
         "usage": {
             "scans_this_month": count_scans_this_month(db, org_id),
@@ -107,6 +120,8 @@ def usage(db: Session, org_id) -> dict:
             "pending_invitations": pending,
             "teams": count_teams(db, org_id),
             "schedules": count_schedules(db, org_id),
+            "siem_events_today": _siem_events_today(db, org_id),
+            "ingest_keys": count_ingest_keys(db, org_id),
         },
         "period_start": _month_start(),
     }
@@ -134,6 +149,28 @@ def assert_can_scan(db: Session, org_id) -> None:
 
 def assert_can_add_schedule(db: Session, org_id) -> None:
     assert_within(db, org_id, "max_schedules", count_schedules(db, org_id))
+
+
+def _siem_events_today(db: Session, org_id) -> int:
+    from app.services.siem_pipeline import events_today
+
+    return events_today(db, org_id)
+
+
+def assert_can_add_ingest_key(db: Session, org_id) -> None:
+    assert_within(db, org_id, "max_ingest_keys", count_ingest_keys(db, org_id))
+
+
+def assert_siem_capacity(db: Session, org_id, today: int, adding: int) -> None:
+    """Daily ingest cap. 429 rather than 402: shippers should back off and retry tomorrow."""
+    plan = plan_for(db, org_id)
+    limit = plan.siem_events_per_day
+    if limit is not None and today + adding > limit:
+        raise HTTPException(
+            status.HTTP_429_TOO_MANY_REQUESTS,
+            f"Daily SIEM ingest limit reached: the {plan.name} plan allows {limit} events per day (UTC).",
+            headers={"Retry-After": "3600"},
+        )
 
 
 def assert_can_add_assets(db: Session, org_id, adding: int = 1) -> None:

@@ -72,6 +72,7 @@ import OrgSwitcher from './components/org/OrgSwitcher';
 import TeamPage from './components/org/TeamPage';
 import AssetsPage from './components/assets/AssetsPage';
 import VulnerabilitiesPage from './components/vulns/VulnerabilitiesPage';
+import SiemPage from './components/siem/SiemPage';
 import OnboardingWizard from './components/onboarding/OnboardingWizard';
 import AdminPlansPanel from './components/org/AdminPlansPanel';
 
@@ -660,8 +661,8 @@ function AuthView({ onLoginSuccess }) {
         },
         {
             icon: Activity,
-            title: 'Mini SIEM',
-            desc: 'Real-time event stream & log investigation',
+            title: 'SIEM',
+            desc: 'Log ingestion, detection rules & alert triage',
         },
         {
             icon: Globe,
@@ -1011,7 +1012,7 @@ const NAV_GROUPS = [
             { id: 'assets', label: 'Assets', icon: Server },
             { id: 'scanner', label: 'Security Scanner', icon: Radar },
             { id: 'vulnerabilities', label: 'Vulnerabilities', icon: Bug },
-            { id: 'siem', label: 'Mini SIEM', icon: Activity },
+            { id: 'siem', label: 'SIEM', icon: Activity },
         ],
     },
     {
@@ -2599,12 +2600,9 @@ export default function App() {
 
                     {/* MINI SIEM */}
                     {orgCtx && can(NAV_PERMS['siem']) && activeNav === 'siem' && (
+                        <SiemPage key={orgCtx.organization.id} can={can} showToast={showToast} legacy={(
                         <div className="space-y-5">
-                            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                                <div>
-                                    <h1 className="text-xl font-semibold text-white">Mini SIEM — Security Alerts & Login Events</h1>
-                                    <p className="text-xs text-slate-400">Real-time brute-force detection alerts and authentication logs. Click any row to inspect JSON.</p>
-                                </div>
+                            <div className="flex items-center justify-end gap-3">
                                 <div className="flex items-center gap-2">
                                     <button onClick={loadSiem} className="px-3 py-2 rounded-lg bg-[#0B1120] border border-[#1E293B] text-xs text-slate-200 cursor-pointer flex items-center gap-1.5"><RefreshCw className={`w-3.5 h-3.5 ${siemLoading ? 'animate-spin' : ''}`} />Refresh</button>
                                     <button onClick={() => setSiemLive(!siemLive)} className={`px-3.5 py-2 rounded-lg text-xs font-medium flex items-center gap-2 border cursor-pointer ${siemLive ? 'bg-emerald-500/15 border-emerald-500/30 text-emerald-400' : 'bg-[#0B1120] border-[#1E293B] text-slate-300'}`}>
@@ -2674,6 +2672,7 @@ export default function App() {
                                 </div>
                             </div>
                         </div>
+                        )} />
                     )}
 
                     {/* THREAT INTELLIGENCE */}

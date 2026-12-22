@@ -24,13 +24,19 @@ class Plan:
     max_seats: int | None
     max_teams: int | None
     max_schedules: int | None = None
+    siem_events_per_day: int | None = 10_000
+    siem_retention_days: int | None = 7
+    max_ingest_keys: int | None = 3
 
 
 PLANS: dict[str, Plan] = {
-    "free": Plan("free", "Free", scans_per_month=30, max_assets=25, max_seats=5, max_teams=3, max_schedules=3),
-    "pro": Plan("pro", "Pro", scans_per_month=500, max_assets=500, max_seats=25, max_teams=25, max_schedules=50),
+    "free": Plan("free", "Free", scans_per_month=30, max_assets=25, max_seats=5, max_teams=3, max_schedules=3,
+                 siem_events_per_day=10_000, siem_retention_days=7, max_ingest_keys=3),
+    "pro": Plan("pro", "Pro", scans_per_month=500, max_assets=500, max_seats=25, max_teams=25, max_schedules=50,
+                siem_events_per_day=500_000, siem_retention_days=30, max_ingest_keys=25),
     "enterprise": Plan("enterprise", "Enterprise", scans_per_month=None, max_assets=None, max_seats=None,
-                       max_teams=None),
+                       max_teams=None, siem_events_per_day=5_000_000, siem_retention_days=90,
+                       max_ingest_keys=None),
 }
 
 DEFAULT_PLAN = "free"

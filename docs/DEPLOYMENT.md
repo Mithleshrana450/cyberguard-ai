@@ -48,6 +48,13 @@ alembic upgrade head       # applies h2a7c1e9d4b3 (idempotent column adds)
 - **Everyone is signed out once**, because old tokens in localStorage are discarded. Users sign in again.
 - Local development: `npm run dev` proxies `/api` to the backend. It uses `VITE_PROXY_TARGET`, or else your existing `VITE_API_URL`, or else `http://127.0.0.1:8000`. Open the app at `http://localhost:5173`.
 
+**Phase 4.3 migration `m7f3b6d4e9a2` (SIEM log pipeline):**
+- Creates `siem_ingest_keys`, `siem_events`, `siem_alerts` and `siem_rule_settings`. Existing tables and the CyberGuard sign-in monitoring (`login_events`, `security_alerts`) are unchanged. Tested upgrade → downgrade → upgrade on PostgreSQL 16 and SQLite. Downgrade drops the new tables (ingested logs and detections are lost).
+- No new environment variables. Retention runs in the existing hourly cron tick (`purged_siem_events` in its output): Free 7 days, Pro 30, Enterprise 90. Daily ingest caps: Free 10,000 events, Pro 500,000, Enterprise 5,000,000; ingest keys: Free 3, Pro 25.
+- `POST /siem/demo` is refused when `ENVIRONMENT=production`, so the live site never shows generated events. Keep `ENVIRONMENT=production` on Render.
+- New permissions: `siem:triage` (SOC manager, security analyst, incident responder) and `siem:manage` (SOC manager; owners and admins have every permission).
+- Storage: each event keeps its original record (≤8 KB). Neon's free tier is 0.5 GB, so watch storage if you ingest heavily.
+
 **Phase 4.1/4.2 migration `l6e2a5c3d8f1` (jobs, schedules, vulnerabilities, KEV):**
 - Creates `jobs`, `scan_schedules`, `vulnerabilities`, `vulnerability_events` and `kev_entries`. Adds `scans.technologies`, `scans.checks_run`, `scan_findings.check_id` and `scan_findings.cwe`, and the values `dns` and `fingerprint` to the PostgreSQL enum `findingcategory` (enum values are not removed on downgrade; that is harmless). Existing data is not changed. Tested upgrade → downgrade → upgrade on PostgreSQL 16 and SQLite.
 - Take a Neon snapshot first. Downgrade drops the new tables (vulnerability history is lost on rollback).
