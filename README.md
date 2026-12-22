@@ -302,6 +302,8 @@ cp .env.example .env
 
 Edit `frontend/.env`:
 ```env
+# The dev server proxies /api to this backend (the browser stays on localhost:5173,
+# so the httpOnly session cookie is first-party - same as production on Vercel).
 VITE_API_URL=http://127.0.0.1:8000
 VITE_TURNSTILE_SITE_KEY=your_cloudflare_turnstile_site_key
 ```
@@ -318,8 +320,8 @@ Open **`http://localhost:5173`** in your browser.
 
 | Layer | Host | Key Environment Variables |
 | :--- | :--- | :--- |
-| **Frontend** | **Vercel** | `VITE_API_URL`, `VITE_TURNSTILE_SITE_KEY` |
-| **Backend** | **Render** | `DATABASE_URL`, `REDIS_URL`, `SECRET_KEY`, `ENVIRONMENT=production`, `DEBUG=false`, `AI_API_KEY`, `AI_BASE_URL`, `AI_MODEL`, `VIRUS_TOTAL_API_KEY`, `TURNSTILE_SECRET_KEY`, `SMTP_SERVER`, `SMTP_PORT`, `SMTP_SENDER`, `SMTP_PASSWORD`, `FRONTEND_URL` |
+| **Frontend** | **Vercel** | `VITE_TURNSTILE_SITE_KEY` (the API is reached through the `/api` rewrite in `vercel.json`) |
+| **Backend** | **Render** | `DATABASE_URL`, `REDIS_URL`, `SECRET_KEY`, `ENVIRONMENT=production`, `DEBUG=false`, `AI_API_KEY`, `AI_BASE_URL`, `AI_MODEL`, `VIRUS_TOTAL_API_KEY`, `TURNSTILE_SECRET_KEY`, `SMTP_SERVER`, `SMTP_PORT`, `SMTP_SENDER`, `SMTP_PASSWORD`, `FRONTEND_URL`, `TRUST_PROXY_HEADERS=true`, `TRUST_VERCEL_FORWARDED_FOR=true` |
 | **Database** | **Neon (PostgreSQL)** | Pooled PostgreSQL connection string (`sslmode=require`) |
 
 > **CORS Note:** Ensure your FastAPI `CORSMiddleware` allows both `http://localhost:5173` / `5174` and your live Vercel domain (`https://cyberguard-ai-steel.vercel.app`).

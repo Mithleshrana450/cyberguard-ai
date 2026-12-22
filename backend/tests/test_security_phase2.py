@@ -1,3 +1,4 @@
+from tests.conftest import post_with_session, session_from_login
 from tests.conftest import make_verified_asset, scan_body
 """
 Phase 2 security regression tests.
@@ -34,8 +35,7 @@ def _set_role(email, role: UserRole):
 
 def _login(client, email, password="SecurePass123"):
     res = client.post("/api/v1/auth/login", json={"email": email, "password": password})
-    assert res.status_code == 200, res.text
-    return res.json()
+    return session_from_login(res)
 
 
 def _user(email, role=UserRole.VIEWER, client=None):
@@ -207,24 +207,23 @@ def test_verify_email_does_not_reveal_unknown_accounts(client):
 
 def test_refresh_rotates_and_detects_reuse(client):
     tokens = _user("rotate@example.com", client=client)
-    first = client.post("/api/v1/auth/refresh", json={"refresh_token": tokens["refresh_token"]})
-    assert first.status_code == 200
-    rotated = first.json()["refresh_token"]
-    assert rotated != tokens["refresh_token"]
+    first = post_with_session(client, "/api/v1/auth/refresh", tokens["refresh"], tokens["csrf_token"])
+    rotated = session_from_login(first)
+    assert rotated["refresh"] != tokens["refresh"] and rotated["csrf_token"] != tokens["csrf_token"]
 
     # Replaying the old token (stolen-token scenario) is rejected...
-    replay = client.post("/api/v1/auth/refresh", json={"refresh_token": tokens["refresh_token"]})
+    replay = post_with_session(client, "/api/v1/auth/refresh", tokens["refresh"], tokens["csrf_token"])
     assert replay.status_code == 401
     # ...and kills the whole family, including the legitimately rotated token.
-    after = client.post("/api/v1/auth/refresh", json={"refresh_token": rotated})
+    after = post_with_session(client, "/api/v1/auth/refresh", rotated["refresh"], rotated["csrf_token"])
     assert after.status_code == 401
 
 
 def test_logout_works_without_access_token(client):
     tokens = _user("logout@example.com", client=client)
-    r = client.post("/api/v1/auth/logout", json={"refresh_token": tokens["refresh_token"]})
+    r = post_with_session(client, "/api/v1/auth/logout", tokens["refresh"], tokens["csrf_token"])
     assert r.status_code == 204
-    assert client.post("/api/v1/auth/refresh", json={"refresh_token": tokens["refresh_token"]}).status_code == 401
+    assert post_with_session(client, "/api/v1/auth/refresh", tokens["refresh"], tokens["csrf_token"]).status_code == 401
 
 
 def test_deactivation_revokes_refresh_tokens(client):
@@ -234,7 +233,7 @@ def test_deactivation_revokes_refresh_tokens(client):
     victim_id = next(u["id"] for u in users if u["email"] == "leaver@example.com")
     r = client.patch(f"/api/v1/admin/users/{victim_id}", json={"is_active": False}, headers=_auth(admin))
     assert r.status_code == 200
-    assert client.post("/api/v1/auth/refresh", json={"refresh_token": victim["refresh_token"]}).status_code == 401
+    assert post_with_session(client, "/api/v1/auth/refresh", victim["refresh"], victim["csrf_token"]).status_code == 401
 
 
 # --------------------------------------------------------------------------

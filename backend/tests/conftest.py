@@ -200,3 +200,26 @@ def make_verified_asset(client, headers: dict, host: str = "example.com", asset_
 
 def scan_body(target_url: str, asset_id: str) -> dict:
     return {"target_url": target_url, "asset_id": asset_id, "authorization_confirmed": True}
+
+
+REFRESH_COOKIE = "cg_refresh"
+
+
+def session_from_login(response) -> dict:
+    """Login/refresh response -> {access_token, csrf_token, refresh} (refresh = raw httpOnly cookie value)."""
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert "refresh_token" not in body
+    return {**body, "refresh": response.cookies.get(REFRESH_COOKIE)}
+
+
+def post_with_session(client, path: str, refresh: str | None, csrf: str | None):
+    """POST to a cookie-authenticated auth endpoint with an explicit cookie and CSRF header."""
+    client.cookies.clear()
+    if refresh is not None:
+        client.cookies.set(REFRESH_COOKIE, refresh)
+    headers = {"X-CSRF-Token": csrf} if csrf is not None else {}
+    try:
+        return client.post(path, headers=headers)
+    finally:
+        client.cookies.clear()

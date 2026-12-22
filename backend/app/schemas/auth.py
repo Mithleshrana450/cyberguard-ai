@@ -50,13 +50,12 @@ class UserResponse(BaseModel):
 
 
 class TokenResponse(BaseModel):
+    # The refresh token is NOT in the body: it is set as an httpOnly cookie.
     access_token: str
-    refresh_token: str
     token_type: str = "bearer"
-
-
-class RefreshRequest(BaseModel):
-    refresh_token: str = Field(min_length=16, max_length=256)
+    expires_in: int
+    # Send back as the X-CSRF-Token header on /auth/refresh and /auth/logout.
+    csrf_token: str
 
 
 class VerifyEmailRequest(BaseModel):

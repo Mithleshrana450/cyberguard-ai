@@ -10,6 +10,8 @@ The topology is unchanged: Vercel (frontend), Render (API), Neon (PostgreSQL), R
 | `SECRET_KEY` (or `JWT_SECRET`) | random, ≥ 32 chars (`openssl rand -hex 32`) | **The app refuses to start otherwise.** Changing it logs everyone out. |
 | `DEBUG` | `false` | The app refuses to start if true in production. |
 | `TRUST_PROXY_HEADERS` | `true` | Render sits behind Cloudflare. Without this, every user shares one IP for brute-force detection and rate limits. |
+| `TRUST_VERCEL_FORWARDED_FOR` | `true` | **Phase 2b.** The browser now reaches the API through the Vercel `/api` rewrite, so Render sees Vercel's IP. This reads the real client IP from `X-Vercel-Forwarded-For` (a forged header is still capped per network, 10× the limit). |
+| `REFRESH_COOKIE_SAMESITE` | leave unset (`lax`) | Only set `none` if the browser must call the API cross-site (not recommended: Safari blocks third-party cookies). |
 | `CORS_ORIGINS` | `https://cyberguard-ai-steel.vercel.app` (plus any other real frontend origins) | The previous wildcard regex for `cyberguard-ai-*.vercel.app` is gone. |
 | `CORS_ORIGIN_REGEX` | empty, or a regex anchored to **your** Vercel team scope | Only if preview deployments must call the API. |
 | `DATABASE_URL` | Neon URL **with `?sslmode=require`** | Encryption in transit. |
@@ -38,6 +40,12 @@ alembic upgrade head       # applies h2a7c1e9d4b3 (idempotent column adds)
 - Assigns each existing record to its creator's organization, then makes `organization_id` NOT NULL. Existing SIEM alerts and audit log rows become platform-level (visible to platform admins only).
 - Nothing that was private becomes shared. To merge colleagues into one organization after deploy, the owner invites them from Team & Organization. Their old personal data stays in their personal organization.
 - Take a Neon snapshot first. Downgrade drops the tenancy tables and columns, so organization data created after the upgrade is lost on rollback.
+
+**Phase 2b (httpOnly session cookie, no migration):**
+- `frontend/vercel.json` now rewrites `/api/*` to `https://cyberguard-ai-mtey.onrender.com/api/*`, and the production frontend always calls the API on its own origin. **If the Render URL changes, update this rewrite.** `VITE_API_URL` in Vercel is no longer used in production and can be left or removed.
+- On Render, set `TRUST_VERCEL_FORWARDED_FOR=true` (see the table above) **before or with** this deploy.
+- **Everyone is signed out once**, because old tokens in localStorage are discarded. Users sign in again.
+- Local development: `npm run dev` proxies `/api` to the backend. It uses `VITE_PROXY_TARGET`, or else your existing `VITE_API_URL`, or else `http://127.0.0.1:8000`. Open the app at `http://localhost:5173`.
 
 **Phase 3.3b migration `k5d1f4b2c9e7` (teams, plans):**
 - Creates `teams` and `team_members`. Sets any unknown `organizations.plan` value to `free`.

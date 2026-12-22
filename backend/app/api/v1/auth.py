@@ -11,19 +11,26 @@ lives in app/services/auth_service.py. This is the "thin routes, fat
 services" pattern mentioned in the architecture doc.
 """
 
-from fastapi import APIRouter, Depends, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from sqlalchemy.orm import Session
 
+from app.core.config import settings
 from app.core.deps import get_current_user
 from app.core.rate_limit import get_client_ip, rate_limit
 from app.core.redis_client import get_redis
+from app.core.session_cookie import (
+    clear_refresh_cookie,
+    csrf_token_for,
+    read_refresh_cookie,
+    require_csrf,
+    set_refresh_cookie,
+)
 from app.core.turnstile import verify_turnstile_token
 from app.db.session import get_db
 from app.models.user import User
 from app.schemas.auth import (
     ForgotPasswordRequest,
     MessageResponse,
-    RefreshRequest,
     ResendVerificationRequest,
     ResetPasswordRequest,
     TokenResponse,
@@ -85,8 +92,27 @@ def reset_password(payload: ResetPasswordRequest, db: Session = Depends(get_db))
     return MessageResponse(message="Password updated successfully. You may now sign in.")
 
 
+def _session_response(response: Response, tokens: dict) -> TokenResponse:
+    """Move the refresh token into the httpOnly cookie; the body never carries it."""
+    raw_refresh = tokens["refresh_token"]
+    set_refresh_cookie(response, raw_refresh)
+    response.headers["Cache-Control"] = "no-store"
+    return TokenResponse(
+        access_token=tokens["access_token"],
+        token_type="bearer",
+        expires_in=settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60,
+        csrf_token=csrf_token_for(raw_refresh),
+    )
+
+
 @router.post("/login", response_model=TokenResponse, dependencies=[_RL_LOGIN])
-def login(payload: UserLogin, request: Request, db: Session = Depends(get_db), redis_client=Depends(get_redis)):
+def login(
+    payload: UserLogin,
+    request: Request,
+    response: Response,
+    db: Session = Depends(get_db),
+    redis_client=Depends(get_redis),
+):
     # Behind Render/Cloudflare set TRUST_PROXY_HEADERS=true so the real
     # client IP (not the proxy's) feeds brute-force detection.
     ip_address = get_client_ip(request)
@@ -94,22 +120,37 @@ def login(payload: UserLogin, request: Request, db: Session = Depends(get_db), r
     tokens = auth_service.authenticate_and_issue_tokens(
         db, payload.email, payload.password, ip_address, redis_client
     )
-    return tokens
+    return _session_response(response, tokens)
 
 
 @router.post("/refresh", response_model=TokenResponse, dependencies=[_RL_REFRESH])
-def refresh(payload: RefreshRequest, db: Session = Depends(get_db)):
-    tokens = auth_service.refresh_access_token(db, payload.refresh_token)
-    return tokens
+def refresh(request: Request, response: Response, db: Session = Depends(get_db)):
+    raw = read_refresh_cookie(request)
+    if raw is None:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "No active session.")
+    require_csrf(request, raw)
+    try:
+        tokens = auth_service.refresh_access_token(db, raw)
+    except HTTPException as exc:
+        if exc.status_code == status.HTTP_401_UNAUTHORIZED:
+            # Return the error WITH a cookie deletion so a dead token is not resent forever.
+            clear_refresh_cookie(response)
+            raise HTTPException(exc.status_code, exc.detail, headers={"set-cookie": response.headers["set-cookie"]})
+        raise
+    return _session_response(response, tokens)
 
 
 @router.post("/logout", status_code=status.HTTP_204_NO_CONTENT, dependencies=[_RL_REFRESH])
-def logout(payload: RefreshRequest, db: Session = Depends(get_db)):
-    # Possession of the refresh token is sufficient proof to revoke it - it
-    # is the credential being revoked. Previously a valid ACCESS token was
-    # also required, so users whose access token had expired could never
-    # actually revoke their session server-side.
-    auth_service.revoke_refresh_token(db, payload.refresh_token)
+def logout(request: Request, response: Response, db: Session = Depends(get_db)):
+    # The cookie (plus its CSRF token) is sufficient proof to revoke the session,
+    # even when the access token has already expired.
+    raw = read_refresh_cookie(request)
+    if raw is not None:
+        require_csrf(request, raw)
+        auth_service.revoke_refresh_token(db, raw)
+    clear_refresh_cookie(response)
+    response.status_code = status.HTTP_204_NO_CONTENT
+    return response
 
 
 @router.get("/me", response_model=UserResponse)

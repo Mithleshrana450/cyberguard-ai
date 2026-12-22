@@ -1,15 +1,39 @@
 // frontend/src/api.js
-const rawApiBase =
-    import.meta.env.VITE_API_BASE_URL ||
-    import.meta.env.VITE_API_URL ||
-    'http://127.0.0.1:8000';
-const API_BASE = rawApiBase.replace(/\/+$/, '').replace(/\/api\/v1$/, '');
+//
+// Session model (Phase 2b, CG-08):
+//   * The REFRESH token lives only in an httpOnly cookie set by the backend.
+//     JavaScript can never read it, so an XSS payload cannot steal a session.
+//   * The ACCESS token (15 min) is kept in memory only. After a page reload
+//     the session is restored with one /auth/refresh call.
+//   * Refresh/logout send the X-CSRF-Token header. The CSRF token is useless
+//     without the cookie, so it may be kept in localStorage (shared by tabs).
+//
+// The API is always reached on the page's own origin (/api/...): through the
+// Vercel rewrite in production (vercel.json) and the Vite proxy in development
+// (vite.config.ts, which uses VITE_API_URL as its target). The refresh cookie
+// is therefore first-party in every browser. Set VITE_API_SAME_ORIGIN=false
+// only to call a cross-site API URL directly (needs REFRESH_COOKIE_SAMESITE=none).
+const configuredApiBase = import.meta.env.VITE_API_BASE_URL || import.meta.env.VITE_API_URL || '';
+const useSameOrigin = import.meta.env.VITE_API_SAME_ORIGIN !== 'false';
+const API_BASE = useSameOrigin ? '' : configuredApiBase.replace(/\/+$/, '').replace(/\/api\/v1$/, '');
 
+// Kept for compatibility with older imports; tokens are no longer stored under these keys.
 export const TOKEN_KEY = 'cyberguard_token';
 export const REFRESH_TOKEN_KEY = 'cyberguard_refresh_token';
+const CSRF_KEY = 'cyberguard_csrf';
 // Selected organization (tenant). Only a hint: the backend validates the
 // user's membership on every request and rejects anything else with 403.
 export const ORG_KEY = 'cyberguard_org_id';
+
+// One-time cleanup of tokens stored by earlier versions (they were readable by JS).
+try {
+    localStorage.removeItem(TOKEN_KEY);
+    localStorage.removeItem(REFRESH_TOKEN_KEY);
+} catch {
+    /* storage unavailable */
+}
+
+let accessToken = null;
 
 export function getActiveOrgId() {
     return localStorage.getItem(ORG_KEY) || '';
@@ -35,34 +59,51 @@ function formatApiError(data, status) {
     return `Request failed (${status})`;
 }
 
+function setSession(data) {
+    accessToken = data.access_token;
+    localStorage.setItem(CSRF_KEY, data.csrf_token);
+}
+
+export function hasStoredSession() {
+    return Boolean(localStorage.getItem(CSRF_KEY));
+}
+
 export function clearAuthTokens() {
-    localStorage.removeItem(TOKEN_KEY);
-    localStorage.removeItem(REFRESH_TOKEN_KEY);
+    accessToken = null;
+    localStorage.removeItem(CSRF_KEY);
     localStorage.removeItem(ORG_KEY);
 }
 
 // Refresh tokens are ROTATED by the backend and re-using an old one revokes
-// the whole session (theft detection). When several requests hit 401 at the
-// same time they must share ONE refresh call, otherwise the 2nd call would
-// present an already-rotated token and log the user out.
+// the whole session (theft detection). Concurrent 401s in this tab share ONE
+// refresh call, and tabs serialize through a Web Lock so two tabs never
+// present the same (already rotated) cookie.
 let inflightRefresh = null;
 
-function refreshTokensOnce(refreshToken) {
+async function doRefresh() {
+    const csrf = localStorage.getItem(CSRF_KEY); // read inside the lock: another tab may have rotated it
+    if (!csrf) return false;
+    const res = await fetch(`${API_BASE}/api/v1/auth/refresh`, {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'X-CSRF-Token': csrf },
+    });
+    if (!res.ok) {
+        if (res.status === 401 || res.status === 403) clearAuthTokens();
+        return false;
+    }
+    setSession(await res.json());
+    return true;
+}
+
+function refreshSessionOnce() {
     if (!inflightRefresh) {
         inflightRefresh = (async () => {
             try {
-                const res = await fetch(`${API_BASE}/api/v1/auth/refresh`, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ refresh_token: refreshToken }),
-                });
-                if (!res.ok) return false;
-                const data = await res.json();
-                localStorage.setItem(TOKEN_KEY, data.access_token);
-                if (data.refresh_token) {
-                    localStorage.setItem(REFRESH_TOKEN_KEY, data.refresh_token);
+                if (typeof navigator !== 'undefined' && navigator.locks?.request) {
+                    return await navigator.locks.request('cyberguard-auth-refresh', doRefresh);
                 }
-                return true;
+                return await doRefresh();
             } catch {
                 return false;
             } finally {
@@ -75,10 +116,18 @@ function refreshTokensOnce(refreshToken) {
     return inflightRefresh;
 }
 
+const AUTH_PATHS = ['/api/v1/auth/login', '/api/v1/auth/register', '/api/v1/auth/refresh', '/api/v1/auth/logout'];
+
 async function fetchWithAuth(endpoint, options = {}) {
-    const token = localStorage.getItem(TOKEN_KEY);
+    const isAuthEndpoint = AUTH_PATHS.some((p) => endpoint.startsWith(p));
+    // After a reload the access token is gone: restore it before the first API call.
+    if (!accessToken && !isAuthEndpoint && hasStoredSession()) {
+        await refreshSessionOnce();
+    }
+    const token = accessToken;
     const orgId = getActiveOrgId();
     const isFormData = typeof FormData !== 'undefined' && options.body instanceof FormData;
+    const { _retried, ...fetchOptions } = options;
     const headers = {
         ...(isFormData ? {} : { 'Content-Type': 'application/json' }),
         ...(token ? { Authorization: `Bearer ${token}` } : {}),
@@ -89,43 +138,25 @@ async function fetchWithAuth(endpoint, options = {}) {
     let response;
     try {
         response = await fetch(`${API_BASE}${endpoint}`, {
-            ...options,
+            ...fetchOptions,
+            ...(isAuthEndpoint ? { credentials: 'include' } : {}),
             headers,
         });
     } catch {
-        const isLocalTarget = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(API_BASE);
-        const isRemotePage =
-            typeof window !== 'undefined' &&
-            !/^(localhost|127\.0\.0\.1)$/i.test(window.location.hostname);
-
-        if (isLocalTarget && isRemotePage) {
-            const err = new Error(
-                'Backend API URL is not configured for this deployment. Set VITE_API_BASE_URL (or VITE_API_URL) in Vercel and redeploy.'
-            );
-            err.status = 0;
-            throw err;
-        }
         const err = new Error(
-            `Unable to reach backend server (${API_BASE}). If hosted on Render free tier, wait ~30s for wake-up and try again.`
+            'Unable to reach the CyberGuard backend. If it is hosted on the Render free tier, wait about 30 seconds for it to wake up and try again.'
         );
         err.status = 0;
         throw err;
     }
 
-    if (response.status === 401) {
-        const refreshToken = localStorage.getItem(REFRESH_TOKEN_KEY);
-        const isAuthEndpoint =
-            endpoint.startsWith('/api/v1/auth/login') ||
-            endpoint.startsWith('/api/v1/auth/register') ||
-            endpoint.startsWith('/api/v1/auth/refresh');
-
-        if (!isAuthEndpoint && refreshToken && !options._retried) {
-            const refreshed = await refreshTokensOnce(refreshToken);
+    if (response.status === 401 && !isAuthEndpoint) {
+        if (!_retried && hasStoredSession()) {
+            const refreshed = await refreshSessionOnce();
             if (refreshed) {
                 return fetchWithAuth(endpoint, { ...options, _retried: true });
             }
         }
-
         clearAuthTokens();
         window.dispatchEvent(new Event('auth-logout'));
     }
@@ -176,10 +207,7 @@ export async function loginUser(email, password, turnstileToken = '') {
             ...(turnstileToken ? { turnstile_token: turnstileToken } : {}),
         }),
     });
-    localStorage.setItem(TOKEN_KEY, tokens.access_token);
-    if (tokens.refresh_token) {
-        localStorage.setItem(REFRESH_TOKEN_KEY, tokens.refresh_token);
-    }
+    setSession(tokens);
     return fetchCurrentUser();
 }
 
@@ -228,20 +256,29 @@ export async function fetchCurrentUser() {
     return apiRequest('/api/v1/auth/me', { method: 'GET' });
 }
 
-export async function logoutUser() {
-    const refreshToken = localStorage.getItem(REFRESH_TOKEN_KEY);
+/** Restore a session after a page load from the httpOnly cookie. Returns the user or null. */
+export async function restoreSession() {
+    if (!hasStoredSession()) return null;
+    if (!(await refreshSessionOnce())) return null;
     try {
-        if (refreshToken) {
-            // The refresh token alone is enough to revoke the session server-side,
-            // even when the access token has already expired.
-            await fetch(`${API_BASE}/api/v1/auth/logout`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ refresh_token: refreshToken }),
-            });
-        }
+        return await fetchCurrentUser();
     } catch {
-        // Network failure: still clear local credentials below.
+        return null;
+    }
+}
+
+export async function logoutUser() {
+    const csrf = localStorage.getItem(CSRF_KEY);
+    try {
+        // The cookie plus its CSRF token revoke the session server-side,
+        // even when the access token has already expired.
+        await fetch(`${API_BASE}/api/v1/auth/logout`, {
+            method: 'POST',
+            credentials: 'include',
+            headers: csrf ? { 'X-CSRF-Token': csrf } : {},
+        });
+    } catch {
+        // Network failure: still clear local state below.
     } finally {
         clearAuthTokens();
     }

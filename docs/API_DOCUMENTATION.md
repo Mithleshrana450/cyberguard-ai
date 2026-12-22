@@ -26,12 +26,14 @@ This reference was generated from the running app's OpenAPI schema on branch `ph
 | POST | `/auth/resend-verification` | public | 10/15 min | 60 s cooldown, max 5 per 15 min per email. |
 | POST | `/auth/forgot-password` | public | 10/15 min | Always 200 (anti-enumeration). |
 | POST | `/auth/reset-password` | public | 20/15 min | **5 wrong attempts burn the code.** Success revokes all sessions. |
-| POST | `/auth/login` | public | 20/5 min | Returns `{access_token, refresh_token, token_type}`. |
-| POST | `/auth/refresh` | public | 60/5 min | **Rotation:** returns a **new** `refresh_token`; the old one is revoked. **Replaying a revoked token revokes the whole session family** (401). Clients must store the new token and serialise concurrent refreshes. |
-| POST | `/auth/logout` | public | 60/5 min | **No access token required** any more. Body `{refresh_token}` revokes that session family. 204. |
+| POST | `/auth/login` | public | 20/5 min | **Phase 2b:** returns `{access_token, token_type, expires_in, csrf_token}` and sets the refresh token as the `cg_refresh` cookie (`HttpOnly`, `SameSite=Lax`, `Path=/api/v1/auth`, `Secure` in production). The body never contains the refresh token. `Cache-Control: no-store`. |
+| POST | `/auth/refresh` | cookie + `X-CSRF-Token` | 60/5 min | No body. No cookie → 401. Missing or wrong CSRF header → 403 (the session is not consumed). **Rotation:** sets a new cookie and returns a new `csrf_token`; the old token is revoked. **Replaying a revoked token revokes the whole session family** (401, and the cookie is cleared). Send `credentials: 'include'` when calling cross-origin. |
+| POST | `/auth/logout` | cookie + `X-CSRF-Token` | 60/5 min | Revokes the session family and clears the cookie. No access token needed; without a cookie it just returns 204. |
 | GET | `/auth/me` | auth | — | Current user. |
 
-The same auth routes are also mounted at `/api/auth/*` for backward compatibility. They are not shown in the schema.
+The same auth routes are also mounted at `/api/auth/*` for backward compatibility. They are not shown in the schema. The refresh cookie is scoped to `/api/v1/auth`, so cookie-based refresh/logout only works on the `/api/v1` paths.
+
+**Rate limits added in Phase 2b:** `POST /phishing/analyze-url` and `/phishing/analyze-email` 30 per 5 min (shared); `POST /incidents` 30 per 10 min; `PATCH /incidents/{id}` and `POST /incidents/{id}/notes` 120 per 10 min (shared); `POST /forensics/analyses/{id}/verify` 30 per 10 min.
 
 ## Dashboard & analytics
 
