@@ -63,6 +63,8 @@ class Settings(BaseSettings):
     ABUSEIPDB_API_KEY: str = ""
     OTX_API_KEY: str = ""
     URLHAUS_AUTH_KEY: str = ""
+    # Endpoint agent (Phase 4.5): where users download the agent from (shown in the UI).
+    AGENT_DOWNLOAD_URL: str = "https://github.com/Mithleshrana450/cyberguard-ai/tree/main/agent"
 
     # --- AI Security Assistant / Phishing Detection (Groq / OpenAI-compatible) ---
     # Uses Groq by default; falls back to OPENAI_API_KEY only if AI_API_KEY is unset.

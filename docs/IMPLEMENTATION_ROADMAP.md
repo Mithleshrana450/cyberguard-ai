@@ -59,7 +59,7 @@ Effort estimates assume one experienced engineer. "Ext." marks work that needs a
 - Risk score = f(criticality, open findings by severity, exposure, age), recomputed by a worker.
 
 ## Phase 4 — Real security workflows (est. 6–8 weeks)
-**Status:** 4.1 and the core of 4.2 are ✅ done and live (PR #5). 4.3 ✅ live (PR #6). 4.4 ✅ on branch `phase4/threat-intel`. See "Delivered in 4.1/4.2", "Delivered in 4.3" and "Delivered in 4.4" below.
+**Status:** 4.1 and the core of 4.2 are ✅ done and live (PR #5). 4.3 ✅ live (PR #6). 4.4 ✅ live (PR #7). 4.5 ✅ on branch `phase4/endpoint-agent`. See "Delivered in 4.1/4.2", "Delivered in 4.3", "Delivered in 4.4" and "Delivered in 4.5" below.
 
 **4.1 Worker platform:** RQ worker service, `jobs` table, progress API/SSE, scheduler, Render worker deploy.
 
@@ -80,7 +80,23 @@ Effort estimates assume one experienced engineer. "Ext." marks work that needs a
 **Delivered in 4.3 (branch `phase4/siem`):** per-org ingest keys (hashed, revocable, plan-limited), `POST /siem/ingest` (JSON batch, text/plain and NDJSON lines; 500 events / 1 MB; per-key rate limit; daily plan cap), normalizers for generic JSON, Linux auth.log, Windows Security JSON and CloudTrail, a declarative rule engine (match, threshold, distinct-count, sequence, IOC) with 8 built-in rules mapped to MITRE ATT&CK, alert dedup/suppression, triage workflow with audit log, escalation to incidents, log search, per-org rule enable/disable, plan-based retention in the cron tick, and a DEMO DATA seeder refused in production.
 
 **Delivered in 4.4 (branch `phase4/threat-intel`):** provider adapters for VirusTotal, AbuseIPDB, AlienVault OTX and URLhaus (each optional; unconfigured or failing providers are reported, never guessed), parallel queries with a per-provider 1 h cache, combined score/verdict/confidence based on provider agreement, a per-organization indicator store (types ip/domain/url/hash, verdict incl. allowlist, tags, watchlist, expiry by type, SIEM sighting counts, recheck), bulk import with defanged values, CSV export, plan limit, audit log, and the SIEM `ioc_match` rule now driven by the store (subdomain matching; malicious = high, watchlist = medium). Not done: campaigns, NVD enrichment, scheduled feed pulls (e.g. URLhaus/OTX subscriptions), ASN/geo context.
-Not built (yet): syslog relay (needs a public TCP/UDP host), table partitioning (plain indexed table for now), YAML-authored custom rules (built-in rules are reviewed in code), impossible travel (needs a GeoIP licence), malware hash match beyond the org's own intel lookups, SSE streaming (the UI polls every 30 s when auto-refresh is on), a packaged log-shipping agent (use curl/cron or Fluent Bit/Vector HTTP output).
+**Delivered in 4.5 (branch `phase4/endpoint-agent`):**
+- Enrolment tokens: expiry, use limit, revocable, hashed.
+- Each device exchanges a token for its own credential. It is shown once and stored hashed, and re-enrolment is keyed on a hashed machine ID.
+- Heartbeat with health metrics, a daily software inventory, and OS security events forwarded into the existing SIEM pipeline, linked to the device.
+- Device revoke and delete. Deleting keeps the events as evidence.
+- Plan limit on devices, the `endpoints:read` and `endpoints:manage` permissions, and an audit log.
+- An `endpoint_offline` SIEM rule checked by the cron tick.
+- An Endpoints page with device detail and token management.
+- The agent (`agent/`): Python 3.9+ standard library only. It runs as a systemd service under an unprivileged hardened user, or as a SYSTEM scheduled task on Windows. Sources: auth.log/secure or the journal on Linux; the Windows Security log (sign-ins, accounts, privileged groups, log clearing; process creation only if turned on). It refuses plain HTTP to remote servers and never runs server commands.
+
+Deviations from the plan below:
+- Credentials are bearer tokens stored hashed, not mTLS or device JWTs. The Render/Vercel edge terminates TLS, so client certificates would not reach the app.
+- There is no Windows service binary or code signing; it is a scheduled task plus Python, so SmartScreen may warn.
+- There is no macOS log source (health and inventory only).
+- Version management: the reported version is shown, but there are no automatic updates.
+
+Not built (yet): syslog relay (needs a public TCP/UDP host), table partitioning (plain indexed table for now), YAML-authored custom rules (built-in rules are reviewed in code), impossible travel (needs a GeoIP licence), malware hash match beyond the org's own intel lookups, SSE streaming (the UI polls every 30 s when auto-refresh is on). For hosts without the endpoint agent (4.5), ship logs with curl/cron or Fluent Bit/Vector HTTP output.
 
 **4.4 Threat intelligence:** provider adapters for VirusTotal (existing), AbuseIPDB (Ext. key), URLhaus (free), AlienVault OTX (Ext. key), NVD, CISA KEV. Normalized IOC store, confidence scoring (provider agreement × recency), tags, watchlists, campaigns, expiry/freshness.
 
@@ -136,6 +152,7 @@ Not built (yet): syslog relay (needs a public TCP/UDP host), table partitioning 
 ## Exact next step after this delivery
 **Phase 4.1 + 4.2 ✅** on branch `phase4/vuln-management`: background scan jobs with progress, scheduled scans (cron tick), DNS/TLS/fingerprint checks, and vulnerability management (dedup, workflow, SLA, retest/verify, KEV, export).
 **Phase 4.3 ✅** live (PR #6): SIEM log ingestion, normalization, detection rules and alert triage.
-**Phase 4.4 ✅** on branch `phase4/threat-intel`: multi-provider threat intelligence and the indicator store feeding SIEM detection.
-1. Merge `phase4/threat-intel` (migration `n8a4c7e5f0b3`; take a Neon snapshot first). Optionally add `ABUSEIPDB_API_KEY`, `OTX_API_KEY` and `URLHAUS_AUTH_KEY` on Render.
-2. **Phase 4.5:** endpoint monitoring agent (enrolment, heartbeat, inventory, OS security events → SIEM ingest).
+**Phase 4.4 ✅** live (PR #7): multi-provider threat intelligence and the indicator store feeding SIEM detection.
+**Phase 4.5 ✅** on branch `phase4/endpoint-agent`: endpoint monitoring (server) and the Python agent.
+1. Merge `phase4/endpoint-agent` (migration `o9b5d8f6a1c4`; take a Neon snapshot first). No new environment variables are needed. Then enrol one real machine from Endpoints → Enrol devices.
+2. **Phase 4.6:** network monitoring (collector mode for the agent: availability, latency, SNMP, flow and firewall syslog).

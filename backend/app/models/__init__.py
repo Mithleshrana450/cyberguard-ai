@@ -16,3 +16,4 @@ from app.models.asset import Asset, AssetVerification, AssetHistory, AssetType  
 from app.models.job import Job, JobKind, JobStatus, ScanSchedule, ScheduleFrequency  # noqa: F401
 from app.models.vulnerability import KevEntry, Vulnerability, VulnerabilityEvent, VulnSource, VulnStatus  # noqa: F401
 from app.models.siem import SiemAlert, SiemAlertStatus, SiemEvent, SiemIngestKey, SiemRuleSetting  # noqa: F401
+from app.models.endpoint import Device, DeviceSoftware, EnrollmentToken  # noqa: F401

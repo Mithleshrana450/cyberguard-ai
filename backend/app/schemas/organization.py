@@ -176,6 +176,7 @@ class UsageLimits(BaseModel):
     siem_retention_days: int | None = None
     ingest_keys: int | None = None
     iocs: int | None = None
+    devices: int | None = None
 
 
 class UsageCounts(BaseModel):
@@ -189,6 +190,7 @@ class UsageCounts(BaseModel):
     siem_events_today: int = 0
     ingest_keys: int = 0
     iocs: int = 0
+    devices: int = 0
 
 
 class UsageResponse(BaseModel):

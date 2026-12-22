@@ -48,6 +48,13 @@ alembic upgrade head       # applies h2a7c1e9d4b3 (idempotent column adds)
 - **Everyone is signed out once**, because old tokens in localStorage are discarded. Users sign in again.
 - Local development: `npm run dev` proxies `/api` to the backend. It uses `VITE_PROXY_TARGET`, or else your existing `VITE_API_URL`, or else `http://127.0.0.1:8000`. Open the app at `http://localhost:5173`.
 
+**Phase 4.5 migration `o9b5d8f6a1c4` (endpoint monitoring):**
+- Creates `endpoint_enrollment_tokens`, `endpoint_devices` and `endpoint_software`, and adds a nullable `siem_events.device_id` (FK, `SET NULL`). Existing events are unchanged. Tested upgrade → downgrade → upgrade on PostgreSQL 16 (with an existing SIEM event) and on SQLite. Downgrade drops the new tables: enrolled devices would have to enrol again.
+- **No new required environment variables.** `AGENT_DOWNLOAD_URL` is optional; it is the link shown next to new tokens and defaults to the repository's `agent/` folder.
+- Agents connect to the **backend URL** shown in the install command, which is the frontend origin because Vercel rewrites `/api/*` to Render. They need HTTPS; plain HTTP is accepted only for `localhost`.
+- The offline check runs in the existing hourly cron tick, so an "Endpoint stopped reporting" alert can arrive up to about an hour after the device's offline threshold.
+- New permissions: `endpoints:read` (SOC manager, security analyst, auditor, incident responder) and `endpoints:manage` (SOC manager; owners and admins have every permission). Device limit: Free 10, Pro 250, Enterprise unlimited. Re-enrolling the same machine does not count again.
+
 **Phase 4.4 migration `n8a4c7e5f0b3` (threat-intelligence providers and indicator store):**
 - Adds `score`, `confidence` and `providers` to `threat_lookups` and creates `iocs`. Backfill: the latest lookup of each indicator in each organization that was rated malicious becomes an indicator (source "lookup"). Tested upgrade → downgrade → upgrade, with backfill, on PostgreSQL 16 and SQLite. Take a Neon snapshot first; downgrade drops `iocs` (analyst-added indicators are lost).
 - **New optional environment variables on Render** (server only, never in Vercel). Each adds a provider; leave unset to skip it. The page shows which are configured, and an unconfigured provider is reported as such, never guessed:
