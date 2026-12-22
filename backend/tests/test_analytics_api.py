@@ -1,3 +1,4 @@
+from tests.conftest import make_verified_asset, scan_body
 from tests.conftest import set_org_role
 from unittest.mock import MagicMock, patch
 
@@ -71,7 +72,8 @@ def test_analytics_reflects_real_scan_data_end_to_end(mock_tls, mock_get, client
     admin_token = _get_admin_token(client)
     headers = {"Authorization": f"Bearer {admin_token}"}
 
-    client.post("/api/v1/scanner/scans", json={"target_url": "https://example.com"}, headers=headers)
+    asset_id = make_verified_asset(client, headers)
+    client.post("/api/v1/scanner/scans", json=scan_body("https://example.com", asset_id), headers=headers)
 
     response = client.get("/api/v1/analytics/summary", headers=headers)
     data = response.json()

@@ -44,7 +44,7 @@ The same auth routes are also mounted at `/api/auth/*` for backward compatibilit
 
 | Method | Path | Access | RL | Notes |
 |---|---|---|---|---|
-| POST | `/scanner/scans` | auth | 10/10 min | `{target_url}`. **SSRF guard:** http/https only; ports 80/443/8080/8443; no embedded credentials; every resolved IP must be public; redirects re-validated (max 5). Invalid or blocked target → **422** with the reason. A redirect into an internal address mid-scan gives a scan with `status=failed`, `error_message="Blocked: …"`. |
+| POST | `/scanner/scans` | `scans:run` | 10/10 min | `{target_url, asset_id, authorization_confirmed}`. **Asset gate (Phase 3.4):** missing `asset_id` or `authorization_confirmed != true` → **400**; asset of another org or unknown → **404**; asset inactive, unverified, verification older than 90 days, or target host not covered → **403**. A DNS-verified `domain` covers its subdomains; HTTP-file verification covers the exact host only. Redirects off the asset host are not followed (scan `status=failed`). **SSRF guard:** http/https only; ports 80/443/8080/8443; no embedded credentials; every resolved IP must be public; redirects re-validated (max 5). Invalid or blocked target → **422** with the reason. A redirect into an internal address mid-scan gives a scan with `status=failed`, `error_message="Blocked: …"`. |
 | GET | `/scanner/scans?limit=1..200` | auth | — | Own scans only. |
 | GET | `/scanner/scans/{id}` | auth | — | Own scans only; others → 404. |
 
@@ -122,6 +122,21 @@ The same auth routes are also mounted at `/api/auth/*` for backward compatibilit
 | GET | `/admin/audit-logs` | admin | Latest 100. |
 | GET | `/admin/settings` | admin | — |
 | PATCH | `/admin/settings/{key}` | admin | Audited. |
+
+## Assets (Phase 3.4)
+All scoped to the current organization (`X-Organization-Id`); other organizations' assets → 404. Read: `assets:read` (every role). Write: `assets:manage` (owner, admin, soc_manager, security_analyst, vulnerability_manager).
+
+| Method | Path | Perm | Notes |
+|---|---|---|---|
+| GET | `/assets?asset_type=&verification=&status=&q=&limit=` | read | List with filters and search. `risk_score` is `null` until a scan completes. |
+| POST | `/assets` | manage | `{asset_type, identifier, name?, environment?, criticality 1–5, tags?, description?, department_id?, owner_user_id?}`. Identifier is normalized (IDNA, canonical IP/CIDR, URL for web apps/APIs). Duplicate → 409. |
+| POST | `/assets/import?dry_run=true\|false` | manage | CSV upload, ≤ 256 KB, ≤ 500 rows; columns `asset_type, identifier` required. Returns `{created, errors:[{row, error}]}`. 20/hour. |
+| GET / PATCH / DELETE | `/assets/{id}` | read / manage / manage | Changing `identifier` or `asset_type` resets verification. Delete keeps past scans (`asset_id` set to null). |
+| GET | `/assets/{id}/history` | read | Asset change history. |
+| GET | `/assets/{id}/verification` | read | Asset plus the pending challenge with instructions. |
+| POST | `/assets/{id}/verification` | manage | `{method: dns_txt\|http_file}`. Creates a 7-day challenge; supersedes older ones. DNS only for host types; IPs use HTTP file. |
+| POST | `/assets/{id}/verification/check` | manage | Checks the DNS TXT record / `.well-known` file (redirects never followed). Returns `{verified, asset, challenge}`. 30 per 10 min; max 20 checks per challenge (then 429). |
+| DELETE | `/assets/{id}/verification` | manage | Revoke verification (blocks scanning). |
 
 ## Organizations (Phase 3)
 

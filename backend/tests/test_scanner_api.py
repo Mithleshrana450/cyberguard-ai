@@ -1,3 +1,4 @@
+from tests.conftest import make_verified_asset, scan_body
 """
 Scanner API tests.
 
@@ -55,10 +56,12 @@ def test_create_scan_returns_findings_for_missing_headers(mock_tls, mock_get, cl
     ]
 
     token = _get_access_token(client)
+    headers = {"Authorization": f"Bearer {token}"}
+    asset_id = make_verified_asset(client, headers)
     response = client.post(
         "/api/v1/scanner/scans",
-        json={"target_url": "https://example.com"},
-        headers={"Authorization": f"Bearer {token}"},
+        json=scan_body("https://example.com", asset_id),
+        headers=headers,
     )
 
     assert response.status_code == 201
@@ -87,10 +90,12 @@ def test_create_scan_perfect_score_with_all_headers_present(mock_tls, mock_get, 
     ]
 
     token = _get_access_token(client)
+    headers = {"Authorization": f"Bearer {token}"}
+    asset_id = make_verified_asset(client, headers)
     response = client.post(
         "/api/v1/scanner/scans",
-        json={"target_url": "https://example.com"},
-        headers={"Authorization": f"Bearer {token}"},
+        json=scan_body("https://example.com", asset_id),
+        headers=headers,
     )
 
     assert response.status_code == 201

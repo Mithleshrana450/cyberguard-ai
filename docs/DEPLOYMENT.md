@@ -39,6 +39,12 @@ alembic upgrade head       # applies h2a7c1e9d4b3 (idempotent column adds)
 - Nothing that was private becomes shared. To merge colleagues into one organization after deploy, the owner invites them from Team & Organization. Their old personal data stays in their personal organization.
 - Take a Neon snapshot first. Downgrade drops the tenancy tables and columns, so organization data created after the upgrade is lost on rollback.
 
+**Phase 3.4 migration `j4c9e3a1b7d8` (Asset Intelligence):**
+- Creates `assets`, `asset_verifications` and `asset_history`, and adds a nullable `scans.asset_id` (FK, `ON DELETE SET NULL`). Existing scans keep `asset_id = NULL` and remain visible.
+- Adds the `dnspython` requirement (DNS TXT ownership checks). Render installs it from `requirements.txt`.
+- **Behaviour change:** after deploy, a scan only runs against a verified asset. Users must add their domain under **Assets** and verify it (DNS TXT record `_cyberguard-verification.<host>` or file `/.well-known/cyberguard-verification.txt`) before scanning. Tell existing users before deploying.
+- The backend must be able to make outbound DNS queries (Render can). Downgrade drops the asset tables and `scans.asset_id`.
+
 Since Phase 2, `create_all()` runs **only** for SQLite local development. PostgreSQL schema changes happen exclusively through Alembic.
 
 **Side effect:** users who registered but never verified must click "resend code". Their old plaintext codes are cleared because codes are now stored hashed.

@@ -29,6 +29,7 @@ Severity uses impact × exploitability for **any self-registered user**. Registr
 | CG-21 | Info | Audit log covers only 2 action types; no tenant scope | ✅ Tenant-scoped audit log for org, member, invitation, department and report-export events (Phase 3.1); module-level events in Phase 4 |
 | CG-22 | Info | No dependency scanning / CI | CI added in Phase 2 (pytest, Postgres migration check, bandit, pip-audit, npm audit); audits are report-only until pinned deps are upgraded |
 | CG-23 | Medium | `users.reset_code`/`reset_expires_at` existed only via a startup `ALTER TABLE`, never via a migration, so an Alembic-only Postgres would break password reset | Fixed in Phase 2 (migration `h2a7c1e9d4b3`) |
+| CG-24 | High | Any member with `scans:run` could scan **any public host** (SSRF was blocked, but third-party targets were not), so the platform could be used to probe sites the organization does not own | ✅ Fixed in Phase 3.4: a scan needs a **verified, active asset** of the caller's organization (DNS TXT or HTTP-file proof, < 90 days old), the target host must be covered by it, and the user must tick an explicit authorization confirmation. Redirects to hosts outside the asset are not followed. Every scan start is audit-logged with the asset and confirmation. |
 
 ---
 
