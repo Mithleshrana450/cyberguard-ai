@@ -1,7 +1,9 @@
 import uuid
 from datetime import datetime
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 
 from app.models.organization import MemberStatus, OrgRole
 
@@ -11,13 +13,35 @@ class OrganizationCreate(BaseModel):
     industry: str | None = Field(default=None, max_length=64)
 
 
+COMPANY_SIZES = ("1-10", "11-50", "51-200", "201-1000", "1001-5000", "5000+")
+
+
 class OrganizationUpdate(BaseModel):
     name: str | None = Field(default=None, min_length=2, max_length=255)
     industry: str | None = Field(default=None, max_length=64)
-    company_size: str | None = Field(default=None, max_length=32)
+    company_size: Literal["1-10", "11-50", "51-200", "201-1000", "1001-5000", "5000+"] | None = None
     country: str | None = Field(default=None, max_length=64)
     website: str | None = Field(default=None, max_length=255)
     onboarding_completed: bool | None = None
+
+    @field_validator("name", "industry", "country", "website")
+    @classmethod
+    def _strip(cls, v):
+        return v.strip() if isinstance(v, str) else v
+
+    @field_validator("website")
+    @classmethod
+    def _website(cls, v):
+        if not v:
+            return v
+        from urllib.parse import urlparse
+
+        parsed = urlparse(v if "://" in v else f"https://{v}")
+        if parsed.scheme not in ("http", "https") or not parsed.hostname or "." not in parsed.hostname:
+            raise ValueError("website must be an http(s) address such as https://example.com")
+        if parsed.username or parsed.password:
+            raise ValueError("website must not contain credentials")
+        return f"{parsed.scheme}://{parsed.hostname}{parsed.path.rstrip('/')}"
 
 
 class OrganizationResponse(BaseModel):
@@ -115,4 +139,90 @@ class OrgAuditLogResponse(BaseModel):
     action: str
     target_user_id: uuid.UUID | None
     details: str
+    created_at: datetime
+
+
+# ----------------------------------------------------------- Phase 3.3b ---
+
+class OnboardingSteps(BaseModel):
+    profile: bool
+    department: bool
+    asset: bool
+    verified_asset: bool
+    scan: bool
+    team_invited: bool
+
+
+class OnboardingStatusResponse(BaseModel):
+    completed: bool
+    steps: OnboardingSteps
+    done: int
+    total: int
+    can_manage: bool
+
+
+class PlanRef(BaseModel):
+    code: str
+    name: str
+
+
+class UsageLimits(BaseModel):
+    scans_per_month: int | None
+    assets: int | None
+    seats: int | None
+    teams: int | None
+
+
+class UsageCounts(BaseModel):
+    scans_this_month: int
+    assets: int
+    seats: int
+    active_members: int
+    pending_invitations: int
+    teams: int
+
+
+class UsageResponse(BaseModel):
+    plan: PlanRef
+    limits: UsageLimits
+    usage: UsageCounts
+    period_start: datetime
+
+
+class TeamCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+    description: str = Field(default="", max_length=2000)
+    department_id: uuid.UUID | None = None
+
+
+class TeamUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=120)
+    description: str | None = Field(default=None, max_length=2000)
+    department_id: uuid.UUID | None = None
+    clear_department: bool = False
+
+
+class TeamResponse(BaseModel):
+    id: uuid.UUID
+    name: str
+    description: str
+    department_id: uuid.UUID | None
+    member_ids: list[uuid.UUID]
+    created_at: datetime
+
+
+class TeamMemberAdd(BaseModel):
+    member_id: uuid.UUID
+
+
+class PlanAssign(BaseModel):
+    plan: Literal["free", "pro", "enterprise"]
+
+
+class AdminOrganizationResponse(BaseModel):
+    id: uuid.UUID
+    name: str
+    slug: str
+    plan: str
+    members: int
     created_at: datetime

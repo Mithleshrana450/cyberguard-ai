@@ -33,8 +33,15 @@ from app.schemas.organization import (
     OrganizationCreate,
     OrganizationResponse,
     OrganizationUpdate,
+    OnboardingStatusResponse,
+    TeamCreate,
+    TeamMemberAdd,
+    TeamResponse,
+    TeamUpdate,
+    UsageResponse,
 )
 from app.services import organization_service as svc
+from app.services import plan_service, team_service
 
 router = APIRouter(prefix="/organizations", tags=["Organizations"])
 
@@ -232,3 +239,76 @@ def list_org_audit_logs(
         .limit(limit)
         .all()
     )
+
+
+# ------------------------------------------------- onboarding & usage ------
+
+@router.get("/current/onboarding", response_model=OnboardingStatusResponse)
+def get_onboarding(db: Session = Depends(get_db), ctx: TenantContext = Depends(require_perm(P.ORG_READ))):
+    return OnboardingStatusResponse(**svc.onboarding_status(db, ctx), can_manage=ctx.has(P.ORG_MANAGE))
+
+
+@router.get("/current/usage", response_model=UsageResponse)
+def get_usage(db: Session = Depends(get_db), ctx: TenantContext = Depends(require_perm(P.ORG_READ))):
+    return plan_service.usage(db, ctx.org_id)
+
+
+# ------------------------------------------------------------------ teams ---
+
+def _teams_out(db: Session, teams) -> list[TeamResponse]:
+    members = team_service.member_ids_by_team(db, [t.id for t in teams])
+    return [
+        TeamResponse(id=t.id, name=t.name, description=t.description, department_id=t.department_id,
+                     member_ids=members.get(t.id, []), created_at=t.created_at)
+        for t in teams
+    ]
+
+
+@router.get("/current/teams", response_model=list[TeamResponse])
+def list_teams(db: Session = Depends(get_db), ctx: TenantContext = Depends(require_perm(P.MEMBERS_READ))):
+    return _teams_out(db, team_service.list_teams(db, ctx))
+
+
+@router.post("/current/teams", response_model=TeamResponse, status_code=status.HTTP_201_CREATED)
+def create_team(
+    payload: TeamCreate, db: Session = Depends(get_db), ctx: TenantContext = Depends(require_perm(P.MEMBERS_MANAGE))
+):
+    team = team_service.create_team(db, ctx, payload.name, payload.description, payload.department_id)
+    return _teams_out(db, [team])[0]
+
+
+@router.patch("/current/teams/{team_id}", response_model=TeamResponse)
+def update_team(
+    team_id: str,
+    payload: TeamUpdate,
+    db: Session = Depends(get_db),
+    ctx: TenantContext = Depends(require_perm(P.MEMBERS_MANAGE)),
+):
+    team = team_service.update_team(db, ctx, team_id, payload.model_dump(exclude_unset=True))
+    return _teams_out(db, [team])[0]
+
+
+@router.delete("/current/teams/{team_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_team(team_id: str, db: Session = Depends(get_db), ctx: TenantContext = Depends(require_perm(P.MEMBERS_MANAGE))):
+    team_service.delete_team(db, ctx, team_id)
+
+
+@router.post("/current/teams/{team_id}/members", response_model=TeamResponse)
+def add_team_member(
+    team_id: str,
+    payload: TeamMemberAdd,
+    db: Session = Depends(get_db),
+    ctx: TenantContext = Depends(require_perm(P.MEMBERS_MANAGE)),
+):
+    team = team_service.add_member(db, ctx, team_id, payload.member_id)
+    return _teams_out(db, [team])[0]
+
+
+@router.delete("/current/teams/{team_id}/members/{member_id}", status_code=status.HTTP_204_NO_CONTENT)
+def remove_team_member(
+    team_id: str,
+    member_id: str,
+    db: Session = Depends(get_db),
+    ctx: TenantContext = Depends(require_perm(P.MEMBERS_MANAGE)),
+):
+    team_service.remove_member(db, ctx, team_id, member_id)

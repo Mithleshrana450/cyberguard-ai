@@ -31,8 +31,10 @@ from app.models.organization import (
     Organization,
     OrganizationMember,
     OrgRole,
+    TeamMember,
 )
 from app.models.user import User
+from app.services import plan_service
 from app.services.audit_log import record_audit_log
 from app.services.email_service import send_invitation_email
 
@@ -195,6 +197,8 @@ def update_member(
             raise HTTPException(status.HTTP_400_BAD_REQUEST, "You cannot suspend your own membership.")
         if status_ == MemberStatus.SUSPENDED:
             _guard_owner_change(db, ctx, member, removing_owner=member.role == OrgRole.OWNER)
+        else:  # reactivating takes a seat again
+            plan_service.assert_can_activate_member(db, ctx.org_id)
         changes.append(f"status: {member.status.value} -> {status_.value}")
         member.status = status_
 
@@ -228,6 +232,7 @@ def remove_member(db: Session, ctx: TenantContext, member_id) -> None:
         db, actor_id=ctx.user_id, action="member.removed", target_user_id=member.user_id,
         details=f"role was {member.role.value}", organization_id=ctx.org_id, commit=False,
     )
+    db.query(TeamMember).filter(TeamMember.member_id == member.id).delete(synchronize_session=False)
     db.delete(member)
     db.commit()
 
@@ -337,6 +342,21 @@ def create_invitation(db: Session, ctx: TenantContext, email: str, role: OrgRole
     if existing_member:
         raise HTTPException(status.HTTP_409_CONFLICT, "This person is already a member of the organization.")
 
+    # A re-invite replaces the address's pending invitation, so it does not take an extra seat.
+    has_pending = (
+        db.query(Invitation.id)
+        .filter(
+            Invitation.organization_id == ctx.org_id,
+            func.lower(Invitation.email) == email,
+            Invitation.accepted_at.is_(None),
+            Invitation.revoked_at.is_(None),
+            Invitation.expires_at > _now(),
+        )
+        .first()
+    )
+    if not has_pending:
+        plan_service.assert_can_invite(db, ctx.org_id)
+
     # Supersede any pending invitation for the same address.
     db.query(Invitation).filter(
         Invitation.organization_id == ctx.org_id,
@@ -406,6 +426,7 @@ def accept_invitation(db: Session, user: User, token: str) -> OrganizationMember
         .first()
     )
     if member is None:
+        plan_service.assert_can_activate_member(db, inv.organization_id)
         member = OrganizationMember(organization_id=inv.organization_id, user_id=user.id, role=inv.role)
         db.add(member)
     inv.accepted_at = _now()
@@ -416,3 +437,29 @@ def accept_invitation(db: Session, user: User, token: str) -> OrganizationMember
     db.commit()
     db.refresh(member)
     return member
+
+
+# --------------------------------------------------------------------------
+# onboarding (Phase 3.3b)
+# --------------------------------------------------------------------------
+
+def onboarding_status(db: Session, ctx: TenantContext) -> dict:
+    """Each step is derived from real data, so it can never claim progress that did not happen."""
+    from app.models.asset import Asset, VerificationStatus
+    from app.models.scan import Scan
+
+    org = ctx.organization
+    org_id = ctx.org_id
+    has = lambda q: q.first() is not None  # noqa: E731
+    steps = {
+        "profile": bool(org.industry and org.company_size and org.country),
+        "department": has(db.query(Department.id).filter(Department.organization_id == org_id)),
+        "asset": has(db.query(Asset.id).filter(Asset.organization_id == org_id)),
+        "verified_asset": has(db.query(Asset.id).filter(
+            Asset.organization_id == org_id, Asset.verification_status == VerificationStatus.VERIFIED)),
+        "scan": has(db.query(Scan.id).filter(Scan.organization_id == org_id)),
+        "team_invited": plan_service.count_active_members(db, org_id) > 1
+        or plan_service.count_pending_invitations(db, org_id) > 0,
+    }
+    return {"completed": org.onboarding_completed, "steps": steps, "done": sum(steps.values()),
+            "total": len(steps)}

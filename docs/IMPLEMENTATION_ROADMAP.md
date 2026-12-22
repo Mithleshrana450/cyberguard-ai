@@ -32,7 +32,7 @@ Effort estimates assume one experienced engineer. "Ext." marks work that needs a
 **Deferred to 2b:** httpOnly refresh cookie + CSRF (CG-08). This needs a coordinated deploy and a cross-site cookie test on the live domains.
 
 ## Phase 3 — Multi-tenancy, RBAC, assets (est. 3–4 weeks)
-**Status:** 3.1 and 3.2 ✅ and most of 3.3 ✅ delivered on branch `phase3/multi-tenancy`. 3.4 ✅ (Asset Intelligence + scanner gate) delivered on branch `phase3/assets` (stacked on `phase3/multi-tenancy`). Meta-tag verification and the background risk worker were not built: risk is recomputed when a scan finishes. What shipped differs slightly from the plan below:
+**Status:** 3.1 and 3.2 ✅ and most of 3.3 ✅ delivered on branch `phase3/multi-tenancy`. 3.4 ✅ (Asset Intelligence + scanner gate) delivered on branch `phase3/assets` (stacked on `phase3/multi-tenancy`). Meta-tag verification and the background risk worker were not built: risk is recomputed when a scan finishes. 3.3b ✅ (onboarding wizard, teams, plans and usage limits) delivered on branch `phase3/onboarding`: plans are a code catalog (`app/core/plans.py`) keyed by `organizations.plan`, usage is counted live from real rows (no counter tables), and plans are assigned by the platform admin (no payment integration). What shipped differs slightly from the plan below:
 - The global `users.role == admin` *is* the platform super-admin (no new column). Org roles are 8 (`owner, admin, soc_manager, security_analyst, incident_responder, vulnerability_manager, auditor, viewer`); with the platform admin that makes the 9 roles.
 - Backfill gives **each existing user a personal organization** (they own it), so data that was private per user stays private. `login_events` stay user-linked (org membership decides visibility). `incident_notes` and `scan_findings` inherit their parent's tenant.
 - Teams, onboarding wizard, and plans/usage quotas were **not** built yet (moved to 3.3b). Departments, invitations, org switcher and the tenant audit-log viewer were built.
@@ -120,7 +120,6 @@ Effort estimates assume one experienced engineer. "Ext." marks work that needs a
 | Error monitoring | Sentry DSN (optional) |
 
 ## Exact next step after this delivery
-1. Merge `phase3/multi-tenancy`, then `phase3/assets`, to `main`; deploy (migrations `i3b8d2f0a5c6`, `j4c9e3a1b7d8`). Tell users that scanning now requires a verified asset.
-2. **Phase 3.3b:** onboarding wizard (company profile, first department, first asset + verification), teams, plans and usage quotas.
-3. **Phase 2b:** httpOnly refresh cookie + CSRF (CG-08); rate limits on forensics, phishing and incidents.
-Then Phase 4 (real security workflows), using assets as the scope for network scans and vulnerability tracking.
+1. Merge `phase3/onboarding` to `main` and deploy (migration `k5d1f4b2c9e7`). Then, as platform admin, set your own organization's plan under Platform Administration → Organizations & plans if Free limits are too low.
+2. **Phase 2b:** httpOnly refresh cookie + CSRF (CG-08); rate limits on forensics, phishing and incidents.
+3. Then Phase 4 (real security workflows), using assets as scope and teams for assignment.

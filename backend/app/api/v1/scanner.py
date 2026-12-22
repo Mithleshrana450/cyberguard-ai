@@ -8,6 +8,7 @@ from app.db.session import get_db
 from app.models.scan import Scan
 from app.schemas.scanner import ScanListItem, ScanRequest, ScanResponse
 from app.services.asset_analysis import host_is_covered
+from app.services import plan_service
 from app.services.asset_service import authorize_scan_target, record_scan_result
 from app.services.audit_log import record_audit_log
 from app.services.scanner_service import _validate_target_url, run_scan
@@ -32,6 +33,7 @@ def create_scan(
     except ValueError as exc:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(exc))
     asset = authorize_scan_target(db, ctx, target, payload.asset_id, payload.authorization_confirmed)
+    plan_service.assert_can_scan(db, ctx.org_id)
     record_audit_log(
         db, ctx.user_id, "scan.started",
         details=f"{target} (asset {asset.identifier}; authorization confirmed by user)",

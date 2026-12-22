@@ -65,6 +65,8 @@ import { ThemeDropdown, AppearanceSettings } from './components/ThemeSwitcher';
 import OrgSwitcher from './components/org/OrgSwitcher';
 import TeamPage from './components/org/TeamPage';
 import AssetsPage from './components/assets/AssetsPage';
+import OnboardingWizard from './components/onboarding/OnboardingWizard';
+import AdminPlansPanel from './components/org/AdminPlansPanel';
 
 // Invitation links look like https://app/?invite=<token>. The token is moved
 // to sessionStorage and removed from the address bar immediately so it does
@@ -2186,6 +2188,16 @@ export default function App() {
                     {/* OVERVIEW */}
                     {orgCtx && can(NAV_PERMS['overview']) && activeNav === 'overview' && (
                         <div className="space-y-6">
+                            {can('org:manage') && !orgCtx.organization.onboarding_completed && (
+                                <OnboardingWizard
+                                    key={orgCtx.organization.id}
+                                    org={orgCtx.organization}
+                                    myRole={orgCtx.role}
+                                    onNavigate={setActiveNav}
+                                    onOrgChanged={() => loadOrganizations(orgCtx.organization.id)}
+                                    showToast={showToast}
+                                />
+                            )}
                             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                                 <div>
                                     <h1 className="text-xl font-semibold text-white tracking-tight">Security Operations Overview</h1>
@@ -3069,6 +3081,7 @@ export default function App() {
 
                             {isAdmin && (
                                 <>
+                                    <AdminPlansPanel showToast={showToast} />
                                     <div className="bg-[#0B1120] border border-[#1E293B] rounded-xl overflow-hidden">
                                         <div className="p-4 border-b border-[#1E293B] text-sm font-semibold text-white">Users ({adminUsers.length})</div>
                                         {adminLoading && adminUsers.length === 0 ? (

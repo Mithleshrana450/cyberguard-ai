@@ -1,0 +1,40 @@
+"""
+Subscription plan catalog (Phase 3.3b).
+
+Plans are product configuration, kept in code so limits are reviewed like
+any other change. `organizations.plan` holds the plan code. There is no
+payment integration: a platform super-admin assigns plans.
+
+`None` means "no plan limit" (hard safety caps elsewhere still apply, e.g.
+asset_service.MAX_ASSETS_PER_ORG). Usage is always counted from real rows,
+never from counters that could drift.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class Plan:
+    code: str
+    name: str
+    scans_per_month: int | None
+    max_assets: int | None
+    max_seats: int | None
+    max_teams: int | None
+
+
+PLANS: dict[str, Plan] = {
+    "free": Plan("free", "Free", scans_per_month=30, max_assets=25, max_seats=5, max_teams=3),
+    "pro": Plan("pro", "Pro", scans_per_month=500, max_assets=500, max_seats=25, max_teams=25),
+    "enterprise": Plan("enterprise", "Enterprise", scans_per_month=None, max_assets=None, max_seats=None,
+                       max_teams=None),
+}
+
+DEFAULT_PLAN = "free"
+
+
+def get_plan(code: str | None) -> Plan:
+    """Unknown codes fall back to the most restrictive plan, never to unlimited."""
+    return PLANS.get(code or DEFAULT_PLAN, PLANS[DEFAULT_PLAN])

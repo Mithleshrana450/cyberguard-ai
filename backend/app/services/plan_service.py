@@ -1,0 +1,146 @@
+"""
+Plan limits and usage (Phase 3.3b).
+
+Usage is counted from real rows every time:
+  * scans_this_month - website scans started since the 1st (UTC), failed ones included;
+  * assets           - all assets of the organization;
+  * seats            - ACTIVE members + pending (unexpired, unrevoked) invitations;
+  * teams            - teams of the organization.
+
+A limit breach raises HTTP 402 with a message naming the plan and limit, so
+the frontend can show it directly. Nothing is enforced for unlimited (None).
+"""
+
+from __future__ import annotations
+
+from datetime import datetime, timezone
+
+from fastapi import HTTPException, status
+from sqlalchemy import func
+from sqlalchemy.orm import Session
+
+from app.core.plans import PLANS, Plan, get_plan
+from app.models.asset import Asset
+from app.models.organization import Invitation, MemberStatus, Organization, OrganizationMember, Team
+from app.models.scan import Scan
+
+_LABELS = {
+    "scans_per_month": ("scans this month", "scans_this_month"),
+    "max_assets": ("assets", "assets"),
+    "max_seats": ("seats (members + pending invitations)", "seats"),
+    "max_teams": ("teams", "teams"),
+}
+
+
+def _month_start(now: datetime | None = None) -> datetime:
+    now = now or datetime.now(timezone.utc)
+    return now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+
+
+def count_scans_this_month(db: Session, org_id) -> int:
+    return (
+        db.query(func.count(Scan.id))
+        .filter(Scan.organization_id == org_id, Scan.started_at >= _month_start())
+        .scalar()
+    )
+
+
+def count_assets(db: Session, org_id) -> int:
+    return db.query(func.count(Asset.id)).filter(Asset.organization_id == org_id).scalar()
+
+
+def count_active_members(db: Session, org_id) -> int:
+    return (
+        db.query(func.count(OrganizationMember.id))
+        .filter(OrganizationMember.organization_id == org_id, OrganizationMember.status == MemberStatus.ACTIVE)
+        .scalar()
+    )
+
+
+def count_pending_invitations(db: Session, org_id) -> int:
+    return (
+        db.query(func.count(Invitation.id))
+        .filter(
+            Invitation.organization_id == org_id,
+            Invitation.accepted_at.is_(None),
+            Invitation.revoked_at.is_(None),
+            Invitation.expires_at > datetime.now(timezone.utc),
+        )
+        .scalar()
+    )
+
+
+def count_teams(db: Session, org_id) -> int:
+    return db.query(func.count(Team.id)).filter(Team.organization_id == org_id).scalar()
+
+
+def plan_for(db: Session, org_id) -> Plan:
+    org = db.query(Organization).filter(Organization.id == org_id).first()
+    return get_plan(org.plan if org else None)
+
+
+def usage(db: Session, org_id) -> dict:
+    plan = plan_for(db, org_id)
+    members = count_active_members(db, org_id)
+    pending = count_pending_invitations(db, org_id)
+    return {
+        "plan": {"code": plan.code, "name": plan.name},
+        "limits": {
+            "scans_per_month": plan.scans_per_month,
+            "assets": plan.max_assets,
+            "seats": plan.max_seats,
+            "teams": plan.max_teams,
+        },
+        "usage": {
+            "scans_this_month": count_scans_this_month(db, org_id),
+            "assets": count_assets(db, org_id),
+            "seats": members + pending,
+            "active_members": members,
+            "pending_invitations": pending,
+            "teams": count_teams(db, org_id),
+        },
+        "period_start": _month_start(),
+    }
+
+
+def _deny(plan: Plan, limit_field: str, limit: int) -> HTTPException:
+    label = _LABELS[limit_field][0]
+    return HTTPException(
+        status.HTTP_402_PAYMENT_REQUIRED,
+        f"Plan limit reached: the {plan.name} plan allows {limit} {label}. "
+        "Free up capacity or ask your platform administrator to change the plan.",
+    )
+
+
+def assert_within(db: Session, org_id, limit_field: str, current: int, adding: int = 1) -> None:
+    plan = plan_for(db, org_id)
+    limit = getattr(plan, limit_field)
+    if limit is not None and current + adding > limit:
+        raise _deny(plan, limit_field, limit)
+
+
+def assert_can_scan(db: Session, org_id) -> None:
+    assert_within(db, org_id, "scans_per_month", count_scans_this_month(db, org_id))
+
+
+def assert_can_add_assets(db: Session, org_id, adding: int = 1) -> None:
+    assert_within(db, org_id, "max_assets", count_assets(db, org_id), adding)
+
+
+def assert_can_invite(db: Session, org_id) -> None:
+    assert_within(
+        db, org_id, "max_seats", count_active_members(db, org_id) + count_pending_invitations(db, org_id)
+    )
+
+
+def assert_can_activate_member(db: Session, org_id) -> None:
+    """For accepting an invitation or reactivating a suspended member (the pending invite is consumed)."""
+    assert_within(db, org_id, "max_seats", count_active_members(db, org_id))
+
+
+def assert_can_add_team(db: Session, org_id) -> None:
+    assert_within(db, org_id, "max_teams", count_teams(db, org_id))
+
+
+def valid_plan_codes() -> list[str]:
+    return list(PLANS)
