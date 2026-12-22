@@ -1,3 +1,4 @@
+from tests.conftest import set_org_role
 import pytest
 from unittest.mock import patch
 
@@ -32,6 +33,7 @@ def test_scan_requires_auth(client):
 
 def test_scan_rejects_viewer_role(client):
     token = _get_viewer_token(client)
+    set_org_role(TEST_USER["email"], "viewer")
     response = client.post(
         "/api/v1/network/scan",
         json={"target_range": "192.168.1.0/28"},
@@ -104,6 +106,7 @@ def test_scan_handles_scanner_exception_gracefully(mock_scan, client):
 
 def test_list_scans_rejects_viewer(client):
     token = _get_viewer_token(client)
+    set_org_role(TEST_USER["email"], "viewer")
     response = client.get("/api/v1/network/scans", headers={"Authorization": f"Bearer {token}"})
     assert response.status_code == 403
 

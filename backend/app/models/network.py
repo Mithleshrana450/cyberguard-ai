@@ -18,6 +18,7 @@ class NetworkScan(Base):
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
     user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"), nullable=False, index=True)
+    organization_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("organizations.id"), nullable=False, index=True)
     target_range: Mapped[str] = mapped_column(String(64), nullable=False)
     status: Mapped[NetworkScanStatus] = mapped_column(
         Enum(NetworkScanStatus, values_callable=lambda e: [x.value for x in e]), nullable=False

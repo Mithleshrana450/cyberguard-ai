@@ -24,13 +24,19 @@ from app.services.auth_service import get_user_by_id
 # HTTPBearer expects "Authorization: Bearer <token>" - the standard header
 # format. FastAPI's Swagger UI (/api/docs) auto-generates an "Authorize"
 # button when it sees this scheme, making the docs actually testable.
-bearer_scheme = HTTPBearer()
+bearer_scheme = HTTPBearer(auto_error=False)
 
 
 def get_current_user(
-    credentials: HTTPAuthorizationCredentials = Depends(bearer_scheme),
+    credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
     db: Session = Depends(get_db),
 ) -> User:
+    if credentials is None or not credentials.credentials:
+        raise HTTPException(
+            status.HTTP_401_UNAUTHORIZED,
+            "Not authenticated.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
     payload = decode_token(credentials.credentials)
 
     if payload is None or payload.get("type") != "access":

@@ -267,22 +267,37 @@ def test_viewer_sees_own_reported_incident(client):
     assert [i["id"] for i in listed] == [created["id"]]
 
 
-def test_viewer_report_exports_exclude_platform_alerts(client):
+def test_viewer_report_exports_exclude_alerts(client):
+    """Org viewers lack siem:read, so alerts never leak through report exports;
+    platform-level alerts (no organization) never appear in any tenant report."""
+    from app.models.organization import OrganizationMember
     from app.models.security_event import AlertSeverity, AlertType, SecurityAlert
+    from app.models.user import User
+    from tests.conftest import set_org_role
 
+    analyst = _user("a2@example.com", UserRole.ANALYST, client=client)
     db = TestingSessionLocal()
+    uid = db.query(User).filter(User.email == "a2@example.com").first().id
+    org_id = db.query(OrganizationMember).filter(OrganizationMember.user_id == uid).first().organization_id
     db.add(SecurityAlert(alert_type=AlertType.BRUTE_FORCE_LOGIN, severity=AlertSeverity.CRITICAL,
-                         title="Brute force", description="target: ceo@example.com", source_ip="1.2.3.4"))
+                         title="Org alert", description="target: ceo@example.com", source_ip="1.2.3.4",
+                         organization_id=org_id))
+    db.add(SecurityAlert(alert_type=AlertType.BRUTE_FORCE_LOGIN, severity=AlertSeverity.CRITICAL,
+                         title="Platform alert", description="x", source_ip="5.6.7.8"))
     db.commit()
     db.close()
 
-    viewer = _user("v2@example.com", client=client)
-    csv = client.get("/api/v1/reports/csv/alerts", headers=_auth(viewer)).text
-    assert "ceo@example.com" not in csv and "Brute force" not in csv
-    assert client.get("/api/v1/reports/summary", headers=_auth(viewer)).json()["total_alerts"] == 0
+    analyst_csv = client.get("/api/v1/reports/csv/alerts", headers=_auth(analyst)).text
+    assert "Org alert" in analyst_csv and "Platform alert" not in analyst_csv
 
-    analyst = _user("a2@example.com", UserRole.ANALYST, client=client)
-    assert "Brute force" in client.get("/api/v1/reports/csv/alerts", headers=_auth(analyst)).text
+    set_org_role("a2@example.com", "viewer")
+    # viewers cannot export at all; their summary shows no alerts
+    assert client.get("/api/v1/reports/csv/alerts", headers=_auth(analyst)).status_code == 403
+    assert client.get("/api/v1/reports/summary", headers=_auth(analyst)).json()["total_alerts"] == 0
+
+    other = _user("v2@example.com", client=client)  # owner of a different organization
+    other_csv = client.get("/api/v1/reports/csv/alerts", headers=_auth(other)).text
+    assert "Org alert" not in other_csv and "ceo@example.com" not in other_csv
 
 
 def test_incident_assignment_requires_active_analyst(client):

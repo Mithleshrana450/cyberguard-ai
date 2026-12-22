@@ -1,3 +1,4 @@
+from tests.conftest import set_org_role
 from tests.test_auth import TEST_USER
 from tests.test_siem import _get_admin_token
 
@@ -60,6 +61,7 @@ def test_viewer_can_add_notes(client):
 
 def test_viewer_cannot_change_status(client):
     token = _get_viewer_token(client)
+    set_org_role(TEST_USER["email"], "viewer")
     incident = _create_incident(client, token).json()
 
     response = client.patch(

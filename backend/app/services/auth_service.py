@@ -50,7 +50,9 @@ def _is_configured_admin_email(email: str) -> bool:
     return email.strip().lower() in configured
 
 
-def register_user(db: Session, email: str, password: str, full_name: str) -> User:
+def register_user(
+    db: Session, email: str, password: str, full_name: str, organization_name: str | None = None
+) -> User:
     existing = db.query(User).filter(User.email == email).first()
     if existing:
         # 409 Conflict is the correct status code for "resource already
@@ -74,6 +76,15 @@ def register_user(db: Session, email: str, password: str, full_name: str) -> Use
     )
     db.add(user)
     db.flush()
+
+    # Every account starts as OWNER of its own organization (tenant). Invited
+    # users additionally join the inviting organization after verifying.
+    from app.services.organization_service import create_organization  # local: avoids import cycle
+
+    create_organization(
+        db, user, (organization_name or "").strip() or f"{full_name.strip() or email.split('@')[0]}'s Organization",
+        commit=False,
+    )
     try:
         send_verification_email(user.email, user.full_name, code)
     except Exception:

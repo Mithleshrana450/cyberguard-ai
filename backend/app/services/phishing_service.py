@@ -17,7 +17,7 @@ def _findings_to_json(findings: list[pa.Finding]) -> str:
     return json.dumps([{"severity": f.severity, "title": f.title, "description": f.description} for f in findings])
 
 
-def analyze_url_for_phishing(db: Session, user_id, url: str) -> PhishingAnalysis:
+def analyze_url_for_phishing(db: Session, user_id, url: str, organization_id=None) -> PhishingAnalysis:
     findings = pa.analyze_url(url)
     score = pa.compute_risk_score(findings)
     level = pa.risk_level_from_score(score)
@@ -25,6 +25,7 @@ def analyze_url_for_phishing(db: Session, user_id, url: str) -> PhishingAnalysis
 
     record = PhishingAnalysis(
         user_id=user_id,
+        organization_id=organization_id,
         analysis_type=AnalysisType.URL,
         input_preview=url[:320],
         risk_score=score,
@@ -38,7 +39,7 @@ def analyze_url_for_phishing(db: Session, user_id, url: str) -> PhishingAnalysis
     return record
 
 
-def analyze_email_for_phishing(db: Session, user_id, raw_email: str) -> PhishingAnalysis:
+def analyze_email_for_phishing(db: Session, user_id, raw_email: str, organization_id=None) -> PhishingAnalysis:
     email_findings, urls_found = pa.analyze_email(raw_email)
 
     all_findings = list(email_findings)
@@ -51,6 +52,7 @@ def analyze_email_for_phishing(db: Session, user_id, raw_email: str) -> Phishing
 
     record = PhishingAnalysis(
         user_id=user_id,
+        organization_id=organization_id,
         analysis_type=AnalysisType.EMAIL,
         input_preview=raw_email[:320],
         risk_score=score,

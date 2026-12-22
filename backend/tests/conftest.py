@@ -117,8 +117,8 @@ def setup_db(request, monkeypatch):
 
         orig_register = auth_service.register_user
 
-        def _register_and_verify(db, email, password, full_name):
-            user = orig_register(db, email, password, full_name)
+        def _register_and_verify(db, email, password, full_name, **kwargs):
+            user = orig_register(db, email, password, full_name, **kwargs)
             user.is_verified = True
             user.verification_code = None
             user.verification_expires_at = None
@@ -152,3 +152,21 @@ def setup_db(request, monkeypatch):
 @pytest.fixture
 def client():
     return TestClient(app)
+
+
+def set_org_role(email: str, role: str) -> None:
+    """Set the role a user holds in the organization they own (created at
+    registration). Used to test organization-level RBAC: e.g. a member who
+    was invited as a 'viewer'."""
+    from app.models.organization import OrganizationMember, OrgRole
+    from app.models.user import User
+
+    db = TestingSessionLocal()
+    try:
+        user = db.query(User).filter(User.email == email).first()
+        db.query(OrganizationMember).filter(OrganizationMember.user_id == user.id).update(
+            {"role": OrgRole(role)}, synchronize_session=False
+        )
+        db.commit()
+    finally:
+        db.close()

@@ -11,6 +11,8 @@ consumers simple.
 
 from sqlalchemy.orm import Session
 
+from app.core import permissions as P
+
 from app.models.incident import Incident
 from app.models.network import NetworkScan
 from app.models.phishing import PhishingAnalysis
@@ -21,9 +23,9 @@ from app.models.threat_intel import ThreatLookup
 REPORT_TYPES = ("scans", "alerts", "threat-intel", "phishing", "network", "incidents")
 
 
-def get_scans(db: Session, user_id, limit: int = 100) -> list[dict]:
+def get_scans(db: Session, org_id, limit: int = 100) -> list[dict]:
     scans = (
-        db.query(Scan).filter(Scan.user_id == user_id).order_by(Scan.started_at.desc()).limit(limit).all()
+        db.query(Scan).filter(Scan.organization_id == org_id).order_by(Scan.started_at.desc()).limit(limit).all()
     )
     return [
         {
@@ -37,8 +39,14 @@ def get_scans(db: Session, user_id, limit: int = 100) -> list[dict]:
     ]
 
 
-def get_alerts(db: Session, limit: int = 100) -> list[dict]:
-    alerts = db.query(SecurityAlert).order_by(SecurityAlert.created_at.desc()).limit(limit).all()
+def get_alerts(db: Session, org_id, limit: int = 100) -> list[dict]:
+    alerts = (
+        db.query(SecurityAlert)
+        .filter(SecurityAlert.organization_id == org_id)
+        .order_by(SecurityAlert.created_at.desc())
+        .limit(limit)
+        .all()
+    )
     return [
         {
             "id": str(a.id),
@@ -52,10 +60,10 @@ def get_alerts(db: Session, limit: int = 100) -> list[dict]:
     ]
 
 
-def get_threat_lookups(db: Session, user_id, limit: int = 100) -> list[dict]:
+def get_threat_lookups(db: Session, org_id, limit: int = 100) -> list[dict]:
     lookups = (
         db.query(ThreatLookup)
-        .filter(ThreatLookup.user_id == user_id)
+        .filter(ThreatLookup.organization_id == org_id)
         .order_by(ThreatLookup.created_at.desc())
         .limit(limit)
         .all()
@@ -72,10 +80,10 @@ def get_threat_lookups(db: Session, user_id, limit: int = 100) -> list[dict]:
     ]
 
 
-def get_phishing_analyses(db: Session, user_id, limit: int = 100) -> list[dict]:
+def get_phishing_analyses(db: Session, org_id, limit: int = 100) -> list[dict]:
     analyses = (
         db.query(PhishingAnalysis)
-        .filter(PhishingAnalysis.user_id == user_id)
+        .filter(PhishingAnalysis.organization_id == org_id)
         .order_by(PhishingAnalysis.created_at.desc())
         .limit(limit)
         .all()
@@ -93,10 +101,10 @@ def get_phishing_analyses(db: Session, user_id, limit: int = 100) -> list[dict]:
     ]
 
 
-def get_network_scans(db: Session, user_id, limit: int = 100) -> list[dict]:
+def get_network_scans(db: Session, org_id, limit: int = 100) -> list[dict]:
     scans = (
         db.query(NetworkScan)
-        .filter(NetworkScan.user_id == user_id)
+        .filter(NetworkScan.organization_id == org_id)
         .order_by(NetworkScan.created_at.desc())
         .limit(limit)
         .all()
@@ -113,10 +121,8 @@ def get_network_scans(db: Session, user_id, limit: int = 100) -> list[dict]:
     ]
 
 
-def get_incidents(db: Session, limit: int = 100, created_by=None) -> list[dict]:
-    query = db.query(Incident)
-    if created_by is not None:
-        query = query.filter(Incident.created_by == created_by)
+def get_incidents(db: Session, org_id, limit: int = 100) -> list[dict]:
+    query = db.query(Incident).filter(Incident.organization_id == org_id)
     incidents = query.order_by(Incident.created_at.desc()).limit(limit).all()
     return [
         {
@@ -130,34 +136,40 @@ def get_incidents(db: Session, limit: int = 100, created_by=None) -> list[dict]:
     ]
 
 
-def get_report_rows(db: Session, user_id, report_type: str, privileged: bool = False) -> list[dict]:
-    """privileged=True (analyst/admin) includes platform-wide alerts/incidents.
+# report section -> (permission required to include it, loader)
+_SECTIONS = {
+    "scans": (P.SCANS_READ, get_scans),
+    "alerts": (P.SIEM_READ, get_alerts),
+    "threat-intel": (P.INTEL_READ, get_threat_lookups),
+    "phishing": (P.PHISHING_READ, get_phishing_analyses),
+    "network": (P.NETWORK_READ, get_network_scans),
+    "incidents": (P.INCIDENTS_READ, get_incidents),
+}
 
-    SECURITY (CG-03): viewers previously received ALL security alerts and
-    incidents through report exports, bypassing the SIEM role check.
-    """
-    handlers = {
-        "scans": lambda: get_scans(db, user_id),
-        "alerts": lambda: get_alerts(db) if privileged else [],
-        "threat-intel": lambda: get_threat_lookups(db, user_id),
-        "phishing": lambda: get_phishing_analyses(db, user_id),
-        "network": lambda: get_network_scans(db, user_id),
-        "incidents": lambda: get_incidents(db) if privileged else get_incidents(db, created_by=user_id),
-    }
-    if report_type not in handlers:
+
+def _section(db: Session, ctx, report_type: str) -> list[dict]:
+    perm, loader = _SECTIONS[report_type]
+    # A report never contains a module the caller's role cannot read
+    # (e.g. viewers do not get SIEM alerts through an export).
+    return loader(db, ctx.org_id) if ctx.has(perm) else []
+
+
+def get_report_rows(db: Session, ctx, report_type: str) -> list[dict]:
+    if report_type not in _SECTIONS:
         raise ValueError(f"Unknown report type: {report_type}")
-    return handlers[report_type]()
+    return _section(db, ctx, report_type)
 
 
-def get_summary(db: Session, user_id, privileged: bool = False) -> dict:
-    all_scans = get_scans(db, user_id)
-    all_alerts = get_alerts(db) if privileged else []
-    all_incidents = get_incidents(db) if privileged else get_incidents(db, created_by=user_id)
+def get_summary(db: Session, ctx) -> dict:
+    all_scans = _section(db, ctx, "scans")
+    all_alerts = _section(db, ctx, "alerts")
+    all_incidents = _section(db, ctx, "incidents")
 
     completed_scores = [s["security_score"] for s in all_scans if s["security_score"] is not None]
     avg_score = round(sum(completed_scores) / len(completed_scores)) if completed_scores else None
 
     return {
+        "organization": ctx.organization.name,
         "average_security_score": avg_score,
         "total_scans": len(all_scans),
         "total_alerts": len(all_alerts),

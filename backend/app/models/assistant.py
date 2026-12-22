@@ -18,6 +18,7 @@ class ChatMessage(Base):
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
     user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"), nullable=False, index=True)
+    organization_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("organizations.id"), nullable=False, index=True)
     role: Mapped[MessageRole] = mapped_column(
         Enum(MessageRole, values_callable=lambda e: [x.value for x in e]), nullable=False
     )

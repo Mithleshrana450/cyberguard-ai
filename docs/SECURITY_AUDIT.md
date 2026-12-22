@@ -8,7 +8,7 @@ Severity uses impact × exploitability for **any self-registered user**. Registr
 |---|---|---|---|
 | CG-01 | **Critical** | SSRF in website scanner and TLS check | Fixed in Phase 2 |
 | CG-02 | **Critical** | OTP brute force on reset-password and verify-email (account takeover) | Fixed in Phase 2 |
-| CG-03 | **High** | Cross-user data exposure: incidents and report exports are global | Fixed in Phase 2 (role-gated); full fix = tenancy (Phase 3) |
+| CG-03 | **High** | Cross-user data exposure: incidents and report exports are global | ✅ Fixed (Phase 3.1: tenant isolation + org RBAC) |
 | CG-04 | **High** | Default JWT secret accepted in production | Fixed in Phase 2 |
 | CG-05 | **High** | Refresh tokens never rotated; no reuse detection | Fixed in Phase 2 |
 | CG-06 | **High** | Network sweep runs from the API host (internal network/loopback probing) | Mitigated in Phase 2 (loopback/link-local blocked, opt-in flag); full fix = collectors (Phase 4) |
@@ -26,7 +26,7 @@ Severity uses impact × exploitability for **any self-registered user**. Registr
 | CG-18 | Low | Logout needs a valid access token, so expired sessions are never revoked | Fixed in Phase 2 |
 | CG-19 | Low | Deactivation/role change does not revoke refresh tokens | Fixed in Phase 2 |
 | CG-20 | Low | AI provider error bodies passed through to clients | Fixed in Phase 2 |
-| CG-21 | Info | Audit log covers only 2 action types; no tenant scope | Phase 3 |
+| CG-21 | Info | Audit log covers only 2 action types; no tenant scope | ✅ Tenant-scoped audit log for org, member, invitation, department and report-export events (Phase 3.1); module-level events in Phase 4 |
 | CG-22 | Info | No dependency scanning / CI | CI added in Phase 2 (pytest, Postgres migration check, bandit, pip-audit, npm audit); audits are report-only until pinned deps are upgraded |
 | CG-23 | Medium | `users.reset_code`/`reset_expires_at` existed only via a startup `ALTER TABLE`, never via a migration, so an Alembic-only Postgres would break password reset | Fixed in Phase 2 (migration `h2a7c1e9d4b3`) |
 
@@ -62,7 +62,15 @@ The TLS check uses the same resolver. Ownership verification before active scann
 
 **Impact:** A self-registered viewer reads every incident (titles, descriptions, notes) and every brute-force alert. Alert descriptions contain the targeted email addresses. This bypasses the analyst-only restriction on `/siem/*`.
 
-**Fix (Phase 2, interim):** Incident read and note access and the alerts/incidents report data now require `analyst`/`admin`. Viewer report summaries include only the viewer's own data. **Full fix (Phase 3):** the `organization_id` column, a membership-validated tenant context and query-level scoping on every tenant-owned table, with automated cross-tenant tests.
+**Fix (Phase 2, interim):** Incident read and note access and the alerts/incidents report data now require `analyst`/`admin`. Viewer report summaries include only the viewer's own data.
+
+**Full fix (Phase 3.1, implemented):**
+- Every tenant-owned table carries `organization_id` (NOT NULL on scans, threat lookups, forensics, phishing, network scans, chat messages and incidents; nullable on `security_alerts`/`audit_logs`, where NULL means a platform-level record).
+- `core/tenancy.py` resolves the organization from `X-Organization-Id` **only** if the user has an ACTIVE membership in it (403 otherwise, with the same answer for unknown orgs). All list queries filter by `organization_id`, and by-id fetches use `get_owned_or_404` (404 for other tenants' records).
+- Module access is decided by the member's organization role through `core/permissions.py` (`require_perm`). Reports, the AI context and analytics include only modules the role may read.
+- Incident assignees must be active members of the same organization.
+- `tests/test_tenancy.py` (47 tests) seeds one record of every tenant-owned type into org A and checks that org B cannot list, fetch, modify, annotate, verify, export or ask the AI about it, including with a forged header. It also tests the migration backfill.
+- **Not yet done:** PostgreSQL row-level security as a second layer (planned for Phase 6 hardening). Isolation currently relies on application-level scoping, which the test suite covers.
 
 ## CG-04 — Default JWT secret (High)
 

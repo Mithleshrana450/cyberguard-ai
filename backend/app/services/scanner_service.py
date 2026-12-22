@@ -35,11 +35,11 @@ def _validate_target_url(target_url: str) -> str:
         raise ValueError(str(exc)) from exc
 
 
-def run_scan(db: Session, user_id, target_url: str) -> Scan:
+def run_scan(db: Session, user_id, target_url: str, organization_id=None) -> Scan:
     target_url = _validate_target_url(target_url)
     parsed = urlparse(target_url)
 
-    scan = Scan(user_id=user_id, target_url=target_url, status=ScanStatus.RUNNING)
+    scan = Scan(user_id=user_id, organization_id=organization_id, target_url=target_url, status=ScanStatus.RUNNING)
     db.add(scan)
     db.commit()
     db.refresh(scan)

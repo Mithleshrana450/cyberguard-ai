@@ -276,3 +276,44 @@ def send_password_reset_email(to_email: str, full_name: str, code: str) -> None:
         "Email delivery not configured (set BREVO_API_KEY, RESEND_API_KEY, or SMTP_*); skipping password reset email to %s.",
         to_email,
     )
+
+
+def is_email_configured() -> bool:
+    return bool(
+        settings.BREVO_API_KEY.strip()
+        or settings.RESEND_API_KEY.strip()
+        or (settings.SMTP_SERVER.strip() and settings.SMTP_SENDER.strip() and settings.SMTP_PASSWORD)
+    )
+
+
+def send_invitation_email(to_email: str, org_name: str, inviter_name: str, role: str, invite_url: str) -> bool:
+    """Send an organization invitation. Returns False (never raises) when email
+    is not configured, so the inviter can share the link manually instead."""
+    if not is_email_configured():
+        logger.warning("Email delivery not configured; invitation to %s must be shared manually.", to_email)
+        return False
+    subject = f"You're invited to join {org_name} on CyberGuard AI"
+    plain_body = (
+        f"{inviter_name} invited you to join the organization '{org_name}' on CyberGuard AI "
+        f"as {role.replace('_', ' ')}.\n\nAccept the invitation (valid for 7 days):\n{invite_url}\n\n"
+        "If you did not expect this invitation, you can ignore this email."
+    )
+    safe = {k: html.escape(v) for k, v in {"org": org_name, "inviter": inviter_name,
+                                          "role": role.replace("_", " "), "url": invite_url}.items()}
+    html_body = (
+        f"<p>{safe['inviter']} invited you to join <strong>{safe['org']}</strong> on CyberGuard AI "
+        f"as <strong>{safe['role']}</strong>.</p>"
+        f"<p><a href=\"{safe['url']}\">Accept invitation</a> (valid for 7 days)</p>"
+        "<p>If you did not expect this invitation, you can ignore this email.</p>"
+    )
+    try:
+        if settings.BREVO_API_KEY.strip():
+            _send_via_brevo(to_email, "", subject, plain_body, html_body)
+        elif settings.RESEND_API_KEY.strip():
+            _send_via_resend(to_email, subject, plain_body, html_body)
+        else:
+            _send_via_smtp(to_email, subject, plain_body, html_body)
+        return True
+    except Exception as exc:  # noqa: BLE001 - delivery failure must not lose the invitation
+        logger.warning("Invitation email to %s failed: %s", to_email, type(exc).__name__)
+        return False

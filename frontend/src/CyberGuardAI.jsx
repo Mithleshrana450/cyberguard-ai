@@ -5,7 +5,7 @@ import {
     Search, Bell, ChevronLeft, ChevronRight, Menu, X, Lock, Eye, EyeOff,
     CheckCircle2, AlertCircle, Download, Copy, Check, Send, Trash2,
     Play, Pause, RefreshCw, ArrowUpRight, LogOut, Sparkles,
-    ChevronDown, ChevronUp, ShieldAlert, Upload, Plus, ShieldCheck
+    ChevronDown, ChevronUp, ShieldAlert, Upload, Plus, ShieldCheck, Building2
 } from 'lucide-react';
 import {
     loginUser,
@@ -52,8 +52,31 @@ import {
     listAdminAuditLogs,
     listAdminSettings,
     updateAdminSetting,
+    listMyOrganizations,
+    getCurrentOrganization,
+    createOrganization,
+    acceptInvitation,
+    getActiveOrgId,
+    setActiveOrgId,
 } from './api';
 import { ThemeDropdown, AppearanceSettings } from './components/ThemeSwitcher';
+import OrgSwitcher from './components/org/OrgSwitcher';
+import TeamPage from './components/org/TeamPage';
+
+// Invitation links look like https://app/?invite=<token>. The token is moved
+// to sessionStorage and removed from the address bar immediately so it does
+// not linger in history or leak through the Referer header.
+const INVITE_KEY = 'cyberguard_pending_invite';
+if (typeof window !== 'undefined') {
+    const params = new URLSearchParams(window.location.search);
+    const inviteToken = params.get('invite');
+    if (inviteToken) {
+        sessionStorage.setItem(INVITE_KEY, inviteToken);
+        params.delete('invite');
+        const qs = params.toString();
+        window.history.replaceState(null, '', window.location.pathname + (qs ? `?${qs}` : '') + window.location.hash);
+    }
+}
 
 // ============================================================================
 // HELPERS & CONSTANTS
@@ -370,6 +393,8 @@ function AuthView({ onLoginSuccess }) {
     const [password, setPassword] = useState('');
     const [confirmPassword, setConfirmPassword] = useState('');
     const [name, setName] = useState('');
+    const [orgName, setOrgName] = useState('');
+    const hasPendingInvite = typeof window !== 'undefined' && Boolean(sessionStorage.getItem(INVITE_KEY));
     const [verifyCode, setVerifyCode] = useState('');
     const [resetCode, setResetCode] = useState('');
     const [turnstileToken, setTurnstileToken] = useState('');
@@ -567,7 +592,7 @@ function AuthView({ onLoginSuccess }) {
         setLoading(true);
         try {
             if (mode === 'register') {
-                await registerUser(name.trim(), trimmedEmail, password, turnstileToken);
+                await registerUser(name.trim(), trimmedEmail, password, turnstileToken, orgName);
                 setPassword('');
                 setVerifyCode('');
                 resetCaptcha();
@@ -784,6 +809,17 @@ function AuthView({ onLoginSuccess }) {
                                     <input value={name} onChange={(e) => setName(e.target.value)} required placeholder="Mithlesh Rana" className="w-full px-3.5 py-2.5 rounded-lg bg-[#060A12] border border-[#1E293B] text-sm text-white placeholder-slate-500 focus:outline-none focus:border-cyan-500 transition" />
                                 </div>
                             )}
+                            {mode === 'register' && (
+                                <div>
+                                    <label className="block text-xs font-medium text-slate-300 mb-1.5">Organization Name <span className="text-slate-500 font-normal">(optional)</span></label>
+                                    <input value={orgName} onChange={(e) => setOrgName(e.target.value)} maxLength={255} placeholder="Acme Security Ltd." className="w-full px-3.5 py-2.5 rounded-lg bg-[#060A12] border border-[#1E293B] text-sm text-white placeholder-slate-500 focus:outline-none focus:border-cyan-500 transition" />
+                                    <p className="mt-1 text-[11px] text-slate-500">
+                                        {hasPendingInvite
+                                            ? 'You have a pending invitation. You will join that organization after you verify your email and sign in.'
+                                            : 'You become the owner of this organization and can invite your team.'}
+                                    </p>
+                                </div>
+                            )}
 
                             <div>
                                 <label className="block text-xs font-medium text-slate-300 mb-1.5">Work Email</label>
@@ -918,6 +954,37 @@ function AuthView({ onLoginSuccess }) {
 // MAIN APPLICATION
 // ============================================================================
 
+function NoOrganizationPanel({ error, onCreate, onRetry }) {
+    const [name, setName] = useState('');
+    const [busy, setBusy] = useState(false);
+    const [err, setErr] = useState('');
+    const submit = async (e) => {
+        e.preventDefault();
+        if (name.trim().length < 2 || busy) return;
+        setBusy(true);
+        setErr('');
+        try {
+            await onCreate(name.trim());
+        } catch (ex) {
+            setErr(ex.message);
+        } finally {
+            setBusy(false);
+        }
+    };
+    return (
+        <div className="max-w-lg mx-auto mt-10 bg-[#0B1120] border border-[#1E293B] rounded-xl p-6 space-y-4">
+            <div className="flex items-center gap-2 text-white font-semibold"><Building2 className="w-5 h-5 text-cyan-400" />Organization required</div>
+            <p className="text-xs text-slate-400">{error || 'Loading your organization…'}</p>
+            <form onSubmit={submit} className="flex gap-2">
+                <input value={name} onChange={(e) => setName(e.target.value)} maxLength={255} placeholder="New organization name" aria-label="New organization name" className="flex-1 px-3 py-2 rounded-lg bg-[#060A12] border border-[#1E293B] text-xs text-white focus:outline-none focus:border-cyan-500" />
+                <button type="submit" disabled={busy || name.trim().length < 2} className="px-3 py-2 rounded-lg bg-cyan-500 text-[#060A12] text-xs font-semibold disabled:opacity-50 cursor-pointer">{busy ? 'Creating…' : 'Create organization'}</button>
+            </form>
+            {err && <div className="text-xs text-red-400">{err}</div>}
+            <button onClick={onRetry} className="text-xs text-cyan-400 hover:text-cyan-300 cursor-pointer">Retry</button>
+        </div>
+    );
+}
+
 const NAV_GROUPS = [
     {
         label: 'Command',
@@ -948,19 +1015,49 @@ const NAV_GROUPS = [
     {
         label: 'System',
         items: [
-            { id: 'admin', label: 'Administration', icon: Users },
+            { id: 'team', label: 'Team & Organization', icon: Building2 },
+            { id: 'admin', label: 'Platform Admin', icon: Users, platformAdminOnly: true },
             { id: 'settings', label: 'Settings', icon: Settings },
         ],
     },
 ];
+
+// Permission (from the current organization) required to see each page.
+const NAV_PERMS = {
+    overview: 'dashboard:read',
+    scanner: 'scans:read',
+    siem: 'siem:read',
+    'threat-intel': 'intel:read',
+    forensics: 'forensics:read',
+    phishing: 'phishing:read',
+    network: 'network:read',
+    'ai-assistant': 'ai:use',
+    incidents: 'incidents:read',
+    reports: 'reports:read',
+    analytics: 'analytics:read',
+};
 
 export default function App() {
     const [currentUser, setCurrentUser] = useState(null);
     const [authChecking, setAuthChecking] = useState(true);
     const isAuthenticated = Boolean(currentUser);
     const userRole = currentUser?.role || 'viewer';
-    const isAnalystOrAdmin = userRole === 'analyst' || userRole === 'admin';
+    // Platform super-admin (global role) - only governs the Platform Admin page.
     const isAdmin = userRole === 'admin';
+
+    // Organization (tenant) context. Every module permission comes from the
+    // role in the CURRENT organization, as reported by the backend.
+    const [myOrgs, setMyOrgs] = useState([]);
+    const [orgCtx, setOrgCtx] = useState(null);
+    const [orgError, setOrgError] = useState('');
+    const [orgVersion, setOrgVersion] = useState(0);
+    const orgPerms = useMemo(() => new Set(orgCtx?.permissions || []), [orgCtx]);
+    const can = useCallback((perm) => orgPerms.has(perm), [orgPerms]);
+    const canSiem = can('siem:read');
+    const canAnalytics = can('analytics:read');
+    const canNetworkRead = can('network:read');
+    const canNetworkScan = can('network:scan');
+    const canManageIncidents = can('incidents:manage');
 
     const [activeNav, setActiveNav] = useState('overview');
     const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
@@ -1119,6 +1216,86 @@ export default function App() {
         showToast('Signed out of CyberGuard AI SOC');
     };
 
+    // ========================================================================
+    // ORGANIZATION (TENANT) CONTEXT
+    // ========================================================================
+
+    // Clear module state so nothing from the previous organization stays on screen.
+    const resetTenantState = useCallback(() => {
+        setDashboardSummary(null); setOverviewAnalytics(null); setScans([]); setSelectedScan(null);
+        setSiemAlerts([]); setSiemEvents([]); setSelectedLog(null); setSiemLive(false);
+        setIocResult(null); setIocHistory([]); setForensicsRecords([]); setSelectedForensics(null);
+        setVerifyResult(null); setPhishResult(null); setPhishHistory([]); setNetScans([]);
+        setSelectedNetScan(null); setChatMessages([]); setIncidents([]); setSelectedIncident(null);
+        setReportSummary(null); setAnalyticsData(null);
+    }, []);
+
+    const loadOrganizations = useCallback(async (preferredOrgId = null) => {
+        setOrgError('');
+        try {
+            // Accept a pending invitation (from an ?invite= link) first.
+            const pendingInvite = sessionStorage.getItem(INVITE_KEY);
+            if (pendingInvite) {
+                sessionStorage.removeItem(INVITE_KEY);
+                try {
+                    const joined = await acceptInvitation(pendingInvite);
+                    preferredOrgId = joined.organization.id;
+                    showToast(`You joined ${joined.organization.name} as ${joined.role.replace(/_/g, ' ')}`);
+                } catch (err) {
+                    showToast(`Invitation could not be accepted: ${err.message}`, 'error');
+                }
+            }
+
+            const orgs = await listMyOrganizations();
+            setMyOrgs(orgs);
+            const stored = preferredOrgId || getActiveOrgId();
+            const pick = orgs.find((m) => m.organization.id === stored) || orgs[0];
+            if (!pick && !(isAdmin && stored)) {
+                setActiveOrgId('');
+                setOrgCtx(null);
+                setOrgError('Your account is not an active member of any organization. Create one below, or ask an administrator to invite you.');
+                return;
+            }
+            setActiveOrgId(pick ? pick.organization.id : stored);
+            setOrgCtx(await getCurrentOrganization());
+        } catch (err) {
+            if (err.status === 403) setActiveOrgId('');
+            setOrgCtx(null);
+            setOrgError(err.message);
+        }
+    }, [isAdmin, showToast]);
+
+    useEffect(() => {
+        if (!isAuthenticated) {
+            setMyOrgs([]);
+            setOrgCtx(null);
+            return;
+        }
+        loadOrganizations();
+    }, [isAuthenticated, loadOrganizations]);
+
+    const handleSwitchOrg = useCallback(async (orgId) => {
+        setActiveOrgId(orgId);
+        resetTenantState();
+        await loadOrganizations(orgId);
+        setActiveNav('overview');
+        setOrgVersion((v) => v + 1);
+    }, [loadOrganizations, resetTenantState]);
+
+    const handleCreateOrg = useCallback(async (name) => {
+        const org = await createOrganization(name);
+        showToast(`Organization "${org.name}" created. You are its owner.`);
+        await handleSwitchOrg(org.id);
+    }, [handleSwitchOrg, showToast]);
+
+    const handleLeftOrg = useCallback(async () => {
+        setActiveOrgId('');
+        resetTenantState();
+        await loadOrganizations();
+        setActiveNav('overview');
+        setOrgVersion((v) => v + 1);
+    }, [loadOrganizations, resetTenantState]);
+
     // Global Cmd/Ctrl+K, Escape, and click-outside auto-close for popovers
     useEffect(() => {
         const onKey = (e) => {
@@ -1165,15 +1342,17 @@ export default function App() {
             ]);
             setDashboardSummary(summary);
             setScans(scanList);
-            if (isAnalystOrAdmin) {
+            if (canAnalytics) {
                 getAnalyticsSummary(30).then(setOverviewAnalytics).catch(() => {});
+            } else {
+                setOverviewAnalytics(null);
             }
         } catch (err) {
             setOverviewError(err.message);
         } finally {
             setOverviewLoading(false);
         }
-    }, [isAnalystOrAdmin]);
+    }, [canAnalytics]);
 
     const loadScanner = useCallback(async () => {
         setScannerLoading(true);
@@ -1196,8 +1375,8 @@ export default function App() {
     }, []);
 
     const loadSiem = useCallback(async () => {
-        if (!isAnalystOrAdmin) {
-            setSiemError('Mini SIEM requires Analyst or Admin role.');
+        if (!canSiem) {
+            setSiemError('Your role in this organization cannot view the SIEM (requires siem:read).');
             return;
         }
         setSiemLoading(true);
@@ -1211,7 +1390,7 @@ export default function App() {
         } finally {
             setSiemLoading(false);
         }
-    }, [isAnalystOrAdmin]);
+    }, [canSiem]);
 
     const loadThreatIntel = useCallback(async () => {
         setIocLoading(true);
@@ -1262,8 +1441,8 @@ export default function App() {
     }, [phishResult]);
 
     const loadNetwork = useCallback(async () => {
-        if (!isAnalystOrAdmin) {
-            setNetError('Network Monitoring requires Analyst or Admin role.');
+        if (!canNetworkRead) {
+            setNetError('Your role in this organization cannot view Network Monitoring (requires network:read).');
             return;
         }
         setNetLoading(true);
@@ -1280,7 +1459,7 @@ export default function App() {
         } finally {
             setNetLoading(false);
         }
-    }, [isAnalystOrAdmin]);
+    }, [canNetworkRead]);
 
     const loadAssistant = useCallback(async () => {
         setChatLoading(true);
@@ -1322,8 +1501,8 @@ export default function App() {
     }, []);
 
     const loadAnalytics = useCallback(async (days = analyticsDays) => {
-        if (!isAnalystOrAdmin) {
-            setAnalyticsError('Analytics requires Analyst or Admin role.');
+        if (!canAnalytics) {
+            setAnalyticsError('Your role in this organization cannot view Analytics (requires analytics:read).');
             return;
         }
         setAnalyticsLoading(true);
@@ -1336,7 +1515,7 @@ export default function App() {
         } finally {
             setAnalyticsLoading(false);
         }
-    }, [isAnalystOrAdmin, analyticsDays]);
+    }, [canAnalytics, analyticsDays]);
 
     const loadAdmin = useCallback(async () => {
         if (!isAdmin) {
@@ -1366,7 +1545,9 @@ export default function App() {
 
     // Trigger panel load when switching activeNav
     useEffect(() => {
-        if (!isAuthenticated) return;
+        if (!isAuthenticated || !orgCtx) return;
+        const navPerm = NAV_PERMS[activeNav];
+        if (navPerm && !orgPerms.has(navPerm)) return;
         const loaders = {
             overview: loadOverview,
             scanner: loadScanner,
@@ -1385,6 +1566,9 @@ export default function App() {
         loaders[activeNav]?.();
     }, [
         isAuthenticated,
+        orgCtx,
+        orgPerms,
+        orgVersion,
         activeNav,
         loadOverview,
         loadScanner,
@@ -1403,12 +1587,12 @@ export default function App() {
 
     // Optional live SIEM polling
     useEffect(() => {
-        if (!isAuthenticated || activeNav !== 'siem' || !siemLive || !isAnalystOrAdmin) return;
+        if (!isAuthenticated || activeNav !== 'siem' || !siemLive || !canSiem) return;
         const interval = setInterval(() => {
             loadSiem();
         }, 5000);
         return () => clearInterval(interval);
-    }, [isAuthenticated, activeNav, siemLive, isAnalystOrAdmin, loadSiem]);
+    }, [isAuthenticated, activeNav, siemLive, canSiem, loadSiem]);
 
     // ========================================================================
     // ACTION HANDLERS
@@ -1781,6 +1965,18 @@ export default function App() {
             .map((part) => part[0]?.toUpperCase() || '')
             .join('') || 'CG';
 
+    // Pages the current organization role may open (the backend still enforces).
+    const visibleNavGroups = NAV_GROUPS
+        .map((group) => ({
+            ...group,
+            items: group.items.filter((item) => {
+                if (item.platformAdminOnly) return isAdmin;
+                const perm = NAV_PERMS[item.id];
+                return !perm || orgPerms.has(perm);
+            }),
+        }))
+        .filter((group) => group.items.length > 0);
+
     const parsedPhishFindings = phishResult ? safeJsonParse(phishResult.findings_json, []) : [];
     const parsedForensicsMeta = selectedForensics ? safeJsonParse(selectedForensics.metadata_json, {}) : {};
 
@@ -1802,8 +1998,12 @@ export default function App() {
                     <button onClick={() => setMobileMenuOpen(false)} className="lg:hidden text-slate-400 hover:text-white"><X className="w-5 h-5" /></button>
                 </div>
 
+                <div className="px-3 pt-3 shrink-0">
+                    <OrgSwitcher orgs={myOrgs} current={orgCtx} onSwitch={handleSwitchOrg} onCreate={handleCreateOrg} collapsed={sidebarCollapsed} />
+                </div>
+
                 <nav className="flex-1 overflow-y-auto p-3 space-y-5">
-                    {NAV_GROUPS.map((group) => (
+                    {visibleNavGroups.map((group) => (
                         <div key={group.label}>
                             {!sidebarCollapsed && <div className="px-2.5 mb-1.5 text-[10px] font-semibold uppercase tracking-wider text-slate-500">{group.label}</div>}
                             <div className="space-y-0.5">
@@ -1902,8 +2102,34 @@ export default function App() {
                 {/* PAGE BODY */}
                 <main className="flex-1 p-4 lg:p-6 max-w-[1440px] w-full mx-auto space-y-6">
 
+                    {/* ORGANIZATION REQUIRED */}
+                    {!orgCtx && (
+                        <NoOrganizationPanel error={orgError} onCreate={handleCreateOrg} onRetry={() => loadOrganizations()} />
+                    )}
+
+                    {/* PAGE NOT PERMITTED FOR THIS ROLE */}
+                    {orgCtx && NAV_PERMS[activeNav] && !can(NAV_PERMS[activeNav]) && (
+                        <div className="bg-[#0B1120] border border-[#1E293B] rounded-xl p-6 text-sm text-slate-300 space-y-2">
+                            <div className="font-semibold text-white">Not available for your role</div>
+                            <p className="text-xs text-slate-400">Your role in {orgCtx.organization.name} does not include access to this module. Ask an organization owner or administrator if you need it.</p>
+                            <button onClick={() => setActiveNav('overview')} className="text-xs text-cyan-400 hover:text-cyan-300 cursor-pointer">Back to overview</button>
+                        </div>
+                    )}
+
+                    {/* TEAM & ORGANIZATION */}
+                    {orgCtx && activeNav === 'team' && (
+                        <TeamPage
+                            org={orgCtx}
+                            currentUserId={currentUser?.id}
+                            can={can}
+                            onOrgChanged={() => loadOrganizations(orgCtx.organization.id)}
+                            onLeft={handleLeftOrg}
+                            showToast={showToast}
+                        />
+                    )}
+
                     {/* OVERVIEW */}
-                    {activeNav === 'overview' && (
+                    {orgCtx && can(NAV_PERMS['overview']) && activeNav === 'overview' && (
                         <div className="space-y-6">
                             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                                 <div>
@@ -1980,7 +2206,7 @@ export default function App() {
                                             ))}
                                         </div>
                                     ) : (
-                                        <EmptyPanel text={isAnalystOrAdmin ? 'Run scans to populate distribution.' : 'Platform-wide breakdown requires Analyst/Admin role.'} />
+                                        <EmptyPanel text={canAnalytics ? 'Run scans to populate distribution.' : 'Organization-wide breakdown requires the analytics:read permission.'} />
                                     )}
                                 </div>
                             </div>
@@ -2021,7 +2247,7 @@ export default function App() {
                     )}
 
                     {/* SECURITY SCANNER */}
-                    {activeNav === 'scanner' && (
+                    {orgCtx && can(NAV_PERMS['scanner']) && activeNav === 'scanner' && (
                         <div className="space-y-6">
                             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                                 <div>
@@ -2119,7 +2345,7 @@ export default function App() {
                     )}
 
                     {/* MINI SIEM */}
-                    {activeNav === 'siem' && (
+                    {orgCtx && can(NAV_PERMS['siem']) && activeNav === 'siem' && (
                         <div className="space-y-5">
                             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                                 <div>
@@ -2198,7 +2424,7 @@ export default function App() {
                     )}
 
                     {/* THREAT INTELLIGENCE */}
-                    {activeNav === 'threat-intel' && (
+                    {orgCtx && can(NAV_PERMS['threat-intel']) && activeNav === 'threat-intel' && (
                         <div className="space-y-6">
                             <div>
                                 <h1 className="text-xl font-semibold text-white">Threat Intelligence</h1>
@@ -2278,7 +2504,7 @@ export default function App() {
                     )}
 
                     {/* DIGITAL FORENSICS */}
-                    {activeNav === 'forensics' && (
+                    {orgCtx && can(NAV_PERMS['forensics']) && activeNav === 'forensics' && (
                         <div className="space-y-6">
                             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                                 <div>
@@ -2350,7 +2576,7 @@ export default function App() {
                     )}
 
                     {/* PHISHING DETECTION */}
-                    {activeNav === 'phishing' && (
+                    {orgCtx && can(NAV_PERMS['phishing']) && activeNav === 'phishing' && (
                         <div className="space-y-6">
                             <div>
                                 <h1 className="text-xl font-semibold text-white">Phishing Detection</h1>
@@ -2433,7 +2659,7 @@ export default function App() {
                     )}
 
                     {/* NETWORK MONITORING */}
-                    {activeNav === 'network' && (
+                    {orgCtx && can(NAV_PERMS['network']) && activeNav === 'network' && (
                         <div className="space-y-6">
                             <div>
                                 <h1 className="text-xl font-semibold text-white">Network Monitoring</h1>
@@ -2442,7 +2668,7 @@ export default function App() {
 
                             <PanelNotice message={netError} />
 
-                            {isAnalystOrAdmin && (
+                            {canNetworkScan && (
                                 <div className="bg-[#0B1120] border border-[#1E293B] rounded-xl p-5 flex flex-col sm:flex-row gap-3">
                                     <input value={netRange} onChange={(e) => setNetRange(e.target.value)} placeholder="192.168.1.0/28" className="flex-1 px-3.5 py-2.5 rounded-lg bg-[#060A12] border border-[#1E293B] text-sm font-mono text-white focus:outline-none focus:border-cyan-500" />
                                     <button onClick={handleRunNetworkScan} disabled={netScanning} className="px-5 py-2.5 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-[#060A12] text-sm font-semibold cursor-pointer disabled:opacity-60 flex items-center gap-2">
@@ -2485,7 +2711,7 @@ export default function App() {
                                 </div>
                             )}
 
-                            {isAnalystOrAdmin && (
+                            {canNetworkRead && (
                                 <div className="bg-[#0B1120] border border-[#1E293B] rounded-xl overflow-hidden">
                                     <div className="p-4 border-b border-[#1E293B] text-sm font-semibold text-white">Network Scan History</div>
                                     {netLoading && netScans.length === 0 ? (
@@ -2508,7 +2734,7 @@ export default function App() {
                     )}
 
                     {/* AI ASSISTANT */}
-                    {activeNav === 'ai-assistant' && (
+                    {orgCtx && can(NAV_PERMS['ai-assistant']) && activeNav === 'ai-assistant' && (
                         <div className="bg-[#0B1120] border border-[#1E293B] rounded-xl flex flex-col h-[calc(100vh-140px)] min-h-[520px] overflow-hidden">
                             <div className="p-4 border-b border-[#1E293B] flex items-center justify-between">
                                 <div className="flex items-center gap-2"><Sparkles className="w-4 h-4 text-cyan-400" /><span className="text-sm font-semibold text-white">AI Security Assistant</span></div>
@@ -2561,7 +2787,7 @@ export default function App() {
                     )}
 
                     {/* INCIDENTS */}
-                    {activeNav === 'incidents' && (
+                    {orgCtx && can(NAV_PERMS['incidents']) && activeNav === 'incidents' && (
                         <div className="space-y-5">
                             <div>
                                 <h1 className="text-xl font-semibold text-white">Incident Management</h1>
@@ -2611,7 +2837,7 @@ export default function App() {
                     )}
 
                     {/* REPORTS */}
-                    {activeNav === 'reports' && (
+                    {orgCtx && can(NAV_PERMS['reports']) && activeNav === 'reports' && (
                         <div className="space-y-5">
                             <div>
                                 <h1 className="text-xl font-semibold text-white">Security Reports</h1>
@@ -2667,14 +2893,14 @@ export default function App() {
                     )}
 
                     {/* ANALYTICS */}
-                    {activeNav === 'analytics' && (
+                    {orgCtx && can(NAV_PERMS['analytics']) && activeNav === 'analytics' && (
                         <div className="space-y-5">
                             <div className="flex flex-wrap items-center justify-between gap-3">
                                 <div>
                                     <h1 className="text-xl font-semibold text-white">Security Analytics</h1>
                                     <p className="text-xs text-slate-400">Platform-wide executive KPIs, alert/incident trends, and severity distributions.</p>
                                 </div>
-                                {isAnalystOrAdmin && (
+                                {canAnalytics && (
                                     <div className="flex bg-[#0B1120] border border-[#1E293B] rounded-lg p-0.5 text-xs font-mono">
                                         {[7, 30, 90].map((d) => (
                                             <button key={d} onClick={() => setAnalyticsDays(d)} className={`px-2.5 py-1 rounded-md cursor-pointer ${analyticsDays === d ? 'bg-cyan-500/20 text-cyan-400' : 'text-slate-400 hover:text-white'}`}>{d}D</button>
@@ -2749,8 +2975,8 @@ export default function App() {
                     {activeNav === 'admin' && (
                         <div className="space-y-5">
                             <div>
-                                <h1 className="text-xl font-semibold text-white">Administration & RBAC</h1>
-                                <p className="text-xs text-slate-400">Manage user roles, account status, and review the administrative audit log.</p>
+                                <h1 className="text-xl font-semibold text-white">Platform Administration</h1>
+                                <p className="text-xs text-slate-400">Platform super-admin only: user accounts across all organizations, platform settings, and the platform-level audit log. Team roles inside an organization are managed under Team &amp; Organization.</p>
                             </div>
 
                             <PanelNotice message={adminError} />
@@ -2885,7 +3111,7 @@ export default function App() {
                             <button onClick={() => setSearchOpen(false)} className="text-slate-400 hover:text-white"><X className="w-4 h-4" /></button>
                         </div>
                         <div className="p-2 max-h-64 overflow-y-auto space-y-1">
-                            {NAV_GROUPS.flatMap((g) => g.items).filter((i) => i.label.toLowerCase().includes(searchQuery.toLowerCase())).map((i) => {
+                            {visibleNavGroups.flatMap((g) => g.items).filter((i) => i.label.toLowerCase().includes(searchQuery.toLowerCase())).map((i) => {
                                 const Icon = i.icon;
                                 return (
                                     <button key={i.id} onClick={() => { setActiveNav(i.id); setSearchOpen(false); setSearchQuery(''); }} className="w-full flex items-center gap-3 px-3 py-2 rounded-lg text-xs text-slate-200 hover:bg-slate-800 cursor-pointer">
@@ -2926,7 +3152,7 @@ export default function App() {
                         </div>
                         <p className="text-xs text-slate-300 whitespace-pre-wrap">{selectedIncident.description}</p>
 
-                        {isAnalystOrAdmin && (
+                        {canManageIncidents && (
                             <div className="pt-3 border-t border-[#1E293B] space-y-2">
                                 <div className="text-[11px] font-mono text-slate-400 uppercase">Transition Status</div>
                                 <div className="flex flex-wrap gap-2">
