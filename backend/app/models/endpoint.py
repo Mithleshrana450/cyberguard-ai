@@ -16,7 +16,7 @@ inventory, health and OS security events; the platform never sends commands.
 import uuid
 from datetime import datetime, timezone
 
-from sqlalchemy import BigInteger, Boolean, DateTime, Float, ForeignKey, Integer, String, Text, UniqueConstraint, false
+from sqlalchemy import BigInteger, Boolean, DateTime, Float, ForeignKey, Integer, String, Text, UniqueConstraint, false, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
@@ -86,6 +86,9 @@ class Device(Base):
     offline_alerted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     # Phase 4.6: the device also runs network checks (monitors, SNMP, discovery) for its organization.
     collector_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default=false())
+    # Phase 4.6b: UDP/TCP port for firewall syslog and UDP port for NetFlow/IPFIX on this collector.
+    collector_syslog_port: Mapped[int] = mapped_column(Integer, nullable=False, default=5514, server_default=text("5514"))
+    collector_flow_port: Mapped[int] = mapped_column(Integer, nullable=False, default=2055, server_default=text("2055"))
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     revoked_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
 

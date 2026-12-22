@@ -14,6 +14,10 @@ Monitoring through collectors (Phase 4.6):
   GET/POST /network/monitors, GET/PATCH/DELETE /network/monitors/{id}  (write: manage)
   GET  /network/monitors/{id}/history, /network/monitors/{id}/interfaces
   PATCH /network/interfaces/{id} (manage), GET /network/interfaces/{id}/samples
+
+Firewall syslog and NetFlow/IPFIX (Phase 4.6b):
+  GET/POST /network/sources, PATCH/DELETE /network/sources/{id}      (write: manage)
+  GET  /network/traffic, /network/flows
 """
 
 from fastapi import APIRouter, Depends, Query, Response, status
@@ -23,6 +27,7 @@ from app.core.permissions import NETWORK_MANAGE, NETWORK_READ, NETWORK_SCAN
 from app.core.rate_limit import rate_limit
 from app.core.tenancy import TenantContext, get_owned_or_404, require_perm
 from app.db.session import get_db
+from app.models.endpoint import Device
 from app.models.network import NetworkScan
 from app.schemas.network import (
     CollectorResponse,
@@ -38,8 +43,14 @@ from app.schemas.network import (
     NetworkScanListItem,
     NetworkScanRequest,
     NetworkScanResponse,
+    FlowRecordResponse,
+    SourceCreate,
+    SourceResponse,
+    SourceUpdate,
+    TrafficSummary,
 )
 from app.services import network_monitor_service as svc
+from app.services import network_telemetry_service as telemetry
 from app.services.endpoint_service import device_status
 from app.services.network_service import run_network_scan
 
@@ -87,10 +98,11 @@ def overview(db: Session = Depends(get_db), ctx: TenantContext = Depends(require
     return svc.overview(db, ctx)
 
 
-def _collector_out(device, counts: dict) -> dict:
+def _collector_out(device, counts: dict, source_counts: dict | None = None) -> dict:
     data = CollectorResponse.model_validate(device).model_dump()
     data["status"] = device_status(device)
     data["monitors"] = counts.get(str(device.id), 0)
+    data["sources"] = (source_counts or {}).get(str(device.id), 0)
     return data
 
 
@@ -98,14 +110,21 @@ def _collector_out(device, counts: dict) -> dict:
 def list_collectors(db: Session = Depends(get_db), ctx: TenantContext = Depends(require_perm(NETWORK_READ))):
     """Enrolled (non-revoked) devices; `collector_enabled` marks the ones running network checks."""
     counts = svc.monitor_counts(db, ctx.org_id)
-    return [_collector_out(d, counts) for d in svc.list_collectors(db, ctx)]
+    sources = telemetry.source_counts(db, ctx.org_id)
+    return [_collector_out(d, counts, sources) for d in svc.list_collectors(db, ctx)]
 
 
 @router.patch("/collectors/{device_id}", response_model=CollectorResponse)
 def update_collector(device_id: str, payload: CollectorUpdate, db: Session = Depends(get_db),
                      ctx: TenantContext = Depends(require_perm(NETWORK_MANAGE))):
-    device = svc.set_collector(db, ctx, device_id, payload.collector_enabled)
-    return _collector_out(device, svc.monitor_counts(db, ctx.org_id))
+    device = get_owned_or_404(db, Device, device_id, ctx, "Device")
+    if payload.syslog_port is not None or payload.flow_port is not None:
+        telemetry.set_ports(db, ctx, device, payload.syslog_port, payload.flow_port)
+        db.commit()
+    if payload.collector_enabled is not None:
+        device = svc.set_collector(db, ctx, device_id, payload.collector_enabled)
+    db.refresh(device)
+    return _collector_out(device, svc.monitor_counts(db, ctx.org_id), telemetry.source_counts(db, ctx.org_id))
 
 
 # ---------------------------------------------------------------- monitors
@@ -184,3 +203,63 @@ def update_interface(iface_id: str, payload: InterfaceUpdate, db: Session = Depe
 def interface_samples(iface_id: str, hours: int = Query(24, ge=1, le=svc.HISTORY_MAX_HOURS),
                       db: Session = Depends(get_db), ctx: TenantContext = Depends(require_perm(NETWORK_READ))):
     return svc.interface_samples(db, ctx, iface_id, hours)
+
+
+# ---------------------------------------------------------------- syslog and flow sources (Phase 4.6b)
+
+def _source_out(src, names: dict, devices: dict) -> dict:
+    data = SourceResponse.model_validate(src).model_dump()
+    data["collector_name"] = names.get(src.collector_id)
+    dev = devices.get(src.collector_id)
+    if dev is not None:
+        data["listen_port"] = dev.collector_syslog_port if src.kind == "syslog" else dev.collector_flow_port
+    return data
+
+
+def _source_context(db: Session, ctx: TenantContext) -> tuple[dict, dict]:
+    devices = {d.id: d for d in db.query(Device).filter(Device.organization_id == ctx.org_id)}
+    return {k: (d.display_name or d.hostname) for k, d in devices.items()}, devices
+
+
+@router.get("/sources", response_model=list[SourceResponse])
+def list_sources(kind: str = Query("", max_length=10), db: Session = Depends(get_db),
+                 ctx: TenantContext = Depends(require_perm(NETWORK_READ))):
+    names, devices = _source_context(db, ctx)
+    return [_source_out(s, names, devices) for s in telemetry.list_sources(db, ctx, kind)]
+
+
+@router.post("/sources", response_model=SourceResponse, status_code=status.HTTP_201_CREATED)
+def create_source(payload: SourceCreate, db: Session = Depends(get_db),
+                  ctx: TenantContext = Depends(require_perm(NETWORK_MANAGE))):
+    src = telemetry.create_source(db, ctx, payload.model_dump())
+    names, devices = _source_context(db, ctx)
+    return _source_out(src, names, devices)
+
+
+@router.patch("/sources/{source_id}", response_model=SourceResponse)
+def update_source(source_id: str, payload: SourceUpdate, db: Session = Depends(get_db),
+                  ctx: TenantContext = Depends(require_perm(NETWORK_MANAGE))):
+    src = telemetry.update_source(db, ctx, source_id, payload.model_dump(exclude_unset=True))
+    names, devices = _source_context(db, ctx)
+    return _source_out(src, names, devices)
+
+
+@router.delete("/sources/{source_id}", status_code=204)
+def delete_source(source_id: str, db: Session = Depends(get_db),
+                  ctx: TenantContext = Depends(require_perm(NETWORK_MANAGE))):
+    telemetry.delete_source(db, ctx, source_id)
+    return Response(status_code=204)
+
+
+@router.get("/traffic", response_model=TrafficSummary)
+def traffic(hours: int = Query(24, ge=1, le=168), source_id: str | None = Query(None, max_length=64),
+            db: Session = Depends(get_db), ctx: TenantContext = Depends(require_perm(NETWORK_READ))):
+    return telemetry.traffic(db, ctx, hours, source_id)
+
+
+@router.get("/flows", response_model=list[FlowRecordResponse])
+def flows(hours: int = Query(1, ge=1, le=168), source_id: str | None = Query(None, max_length=64),
+          ip: str = Query("", max_length=64), port: int | None = Query(None, ge=1, le=65535),
+          limit: int = Query(200, ge=1, le=500), db: Session = Depends(get_db),
+          ctx: TenantContext = Depends(require_perm(NETWORK_READ))):
+    return telemetry.flows(db, ctx, hours, source_id, ip.strip(), port, limit)

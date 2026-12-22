@@ -6,6 +6,7 @@ Supported `format` values:
   linux_auth        Linux auth.log / secure lines (sshd, sudo, useradd, usermod, gpasswd)
   windows_security  Windows Security event log records exported as JSON
   cloudtrail        AWS CloudTrail records (or {"Records": [...]} files)
+  firewall          firewall syslog lines (netfilter/UFW, pfSense, FortiGate, Cisco ASA; see siem_firewall)
 
 Every normalizer is a pure function: record in, dict out (or ValueError).
 Canonical vocabulary used by the detection rules:
@@ -23,7 +24,7 @@ import json
 import re
 from datetime import datetime, timedelta, timezone
 
-FORMATS = ("json", "linux_auth", "windows_security", "cloudtrail")
+FORMATS = ("json", "linux_auth", "windows_security", "cloudtrail", "firewall")
 CATEGORIES = ("authentication", "iam", "audit", "process", "dns", "network", "file", "cloud", "other")
 SEVERITIES = ("info", "low", "medium", "high", "critical")
 MAX_RAW = 8000
@@ -104,6 +105,8 @@ def _event(received: datetime, **kw) -> dict:
         "user_name": _text(kw.get("user_name")),
         "src_ip": _clean_ip(kw.get("src_ip")),
         "dst_ip": _clean_ip(kw.get("dst_ip")),
+        "dst_port": kw.get("dst_port") if isinstance(kw.get("dst_port"), int) and 0 < kw["dst_port"] <= 65535 else None,
+        "protocol": (_text(kw.get("protocol"), 10) or "").lower() or None,
         "host": _text(kw.get("host")),
         "domain": (_text(kw.get("domain")) or "").lower().rstrip(".") or None,
         "file_hash": (_text(kw.get("file_hash"), 128) or "").lower() or None,
@@ -348,11 +351,20 @@ def normalize_cloudtrail(record, received: datetime) -> dict:
     return _event(received, **common, category="cloud", action=name, outcome=outcome)
 
 
+def normalize_firewall(record, received: datetime) -> dict:
+    from app.services import siem_firewall
+
+    raw_line = record.get("line") if isinstance(record, dict) else record
+    fields = siem_firewall.parse(record, received)
+    return _event(received, **fields, raw=_raw(raw_line if isinstance(raw_line, str) else record))
+
+
 NORMALIZERS = {
     "json": normalize_json,
     "linux_auth": normalize_linux_auth,
     "windows_security": normalize_windows_security,
     "cloudtrail": normalize_cloudtrail,
+    "firewall": normalize_firewall,
 }
 
 

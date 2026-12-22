@@ -12,6 +12,7 @@ siem_detect.py. Rule types:
   ioc       - event values (IPs, domain, file hash) found in the organization's own
               indicator store: malicious or watchlisted, not expired, not allowlisted (never invented)
 `where` maps a normalized field to a value or list of allowed values. The
+special key `src_internal` matches whether src_ip is a private/internal address. The
 special key `domain_looks_generated` matches DNS names whose longest label is
 long, high-entropy AND has a machine-like character mix (very few vowels or
 several digits) - typical of malware domain generation algorithms, while
@@ -21,6 +22,7 @@ Alerts with the same rule and group within `suppress` seconds are merged.
 
 from __future__ import annotations
 
+import ipaddress
 import math
 from collections import Counter
 
@@ -76,6 +78,42 @@ RULES: list[dict] = [
         "description": "A DNS query for a long, high-entropy name typical of malware domain generation algorithms.",
         "where": {"category": "dns", "domain_looks_generated": True},
         "group_by": ["src_ip", "domain"], "suppress": 3600, "mitre": "T1568.002",
+    },
+    {
+        "id": "port_scan", "type": "distinct", "severity": "medium",
+        "name": "Port scan against your network",
+        "description": "Firewall logs show one external address trying 25 or more different destination ports "
+                       "within 2 minutes. Internet-facing firewalls see this often; check whether any attempt "
+                       "was allowed.",
+        "where": {"category": "network", "action": "connection", "src_internal": False}, "group_by": ["src_ip"],
+        "distinct": "dst_port", "count": 25, "window": 120, "suppress": 3600, "mitre": "T1046",
+    },
+    {
+        "id": "internal_port_scan", "type": "distinct", "severity": "high",
+        "name": "Port scan from an internal host",
+        "description": "Firewall logs show a device inside your network trying 25 or more different destination "
+                       "ports within 2 minutes. Unless it is an authorised scanner, this can mean a compromised "
+                       "machine looking for its next target (lateral movement).",
+        "where": {"category": "network", "action": "connection", "src_internal": True}, "group_by": ["src_ip"],
+        "distinct": "dst_port", "count": 25, "window": 120, "suppress": 3600, "mitre": "T1046",
+    },
+    {
+        "id": "flow_scan", "type": "match", "severity": "medium", "severity_from_event": True,
+        "name": "Scanning seen in network flows",
+        "description": "NetFlow/IPFIX from your exporter shows one address sending small probe flows (3 packets "
+                       "or fewer) to many ports of one host or to many hosts on one port within 5 minutes. "
+                       "High severity when the source is inside your network.",
+        "where": {"category": "network", "action": "scan_activity"}, "group_by": ["src_ip"],
+        "suppress": 3600, "mitre": "T1046",
+    },
+    {
+        "id": "large_outbound_transfer", "type": "match", "severity": "medium",
+        "name": "Large outbound transfer",
+        "description": "NetFlow/IPFIX shows an internal device sending more data to the internet within 5 minutes "
+                       "than the threshold set for this exporter. It can be a backup or update; it can also be "
+                       "data exfiltration.",
+        "where": {"category": "network", "action": "large_outbound"}, "group_by": ["src_ip"],
+        "suppress": 3600, "mitre": "T1048",
     },
     {
         "id": "ioc_match", "type": "ioc", "severity": "high",
@@ -158,8 +196,32 @@ def looks_generated(domain: str | None) -> bool:
     return digits >= 3 or (bool(letters) and vowels / len(letters) < 0.2)
 
 
+# Address ranges used inside organizations. Listed explicitly: Python's `is_private` also
+# includes documentation and benchmark ranges (e.g. 198.18.0.0/15), which are not internal.
+INTERNAL_NETWORKS = tuple(ipaddress.ip_network(n) for n in (
+    "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10", "127.0.0.0/8", "169.254.0.0/16",
+    "fc00::/7", "fe80::/10", "::1/128"))
+
+
+def is_internal(ip: str | None) -> bool:
+    """RFC 1918, carrier-grade NAT, loopback, link-local or IPv6 unique-local: inside an organization's network."""
+    if not ip:
+        return False
+    try:
+        addr = ipaddress.ip_address(ip)
+    except ValueError:
+        return False
+    if addr.version == 6 and addr.ipv4_mapped:
+        addr = addr.ipv4_mapped
+    return any(addr in net for net in INTERNAL_NETWORKS if net.version == addr.version)
+
+
 def matches(where: dict, event: dict) -> bool:
     for key, expected in where.items():
+        if key == "src_internal":
+            if not event.get("src_ip") or is_internal(event.get("src_ip")) != expected:
+                return False
+            continue
         if key == "domain_looks_generated":
             if looks_generated(event.get("domain")) != expected:
                 return False

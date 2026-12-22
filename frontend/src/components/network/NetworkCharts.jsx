@@ -1,7 +1,8 @@
 import React, { useMemo, useState } from 'react';
 
-// Series colours validated for the dark chart surface (#0B1120): CVD ΔE 27.5, contrast ≥ 3:1.
-export const SERIES = { in: '#338ced', out: '#e76624' };
+// Series colours validated for the dark chart surface (#0B1120): all four together pass the palette checks
+// (worst adjacent CVD ΔE 11.1, normal-vision ΔE 21.1, contrast ≥ 3:1).
+export const SERIES = { in: '#338ced', out: '#e76624', internal: '#00a888', external: '#d28e05' };
 const CRITICAL = '#dc3c3d';
 const W = 640;
 const H = 170;
@@ -22,6 +23,18 @@ function niceMax(v) {
     if (!v || v <= 0) return 1;
     const p = 10 ** Math.floor(Math.log10(v));
     return [1, 2, 2.5, 5, 10].map((m) => m * p).find((m) => m >= v);
+}
+
+/** Direct end labels, nudged apart so lines ending at similar values stay readable. */
+function endLabels(series, last, y) {
+    const labels = series.filter((s) => last[s.key] != null).map((s) => ({ key: s.key, label: s.label, y: y(last[s.key]) }))
+        .sort((a, b) => a.y - b.y);
+    for (let i = 1; i < labels.length; i += 1) {
+        if (labels[i].y - labels[i - 1].y < 11) labels[i].y = labels[i - 1].y + 11;
+    }
+    const overflow = labels.length ? labels[labels.length - 1].y - (H - PAD.b) : 0;
+    if (overflow > 0) labels.forEach((l) => { l.y -= overflow; });
+    return labels;
 }
 
 /** Shared frame: recessive grid, one y-axis, hover crosshair + tooltip, optional table view. */
@@ -95,8 +108,8 @@ function Frame({ points, series, yFmt, start, end, tooltip, extra, label, tableR
                     {extra?.marks?.(x, y, H - PAD.b)}
                     {paths.map((s) => <path key={s.key} d={s.d} fill="none" stroke={s.color} strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" />)}
                     {paths.flatMap((s) => s.lone.map((p) => <circle key={`${s.key}-${p.t}`} cx={x(p.t)} cy={y(p[s.key])} r="4" fill={s.color} stroke="#0B1120" strokeWidth="2" />))}
-                    {series.length > 1 && last && series.map((s) => last[s.key] != null && (
-                        <text key={s.key} x={x(last.t) + 6} y={y(last[s.key]) + 3} fontSize="10" fill="#cbd5e1">{s.label}</text>
+                    {series.length > 1 && last && endLabels(series, last, y).map((l) => (
+                        <text key={l.key} x={x(last.t) + 6} y={l.y + 3} fontSize="10" fill="#cbd5e1">{l.label}</text>
                     ))}
                     {hover && (
                         <g>
@@ -166,6 +179,35 @@ export function BandwidthChart({ samples, hours }) {
             yFmt={fmtBps}
             tooltip={(p) => (<><div>In {fmtBps(p.in_bps)}</div><div>Out {fmtBps(p.out_bps)}</div></>)}
             tableRows={{ head: ['Time', 'In', 'Out'], row: (p) => [fmtClock(new Date(p.t)), fmtBps(p.in_bps), fmtBps(p.out_bps)] }}
+        />
+    );
+}
+
+const TRAFFIC_SERIES = [
+    { key: 'bytes_in', label: 'Inbound', color: SERIES.in },
+    { key: 'bytes_out', label: 'Outbound', color: SERIES.out },
+    { key: 'bytes_internal', label: 'Internal', color: SERIES.internal },
+    { key: 'bytes_external', label: 'Transit', color: SERIES.external },
+];
+
+/** Average bit rate per period, by direction (from flow exporters). */
+export function TrafficChart({ traffic }) {
+    const end = useMemo(() => new Date(), [traffic]);
+    const start = new Date(end.getTime() - traffic.hours * 3600 * 1000);
+    const points = traffic.timeline.map((p) => ({ ...p, t: new Date(p.at).getTime() }));
+    if (!points.length) return <div className="py-10 text-center text-xs text-slate-500">No flow data received in this period.</div>;
+    // Transit (external to external) is shown only when an exporter actually reports it.
+    const series = TRAFFIC_SERIES.filter((s) => s.key !== 'bytes_external' || points.some((p) => p.bytes_external > 0));
+    return (
+        <Frame
+            label="Traffic by direction"
+            points={points}
+            start={start}
+            end={end}
+            series={series}
+            yFmt={fmtBps}
+            tooltip={(p) => series.map((s) => <div key={s.key}>{s.label} {fmtBps(p[s.key])}</div>)}
+            tableRows={{ head: ['Time', ...series.map((s) => s.label)], row: (p) => [fmtClock(new Date(p.t)), ...series.map((s) => fmtBps(p[s.key]))] }}
         />
     );
 }

@@ -108,7 +108,7 @@ async def ingest_events(request: Request, db: Session = Depends(get_db), redis_c
     """Log shipper endpoint. Authenticate with an ingest key (`Authorization: Bearer cgk_...`).
 
     Body: JSON `{"format": "...", "source": "...", "events": [...]}`, or a text/plain
-    body of newline-separated lines with `?format=linux_auth|json&source=...`
+    body of newline-separated lines with `?format=linux_auth|firewall|json&source=...`
     (for `json` each line is one JSON object). At most 500 events per request.
     The organization always comes from the key, never from the request.
     """
@@ -127,7 +127,7 @@ async def ingest_events(request: Request, db: Session = Depends(get_db), redis_c
         source = request.query_params.get("source", "")[:120]
         text = body.decode("utf-8", errors="replace")
         lines = [ln for ln in text.splitlines() if ln.strip()]
-        if fmt == "linux_auth":
+        if fmt in ("linux_auth", "firewall"):
             records = lines
         else:
             records = []

@@ -31,19 +31,20 @@ class Plan:
     max_devices: int | None = 10
     max_monitors: int | None = 20
     network_retention_days: int | None = 7
+    max_telemetry_sources: int | None = 2  # firewall syslog senders and flow exporters (Phase 4.6b)
 
 
 PLANS: dict[str, Plan] = {
     "free": Plan("free", "Free", scans_per_month=30, max_assets=25, max_seats=5, max_teams=3, max_schedules=3,
                  siem_events_per_day=10_000, siem_retention_days=7, max_ingest_keys=3, max_iocs=1_000, max_devices=10,
-                 max_monitors=20, network_retention_days=7),
+                 max_monitors=20, network_retention_days=7, max_telemetry_sources=2),
     "pro": Plan("pro", "Pro", scans_per_month=500, max_assets=500, max_seats=25, max_teams=25, max_schedules=50,
                 siem_events_per_day=500_000, siem_retention_days=30, max_ingest_keys=25, max_iocs=50_000, max_devices=250,
-                max_monitors=500, network_retention_days=30),
+                max_monitors=500, network_retention_days=30, max_telemetry_sources=50),
     "enterprise": Plan("enterprise", "Enterprise", scans_per_month=None, max_assets=None, max_seats=None,
                        max_teams=None, siem_events_per_day=5_000_000, siem_retention_days=90,
                        max_ingest_keys=None, max_iocs=None, max_devices=None,
-                       max_monitors=None, network_retention_days=90),
+                       max_monitors=None, network_retention_days=90, max_telemetry_sources=None),
 }
 
 DEFAULT_PLAN = "free"

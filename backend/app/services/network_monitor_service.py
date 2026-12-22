@@ -437,6 +437,8 @@ def fail_stale_discovery(db: Session) -> int:
 # --------------------------------------------------------------------------
 
 def collector_config(db: Session, device: Device) -> dict:
+    from app.services import network_telemetry_service
+
     if not device.collector_enabled:
         return {"enabled": False, "monitors": [], "discovery": []}
     monitors = db.query(NetworkMonitor).filter(
@@ -456,6 +458,7 @@ def collector_config(db: Session, device: Device) -> dict:
                       "interval": m.interval_seconds, "timeout_ms": m.timeout_ms, "snmp_profile": m.snmp_profile}
                      for m in monitors],
         "discovery": [{"id": str(j.id), "target_range": j.target_range, "ports": sorted(COMMON_PORTS)} for j in jobs],
+        **network_telemetry_service.collector_config(db, device),
     }
 
 

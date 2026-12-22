@@ -79,6 +79,8 @@ class SiemEventResponse(BaseModel):
     user_name: str | None
     src_ip: str | None
     dst_ip: str | None
+    dst_port: int | None = None
+    protocol: str | None = None
     host: str | None
     domain: str | None
     file_hash: str | None
