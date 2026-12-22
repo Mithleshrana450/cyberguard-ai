@@ -29,6 +29,7 @@ _LABELS = {
     "max_assets": ("assets", "assets"),
     "max_seats": ("seats (members + pending invitations)", "seats"),
     "max_teams": ("teams", "teams"),
+    "max_schedules": ("scheduled scans", "schedules"),
 }
 
 
@@ -70,6 +71,12 @@ def count_pending_invitations(db: Session, org_id) -> int:
     )
 
 
+def count_schedules(db: Session, org_id) -> int:
+    from app.models.job import ScanSchedule
+
+    return db.query(func.count(ScanSchedule.id)).filter(ScanSchedule.organization_id == org_id).scalar()
+
+
 def count_teams(db: Session, org_id) -> int:
     return db.query(func.count(Team.id)).filter(Team.organization_id == org_id).scalar()
 
@@ -90,6 +97,7 @@ def usage(db: Session, org_id) -> dict:
             "assets": plan.max_assets,
             "seats": plan.max_seats,
             "teams": plan.max_teams,
+            "schedules": plan.max_schedules,
         },
         "usage": {
             "scans_this_month": count_scans_this_month(db, org_id),
@@ -98,6 +106,7 @@ def usage(db: Session, org_id) -> dict:
             "active_members": members,
             "pending_invitations": pending,
             "teams": count_teams(db, org_id),
+            "schedules": count_schedules(db, org_id),
         },
         "period_start": _month_start(),
     }
@@ -121,6 +130,10 @@ def assert_within(db: Session, org_id, limit_field: str, current: int, adding: i
 
 def assert_can_scan(db: Session, org_id) -> None:
     assert_within(db, org_id, "scans_per_month", count_scans_this_month(db, org_id))
+
+
+def assert_can_add_schedule(db: Session, org_id) -> None:
+    assert_within(db, org_id, "max_schedules", count_schedules(db, org_id))
 
 
 def assert_can_add_assets(db: Session, org_id, adding: int = 1) -> None:

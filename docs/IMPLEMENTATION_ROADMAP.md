@@ -59,6 +59,8 @@ Effort estimates assume one experienced engineer. "Ext." marks work that needs a
 - Risk score = f(criticality, open findings by severity, exposure, age), recomputed by a worker.
 
 ## Phase 4 — Real security workflows (est. 6–8 weeks)
+**Status (branch `phase4/vuln-management`):** 4.1 and the core of 4.2 are ✅ done. See "Delivered in 4.1/4.2" below.
+
 **4.1 Worker platform:** RQ worker service, `jobs` table, progress API/SSE, scheduler, Render worker deploy.
 
 **4.2 Vulnerability management**
@@ -86,6 +88,13 @@ Effort estimates assume one experienced engineer. "Ext." marks work that needs a
 **4.8 Forensics:** investigations, evidence stored in object storage (Ext.: S3/R2 bucket), SHA-256 on ingest, hash-chained custody log, access log, investigator assignment, timeline, metadata extraction, role-based evidence permissions, investigation report.
 
 **4.9 Incident response:** 8-state lifecycle (New → Open → Investigating → Contained → Eradication → Recovery → Resolved → Closed), alert → incident, tasks/checklists, playbook templates, approval workflow for response actions (`pending_approval → approved → executed`, with two-person rule configurable), timeline, RCA, post-incident review, closure approval, notifications.
+
+### Delivered in 4.1/4.2
+- **Jobs:** the `jobs` table plus an in-process thread pool (free-tier friendly; the same table can back a separate worker later), atomic claim, progress API (polling, not SSE), restart recovery, retention.
+- **Scheduling:** `scan_schedules`; an external scheduler (GitHub Actions) calls the authenticated `POST /internal/cron/tick`. Authorization is re-checked on every run.
+- **Checks:** DNS (SPF/DMARC/CAA/DNSSEC), TLS protocol probes (1.0/1.1 accepted, 1.3 missing), passive technology fingerprinting, meta-generator version disclosure. Stable `check_id` and CWE on every finding.
+- **Vulnerabilities:** dedup, SLA due dates, status workflow with reasons, assignment, comments, history, retest, auto-verify only when the check ran, regression reopen, scan diff, CSV export, summary metrics, CISA KEV catalog sync and flags, manual findings with CVE/CWE/CVSS.
+- **Not yet (moved to later slices):** `safe-active` profile (Nuclei/ZAP need binaries and a worker image); OSV dependency analysis (needs dependency manifests as input); NVD enrichment (needs an API key); PDF vulnerability report (CSV and JSON only); TLS cipher enumeration; SSE push.
 
 ## Phase 5 — AI, compliance, reporting, enterprise integrations (est. 4–5 weeks)
 - **AI Copilot** per `SYSTEM_ARCHITECTURE.md` §B.6: provider abstraction, scoped context, structured output, read-only tools, proposed actions, prompt-injection defences, `ai_interactions` audit log.
@@ -120,6 +129,6 @@ Effort estimates assume one experienced engineer. "Ext." marks work that needs a
 | Error monitoring | Sentry DSN (optional) |
 
 ## Exact next step after this delivery
-**Phase 2b ✅** on branch `phase2b/auth-cookies`: refresh token in an httpOnly cookie, access token in memory, CSRF on refresh/logout, same-origin API through the Vercel rewrite, Vercel-aware client IP with a per-network cap, and rate limits on phishing, incidents and forensics verify.
-1. Merge `phase2b/auth-cookies`, set `TRUST_VERCEL_FORWARDED_FOR=true` on Render, deploy, and sign in again.
-2. **Phase 4:** real security workflows (network scans of verified assets via collectors, vulnerability tracking, SIEM agent, threat intel integrations), using assets as scope and teams for assignment.
+**Phase 4.1 + 4.2 ✅** on branch `phase4/vuln-management`: background scan jobs with progress, scheduled scans (cron tick), DNS/TLS/fingerprint checks, and vulnerability management (dedup, workflow, SLA, retest/verify, KEV, export).
+1. Merge `phase4/vuln-management` (migration `l6e2a5c3d8f1`; take a Neon snapshot first), set `CRON_SECRET` on Render and the two GitHub secrets.
+2. **Phase 4.3:** SIEM ingestion and detection (ingest API keys, normalizers, rule engine, alerts, DEMO DATA seeder for non-production).

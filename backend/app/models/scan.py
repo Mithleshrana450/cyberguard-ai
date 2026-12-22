@@ -42,6 +42,8 @@ class FindingCategory(str, enum.Enum):
     TLS = "tls"
     ROBOTS = "robots"
     DISCLOSURE = "disclosure"
+    DNS = "dns"
+    FINGERPRINT = "fingerprint"
 
 
 class Scan(Base):
@@ -68,6 +70,11 @@ class Scan(Base):
         DateTime(timezone=True), default=lambda: datetime.now(timezone.utc)
     )
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Phase 4.2: detected technologies (JSON list) and which check groups
+    # actually ran (comma-separated). Only checks that ran may mark a
+    # vulnerability as no longer present.
+    technologies: Mapped[str | None] = mapped_column(Text, nullable=True)
+    checks_run: Mapped[str | None] = mapped_column(String(255), nullable=True)
 
     findings: Mapped[list["ScanFinding"]] = relationship(
         back_populates="scan", cascade="all, delete-orphan"
@@ -88,5 +95,9 @@ class ScanFinding(Base):
     title: Mapped[str] = mapped_column(String(255), nullable=False)
     description: Mapped[str] = mapped_column(Text, nullable=False)
     recommendation: Mapped[str] = mapped_column(Text, nullable=False)
+    # Stable identifier of the check that produced this finding (Phase 4.2),
+    # used to deduplicate findings into vulnerabilities and to diff scans.
+    check_id: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    cwe: Mapped[str | None] = mapped_column(String(20), nullable=True)
 
     scan: Mapped["Scan"] = relationship(back_populates="findings")

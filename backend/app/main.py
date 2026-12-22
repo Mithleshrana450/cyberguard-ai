@@ -21,6 +21,7 @@ from fastapi.responses import JSONResponse
 from app.core.config import settings, validate_production_settings
 from app.core.middleware import BodySizeLimitMiddleware, SecurityHeadersMiddleware
 from app.api.v1 import health, auth, dashboard, scanner, siem, threat_intel, forensics, phishing, network, assistant, incidents, reports, admin, analytics, organizations, assets
+from app.api.v1 import internal, vulnerabilities
 
 logger = logging.getLogger(__name__)
 
@@ -98,6 +99,21 @@ async def lifespan(_app: FastAPI):
             db.close()
     except Exception as exc:
         logger.warning("Startup DB initialization skipped/failed: %s", exc)
+
+    try:
+        # Phase 4.1: jobs left running by a previous process can never finish.
+        from app.db.session import SessionLocal
+        from app.services import job_runner
+
+        db = SessionLocal()
+        try:
+            recovered = job_runner.recover(db, stale_only=False)
+            if recovered["failed"] or recovered["redispatched"]:
+                logger.info("Background jobs recovered at startup: %s", recovered)
+        finally:
+            db.close()
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("Job recovery skipped/failed: %s", exc)
     yield
 
 
@@ -170,6 +186,9 @@ app.include_router(admin.router, prefix="/api/v1")
 app.include_router(analytics.router, prefix="/api/v1")
 app.include_router(organizations.router, prefix="/api/v1")
 app.include_router(assets.router, prefix="/api/v1")
+app.include_router(scanner.jobs_router, prefix="/api/v1")
+app.include_router(vulnerabilities.router, prefix="/api/v1")
+app.include_router(internal.router, prefix="/api/v1")
 
 
 @app.exception_handler(Exception)

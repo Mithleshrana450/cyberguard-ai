@@ -23,6 +23,21 @@ class Finding:
     title: str
     description: str
     recommendation: str
+    # Stable id of the check (dedup key for vulnerabilities, scan diff). The
+    # group before the first dot must match a group in CHECK_GROUPS.
+    check_id: str = ""
+    cwe: str = ""
+
+
+# Check groups a scan can run. A vulnerability is only marked "no longer
+# detected" when its group ran successfully in the scan.
+CHECK_GROUPS = ("headers", "https", "disclosure", "robots", "tls", "tlsconfig", "dns", "fingerprint")
+
+_HEADER_CWE = {
+    "strict-transport-security": "CWE-319",
+    "content-security-policy": "CWE-693",
+    "x-frame-options": "CWE-1021",
+}
 
 
 # Each entry: (header name, severity if missing, description, recommendation)
@@ -97,6 +112,8 @@ def analyze_headers(headers: dict[str, str], target_url: str) -> list[Finding]:
                 category=FindingCategory.TLS,
                 severity=FindingSeverity.CRITICAL,
                 title="Site is not served over HTTPS",
+                check_id="https.not_https",
+                cwe="CWE-319",
                 description="This site was reached over plain HTTP. All traffic, "
                 "including any login credentials or form data, is visible to "
                 "anyone on the network path between the user and this server.",
@@ -116,6 +133,8 @@ def analyze_headers(headers: dict[str, str], target_url: str) -> list[Finding]:
                     category=FindingCategory.HEADERS,
                     severity=severity,
                     title=f"Missing {header_name} header",
+                    check_id=f"headers.missing.{header_name.lower()}",
+                    cwe=_HEADER_CWE.get(header_name.lower(), "CWE-693"),
                     description=description,
                     recommendation=recommendation,
                 )
@@ -128,6 +147,8 @@ def analyze_headers(headers: dict[str, str], target_url: str) -> list[Finding]:
                 category=FindingCategory.DISCLOSURE,
                 severity=FindingSeverity.LOW,
                 title="Server header discloses software version",
+                check_id="disclosure.server_version",
+                cwe="CWE-200",
                 description=f"The Server header reveals: '{server_header}'. "
                 "Attackers can use this to look up known vulnerabilities for "
                 "this exact software version.",
@@ -142,6 +163,8 @@ def analyze_headers(headers: dict[str, str], target_url: str) -> list[Finding]:
                 category=FindingCategory.DISCLOSURE,
                 severity=FindingSeverity.INFO,
                 title="X-Powered-By header discloses backend technology",
+                check_id="disclosure.x_powered_by",
+                cwe="CWE-200",
                 description=f"The X-Powered-By header reveals: '{normalized['x-powered-by']}'.",
                 recommendation="Disable this header at the framework/server level.",
             )
@@ -173,6 +196,8 @@ def analyze_robots_txt(content: str | None, status_code: int) -> list[Finding]:
                     category=FindingCategory.ROBOTS,
                     severity=FindingSeverity.INFO,
                     title="robots.txt discloses potentially sensitive paths",
+                    check_id="robots.sensitive_paths",
+                    cwe="CWE-200",
                     description="robots.txt is meant to guide search engine crawlers, but it "
                     "is publicly readable by anyone - including attackers. It lists paths "
                     f"like: {', '.join(sensitive_hits[:5])}, which may hint at admin panels "
@@ -203,3 +228,114 @@ def compute_security_score(findings: list[Finding]) -> int:
     for finding in findings:
         score -= deductions[finding.severity]
     return max(0, score)
+
+
+# --------------------------------------------------------------------------
+# Technology fingerprinting (Phase 4.2) - passive: response headers, cookie
+# names and the HTML of the page that was already fetched. Nothing is probed.
+# --------------------------------------------------------------------------
+
+import re as _re  # noqa: E402
+
+_HEADER_TECH = [
+    # (header, regex on value, technology name)
+    ("server", r"nginx(?:/([\d.]+))?", "nginx"),
+    ("server", r"apache(?:/([\d.]+))?", "Apache HTTP Server"),
+    ("server", r"microsoft-iis(?:/([\d.]+))?", "Microsoft IIS"),
+    ("server", r"litespeed", "LiteSpeed"),
+    ("server", r"openresty(?:/([\d.]+))?", "OpenResty"),
+    ("server", r"caddy", "Caddy"),
+    ("server", r"gunicorn(?:/([\d.]+))?", "Gunicorn"),
+    ("server", r"uvicorn", "Uvicorn"),
+    ("server", r"cloudflare", "Cloudflare"),
+    ("server", r"^vercel", "Vercel"),
+    ("server", r"netlify", "Netlify"),
+    ("server", r"amazons3", "Amazon S3"),
+    ("x-powered-by", r"php(?:/([\d.]+))?", "PHP"),
+    ("x-powered-by", r"express", "Express"),
+    ("x-powered-by", r"asp\.net", "ASP.NET"),
+    ("x-powered-by", r"next\.js(?: ([\d.]+))?", "Next.js"),
+    ("x-aspnet-version", r"([\d.]+)", "ASP.NET"),
+]
+_PRESENCE_TECH = [
+    ("cf-ray", "Cloudflare"), ("x-vercel-id", "Vercel"), ("x-amz-cf-id", "Amazon CloudFront"),
+    ("x-github-request-id", "GitHub Pages"), ("x-shopify-stage", "Shopify"), ("x-wix-request-id", "Wix"),
+    ("x-nf-request-id", "Netlify"), ("x-drupal-cache", "Drupal"), ("x-akamai-transformed", "Akamai"),
+]
+_COOKIE_TECH = [
+    ("phpsessid", "PHP"), ("jsessionid", "Java"), ("laravel_session", "Laravel"),
+    ("asp.net_sessionid", "ASP.NET"), ("wordpress_", "WordPress"), ("wp-settings", "WordPress"),
+    ("csrftoken", "Django"), ("_shopify", "Shopify"),
+]
+_HTML_TECH = [
+    (r"/wp-content/|/wp-includes/", "WordPress"),
+    (r"__NEXT_DATA__|/_next/static/", "Next.js"),
+    (r"/_nuxt/", "Nuxt"),
+    (r"ng-version=\"([\d.]+)\"", "Angular"),
+    (r"cdn\.shopify\.com", "Shopify"),
+    (r"/sites/default/files/", "Drupal"),
+    (r"static\.wixstatic\.com", "Wix"),
+    (r"jquery[.-]([\d.]+)(?:\.min)?\.js", "jQuery"),
+]
+_GENERATOR_RE = _re.compile(
+    r"<meta[^>]+name=[\"']generator[\"'][^>]+content=[\"']([^\"']{1,120})[\"']|"
+    r"<meta[^>]+content=[\"']([^\"']{1,120})[\"'][^>]+name=[\"']generator[\"']",
+    _re.IGNORECASE,
+)
+
+
+def detect_technologies(headers: dict[str, str], html: str = "") -> list[dict]:
+    """Return [{name, version, evidence}] - deduplicated by name, first evidence wins."""
+    normalized = {k.lower(): str(v) for k, v in headers.items()}
+    found: dict[str, dict] = {}
+
+    def add(name: str, version: str | None, evidence: str) -> None:
+        if name not in found:
+            found[name] = {"name": name, "version": version or "", "evidence": evidence[:120]}
+        elif version and not found[name]["version"]:
+            found[name]["version"] = version
+
+    for header, pattern, name in _HEADER_TECH:
+        value = normalized.get(header, "")
+        m = _re.search(pattern, value, _re.IGNORECASE) if value else None
+        if m:
+            add(name, m.group(1) if m.groups() else None, f"{header}: {value}")
+    for header, name in _PRESENCE_TECH:
+        if header in normalized:
+            add(name, None, f"{header} header")
+    cookies = normalized.get("set-cookie", "").lower()
+    for marker, name in _COOKIE_TECH:
+        if marker in cookies:
+            add(name, None, f"cookie {marker}")
+    html = (html or "")[:512 * 1024]
+    gen = _GENERATOR_RE.search(html)
+    if gen:
+        content = (gen.group(1) or gen.group(2)).strip()
+        m = _re.match(r"([A-Za-z][\w .-]*?)\s+v?([\d][\w.]*)", content)
+        add(m.group(1).strip() if m else content, m.group(2) if m else None, f"meta generator: {content}")
+    for pattern, name in _HTML_TECH:
+        m = _re.search(pattern, html, _re.IGNORECASE)
+        if m:
+            add(name, m.group(1) if m.groups() else None, "page HTML")
+    return sorted(found.values(), key=lambda t: t["name"].lower())
+
+
+def analyze_generator(html: str) -> list[Finding]:
+    """A meta generator tag with a version number discloses the exact CMS release."""
+    gen = _GENERATOR_RE.search((html or "")[:512 * 1024])
+    if not gen:
+        return []
+    content = (gen.group(1) or gen.group(2)).strip()
+    if not any(c.isdigit() for c in content):
+        return []
+    return [Finding(
+        category=FindingCategory.DISCLOSURE,
+        severity=FindingSeverity.LOW,
+        title="Page discloses CMS version (meta generator)",
+        description=f"The page's <meta name=\"generator\"> tag reveals '{content}'. Attackers use exact "
+        "versions to look up known vulnerabilities.",
+        recommendation="Remove the generator meta tag (most CMSs have a setting or a small plugin for this) "
+        "and keep the CMS updated.",
+        check_id="fingerprint.generator_version",
+        cwe="CWE-200",
+    )]

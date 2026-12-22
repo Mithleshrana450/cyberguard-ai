@@ -44,7 +44,7 @@ def test_usage_reports_real_counts(client):
     h = _signup(client, "owner@plan.example.com")
     u = _usage(client, h)
     assert u["plan"] == {"code": "free", "name": "Free"}
-    assert u["limits"] == {"scans_per_month": 30, "assets": 25, "seats": 5, "teams": 3}
+    assert u["limits"] == {"scans_per_month": 30, "assets": 25, "seats": 5, "teams": 3, "schedules": 3}
     assert u["usage"]["assets"] == 0 and u["usage"]["seats"] == 1 and u["usage"]["scans_this_month"] == 0
 
     client.post("/api/v1/assets", json={"asset_type": "domain", "identifier": "example.com"}, headers=h)

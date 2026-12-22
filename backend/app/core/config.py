@@ -99,6 +99,19 @@ class Settings(BaseSettings):
     # API directly could forge the header, so a second, looser per-network
     # limit (x PROXY_NETWORK_LIMIT_MULTIPLIER) still applies to the real peer.
     TRUST_VERCEL_FORWARDED_FOR: bool = False
+
+    # Phase 4.1 background jobs. Jobs run in an in-process thread pool (works
+    # on a single free-tier Render web instance). JOBS_INLINE runs them
+    # synchronously inside the request (tests only).
+    JOB_WORKERS: int = 2
+    JOBS_INLINE: bool = False
+    MAX_ACTIVE_JOBS_PER_ORG: int = 5
+    # Shared secret for POST /api/v1/internal/cron/tick (scheduled scans, KEV
+    # sync, cleanup). Empty = endpoint disabled. Call it from any scheduler,
+    # e.g. the GitHub Actions workflow .github/workflows/cron-tick.yml.
+    CRON_SECRET: str = ""
+    KEV_FEED_URL: str = "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json"
+    JOB_RETENTION_DAYS: int = 30
     PROXY_NETWORK_LIMIT_MULTIPLIER: int = 10
     # Server-side TCP sweeps probe the API host's own network, not the
     # customer's. Off by default; Phase 4 moves sweeps to enrolled collectors.

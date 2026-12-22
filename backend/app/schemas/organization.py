@@ -171,6 +171,7 @@ class UsageLimits(BaseModel):
     assets: int | None
     seats: int | None
     teams: int | None
+    schedules: int | None = None
 
 
 class UsageCounts(BaseModel):
@@ -180,6 +181,7 @@ class UsageCounts(BaseModel):
     active_members: int
     pending_invitations: int
     teams: int
+    schedules: int = 0
 
 
 class UsageResponse(BaseModel):

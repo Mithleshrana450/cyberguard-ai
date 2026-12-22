@@ -48,7 +48,37 @@ The same auth routes are also mounted at `/api/auth/*` for backward compatibilit
 |---|---|---|---|---|
 | POST | `/scanner/scans` | `scans:run` | 10/10 min | `{target_url, asset_id, authorization_confirmed}`. **Asset gate (Phase 3.4):** missing `asset_id` or `authorization_confirmed != true` → **400**; asset of another org or unknown → **404**; asset inactive, unverified, verification older than 90 days, or target host not covered → **403**. A DNS-verified `domain` covers its subdomains; HTTP-file verification covers the exact host only. Redirects off the asset host are not followed (scan `status=failed`). **SSRF guard:** http/https only; ports 80/443/8080/8443; no embedded credentials; every resolved IP must be public; redirects re-validated (max 5). Invalid or blocked target → **422** with the reason. A redirect into an internal address mid-scan gives a scan with `status=failed`, `error_message="Blocked: …"`. |
 | GET | `/scanner/scans?limit=1..200` | auth | — | Own scans only. |
-| GET | `/scanner/scans/{id}` | auth | — | Own scans only; others → 404. |
+| GET | `/scanner/scans/{id}` | auth | — | Own scans only; others → 404. **Phase 4.2:** findings carry `check_id` and `cwe`; the scan carries `technologies` [{name, version, evidence}] and `checks_run` (check groups that completed). |
+| POST | `/scanner/jobs` | `scans:run` | 10/10 min (shared with `/scans`) | **Phase 4.1.** Same body and gate as `POST /scans`, but returns **202** with a job. The scan runs in the background; authorization, membership/permission and the plan limit are **checked again when the job starts**. More than `MAX_ACTIVE_JOBS_PER_ORG` (5) queued/running jobs → **429**. Domain assets also get DNS checks (SPF, DMARC, CAA, DNSSEC); HTTPS targets get TLS protocol probes (TLS 1.0/1.1 accepted, TLS 1.3 support). On success, findings are merged into `/vulnerabilities`. |
+| GET | `/jobs?limit=1..200` | `scans:read` | — | The organization's jobs, newest first. |
+| GET | `/jobs/{id}` | `scans:read` | — | `{status: queued|running|succeeded|failed, progress 0-100, message, error, scan_id, schedule_id}`. Poll every 1-2 s. Other tenants → 404. |
+| GET | `/scanner/scans/{id}/diff` | `scans:read` | — | Compares with the previous completed scan of the same asset and URL: `new`, `resolved`, `unchanged` (by `check_id`), and `not_compared` check groups that ran in only one of the two scans. |
+| GET | `/scanner/schedules` | `scans:read` | — | Scheduled scans. |
+| POST | `/scanner/schedules` | `scans:run` | 30/10 min | `{asset_id, target_url, frequency: daily|weekly|monthly, authorization_confirmed}`. Same gate as a scan (400/403/404/422), duplicate target → 409, plan limit (`max_schedules`: Free 3, Pro 50) → 402. Audit-logged. |
+| PATCH | `/scanner/schedules/{id}` | `scans:run` | 30/10 min | `{frequency?, enabled?}`. Re-enabling needs `authorization_confirmed: true` and re-runs the gate. |
+| DELETE | `/scanner/schedules/{id}` | `scans:run` | — | 204. |
+
+Schedules run from `POST /internal/cron/tick` (header `X-Cron-Secret`, value = `CRON_SECRET`, ≥ 24 chars; 404 when unset, 401 when wrong). The tick runs due schedules, syncs the CISA KEV catalog once a day, fails jobs stuck for 30+ minutes and deletes finished jobs older than `JOB_RETENTION_DAYS` (30). A scheduled run that is no longer authorized (asset unverified/expired, creator removed or without `scans:run`) fails with `Not authorized: …` and **disables the schedule**.
+
+## Vulnerabilities (Phase 4.2)
+
+Permissions: `vulns:read` (all roles), `vulns:manage` (owner, admin, SOC manager, security analyst, vulnerability manager).
+
+| Method | Path | Access | RL | Notes |
+|---|---|---|---|---|
+| GET | `/vulnerabilities` | `vulns:read` | — | `{items, total}`. Filters: `status` (comma list, or `active` = open+in_progress, `unresolved` = +fixed), `severity` (comma list), `asset_id`, `assignee` (`me`, `unassigned`, member id), `overdue`, `kev`, `q` (title/CVE/check), `limit` ≤ 500, `offset`. Sorted: known-exploited, severity, due date. |
+| GET | `/vulnerabilities/summary` | `vulns:read` | — | Counts by status, active by severity, overdue, known-exploited, unassigned, awaiting verification, mean days to verified fix (90 days), KEV catalog status. |
+| GET | `/vulnerabilities/export.csv` | `vulns:read` | — | All vulnerabilities (max 10,000). Cells starting with `= + - @` are prefixed with `'` (formula injection). Audit-logged. |
+| POST | `/vulnerabilities` | `vulns:manage` | 120/10 min | Manual finding: `{title, severity, asset_id?, description?, recommendation?, cve_ids[]?, cwe?, cvss_score? (0-10)}`. CVE ids validated (`CVE-YYYY-NNNN`), flagged if in CISA KEV. |
+| GET | `/vulnerabilities/{id}` | `vulns:read` | — | Includes `overdue`, `asset_identifier`, `assignee_email`. Other tenants → 404. |
+| PATCH | `/vulnerabilities/{id}` | `vulns:manage` | 120/10 min | `{assignee_member_id?, due_at?, severity?}`. Assignee must be an active member of the same organization (422). |
+| POST | `/vulnerabilities/{id}/status` | `vulns:manage` | 120/10 min | `{status, reason?, accepted_until?}`. Allowed: open → in_progress/fixed/accepted_risk/false_positive; in_progress → open/fixed/accepted_risk/false_positive; fixed → open/verified; verified/accepted_risk/false_positive → open. Others → 409. `accepted_risk` and `false_positive` need a reason ≥ 5 chars (422); `accepted_until` must be in the future and ≤ 365 days. |
+| POST | `/vulnerabilities/{id}/comments` | `vulns:manage` | 120/10 min | `{note}`. |
+| GET | `/vulnerabilities/{id}/events` | `vulns:read` | — | History: detected, reopened, verified, status_changed, assigned, due_changed, severity_changed, comment, kev_flag. |
+| POST | `/vulnerabilities/{id}/retest` | `vulns:manage` + `scans:run` | 10/10 min | `{authorization_confirmed: true}`. Queues a scan of the asset (202, a job). Manual findings → 409. |
+| POST | `/vulnerabilities/kev/sync` | platform admin | — | Download the CISA KEV catalog now (502 if the download fails; the previous copy is kept). |
+
+**Lifecycle from scans:** findings (severity ≥ low, with a `check_id`) are deduplicated per asset by `sha256(asset_id:check_id)`. New → `open` with a due date from the SLA (critical 7 days, high 30, medium 90, low 180). Seen again → `occurrences`+1. Detected again after fixed/verified, or after an expired risk acceptance → reopened. **No longer detected by a scan in which that check group actually ran → `verified`.** A check that failed to run (e.g. TLS handshake or DNS lookup failed) never closes a vulnerability.
 
 ## SIEM
 
