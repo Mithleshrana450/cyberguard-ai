@@ -120,6 +120,6 @@ Effort estimates assume one experienced engineer. "Ext." marks work that needs a
 | Error monitoring | Sentry DSN (optional) |
 
 ## Exact next step after this delivery
-1. Merge `phase3/onboarding` to `main` and deploy (migration `k5d1f4b2c9e7`). Then, as platform admin, set your own organization's plan under Platform Administration → Organizations & plans if Free limits are too low.
-2. **Phase 2b:** httpOnly refresh cookie + CSRF (CG-08); rate limits on forensics, phishing and incidents.
-3. Then Phase 4 (real security workflows), using assets as scope and teams for assignment.
+**Phase 2b ✅** on branch `phase2b/auth-cookies`: refresh token in an httpOnly cookie, access token in memory, CSRF on refresh/logout, same-origin API through the Vercel rewrite, Vercel-aware client IP with a per-network cap, and rate limits on phishing, incidents and forensics verify.
+1. Merge `phase2b/auth-cookies`, set `TRUST_VERCEL_FORWARDED_FOR=true` on Render, deploy, and sign in again.
+2. **Phase 4:** real security workflows (network scans of verified assets via collectors, vulnerability tracking, SIEM agent, threat intel integrations), using assets as scope and teams for assignment.

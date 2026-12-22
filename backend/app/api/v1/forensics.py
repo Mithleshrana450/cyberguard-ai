@@ -52,7 +52,11 @@ def get_analysis(
     return get_owned_or_404(db, ForensicsRecord, record_id, ctx, "Forensics record")
 
 
-@router.post("/analyses/{record_id}/verify", response_model=IntegrityCheckResponse)
+@router.post(
+    "/analyses/{record_id}/verify",
+    response_model=IntegrityCheckResponse,
+    dependencies=[Depends(rate_limit("forensics_verify", 30, 600))],
+)
 async def verify_file_integrity(
     record_id: str,
     file: UploadFile = File(...),

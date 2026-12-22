@@ -1,6 +1,7 @@
 from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy.orm import Session
 
+from app.core.rate_limit import rate_limit
 from app.core.permissions import INCIDENTS_CREATE, INCIDENTS_MANAGE, INCIDENTS_READ
 from app.core.tenancy import TenantContext, get_owned_or_404, require_perm
 from app.db.session import get_db
@@ -18,7 +19,12 @@ from app.services.incident_service import add_note, create_incident, update_inci
 router = APIRouter(prefix="/incidents", tags=["Incident Management"])
 
 
-@router.post("", response_model=IncidentResponse, status_code=status.HTTP_201_CREATED)
+@router.post(
+    "",
+    response_model=IncidentResponse,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(rate_limit("incident_create", 30, 600))],
+)
 def create(
     payload: IncidentCreate,
     db: Session = Depends(get_db),
@@ -47,7 +53,11 @@ def get_incident(
     return get_owned_or_404(db, Incident, incident_id, ctx, "Incident")
 
 
-@router.patch("/{incident_id}", response_model=IncidentResponse)
+@router.patch(
+    "/{incident_id}",
+    response_model=IncidentResponse,
+    dependencies=[Depends(rate_limit("incident_write", 120, 600))],
+)
 def update(
     incident_id: str,
     payload: IncidentUpdate,
@@ -58,7 +68,12 @@ def update(
     return update_incident(db, ctx, incident, payload)
 
 
-@router.post("/{incident_id}/notes", response_model=NoteResponse, status_code=status.HTTP_201_CREATED)
+@router.post(
+    "/{incident_id}/notes",
+    response_model=NoteResponse,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(rate_limit("incident_write", 120, 600))],
+)
 def create_note(
     incident_id: str,
     payload: NoteCreate,

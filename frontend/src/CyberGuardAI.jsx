@@ -16,7 +16,7 @@ import {
     resetPassword,
     fetchCurrentUser,
     logoutUser,
-    TOKEN_KEY,
+    restoreSession,
     clearAuthTokens,
     getDashboardSummary,
     createScan,
@@ -1204,22 +1204,20 @@ export default function App() {
         };
         window.addEventListener('auth-logout', handleAuthLogout);
 
-        const token = localStorage.getItem(TOKEN_KEY);
-        if (!token) {
-            setAuthChecking(false);
-        } else {
-            fetchCurrentUser()
-                .then((user) => {
-                    if (active) setCurrentUser(user);
-                })
-                .catch(() => {
-                    clearAuthTokens();
-                    if (active) setCurrentUser(null);
-                })
-                .finally(() => {
-                    if (active) setAuthChecking(false);
-                });
-        }
+        // The access token is memory-only: restore the session from the httpOnly cookie.
+        restoreSession()
+            .then((user) => {
+                if (!active) return;
+                if (user) setCurrentUser(user);
+                else clearAuthTokens();
+            })
+            .catch(() => {
+                clearAuthTokens();
+                if (active) setCurrentUser(null);
+            })
+            .finally(() => {
+                if (active) setAuthChecking(false);
+            });
 
         return () => {
             active = false;

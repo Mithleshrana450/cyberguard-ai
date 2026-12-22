@@ -48,7 +48,8 @@ services:
     build: ./frontend
     restart: unless-stopped
     environment:
-      VITE_API_URL: http://localhost:8000/api/v1
+      # Vite proxies /api to the backend container (same-origin cookie, like production).
+      VITE_PROXY_TARGET: http://backend:8000
     volumes:
       - ./frontend:/app
       - /app/node_modules

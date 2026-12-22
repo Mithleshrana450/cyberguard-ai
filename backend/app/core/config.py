@@ -69,6 +69,20 @@ class Settings(BaseSettings):
     # --- Session / token lifetimes ---
     REFRESH_TOKEN_EXPIRE_DAYS: int = 7
 
+    # --- Refresh-token cookie (Phase 2b, CG-08) ---
+    # The refresh token lives ONLY in an httpOnly cookie (never in JS-readable
+    # storage). The production frontend reaches the API through a same-origin
+    # Vercel rewrite (/api/* -> Render), so the cookie is first-party and
+    # SameSite=Lax works in every browser. Use "none" only if the browser must
+    # call the API cross-site (then Secure is forced and third-party cookie
+    # blocking, e.g. Safari, will log users out).
+    REFRESH_COOKIE_NAME: str = "cg_refresh"
+    REFRESH_COOKIE_SAMESITE: str = "lax"
+    # None = automatic: Secure in production or when SameSite=none.
+    REFRESH_COOKIE_SECURE: bool | None = None
+    # Sent only to the auth endpoints that need it (refresh / logout).
+    REFRESH_COOKIE_PATH: str = "/api/v1/auth"
+
     # --- Hardening (Phase 2) ---
     # Expose Swagger/ReDoc/OpenAPI in production only when explicitly enabled.
     EXPOSE_API_DOCS: bool = False
@@ -78,6 +92,14 @@ class Settings(BaseSettings):
     # Trust X-Forwarded-For for the client IP. Enable only behind a proxy you
     # control (Render / Cloudflare), otherwise clients can spoof their IP.
     TRUST_PROXY_HEADERS: bool = False
+    # Phase 2b: the production frontend proxies /api/* through Vercel, so the
+    # network peer is a shared Vercel egress IP. Vercel overwrites
+    # X-Vercel-Forwarded-For with the real client IP; enable this (together
+    # with TRUST_PROXY_HEADERS) to key rate limits on it. A client calling the
+    # API directly could forge the header, so a second, looser per-network
+    # limit (x PROXY_NETWORK_LIMIT_MULTIPLIER) still applies to the real peer.
+    TRUST_VERCEL_FORWARDED_FOR: bool = False
+    PROXY_NETWORK_LIMIT_MULTIPLIER: int = 10
     # Server-side TCP sweeps probe the API host's own network, not the
     # customer's. Off by default; Phase 4 moves sweeps to enrolled collectors.
     ALLOW_SERVER_SIDE_NETWORK_SCAN: bool = False
@@ -91,6 +113,19 @@ class Settings(BaseSettings):
     @property
     def is_production(self) -> bool:
         return self.ENVIRONMENT.strip().lower() == "production"
+
+    @property
+    def refresh_cookie_samesite(self) -> str:
+        value = self.REFRESH_COOKIE_SAMESITE.strip().lower()
+        return value if value in ("lax", "strict", "none") else "lax"
+
+    @property
+    def refresh_cookie_secure(self) -> bool:
+        if self.refresh_cookie_samesite == "none":
+            return True  # browsers reject SameSite=None without Secure
+        if self.REFRESH_COOKIE_SECURE is not None:
+            return self.REFRESH_COOKIE_SECURE
+        return self.is_production
 
     @model_validator(mode="after")
     def _fallback_jwt_secret(self) -> "Settings":

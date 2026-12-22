@@ -145,7 +145,7 @@ app.add_middleware(
     allow_origin_regex=settings.CORS_ORIGIN_REGEX.strip() or None,
     allow_credentials=True,
     allow_methods=["GET", "POST", "PATCH", "PUT", "DELETE", "OPTIONS"],
-    allow_headers=["Authorization", "Content-Type", "X-Request-ID", "X-Organization-Id"],
+    allow_headers=["Authorization", "Content-Type", "X-Request-ID", "X-Organization-Id", "X-CSRF-Token"],
     expose_headers=["Content-Disposition", "X-Request-ID", "Retry-After"],
     max_age=600,
 )

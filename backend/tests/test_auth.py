@@ -1,3 +1,4 @@
+from tests.conftest import post_with_session, session_from_login
 """
 Auth endpoint tests.
 
@@ -73,8 +74,9 @@ def test_verify_email_and_login_with_correct_credentials(client):
     )
     assert response.status_code == 200
     data = response.json()
-    assert "access_token" in data
-    assert "refresh_token" in data
+    assert "access_token" in data and "csrf_token" in data
+    assert "refresh_token" not in data  # only in the httpOnly cookie
+    assert response.cookies.get("cg_refresh")
 
 
 def test_verify_email_rejects_invalid_and_expired_code(client):
@@ -140,9 +142,9 @@ def test_refresh_token_issues_new_access_token(client):
     login_response = client.post(
         "/api/v1/auth/login", json={"email": TEST_USER["email"], "password": TEST_USER["password"]}
     )
-    refresh_token = login_response.json()["refresh_token"]
+    s = session_from_login(login_response)
 
-    response = client.post("/api/v1/auth/refresh", json={"refresh_token": refresh_token})
+    response = post_with_session(client, "/api/v1/auth/refresh", s["refresh"], s["csrf_token"])
     assert response.status_code == 200
     assert "access_token" in response.json()
 
@@ -153,16 +155,12 @@ def test_logout_revokes_refresh_token(client):
     login_response = client.post(
         "/api/v1/auth/login", json={"email": TEST_USER["email"], "password": TEST_USER["password"]}
     )
-    tokens = login_response.json()
+    s = session_from_login(login_response)
 
-    client.post(
-        "/api/v1/auth/logout",
-        json={"refresh_token": tokens["refresh_token"]},
-        headers={"Authorization": f"Bearer {tokens['access_token']}"},
-    )
+    assert post_with_session(client, "/api/v1/auth/logout", s["refresh"], s["csrf_token"]).status_code == 204
 
     # The revoked refresh token should no longer work
-    response = client.post("/api/v1/auth/refresh", json={"refresh_token": tokens["refresh_token"]})
+    response = post_with_session(client, "/api/v1/auth/refresh", s["refresh"], s["csrf_token"])
     assert response.status_code == 401
 
 

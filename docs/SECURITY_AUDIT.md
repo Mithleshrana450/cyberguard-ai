@@ -13,7 +13,7 @@ Severity uses impact × exploitability for **any self-registered user**. Registr
 | CG-05 | **High** | Refresh tokens never rotated; no reuse detection | Fixed in Phase 2 |
 | CG-06 | **High** | Network sweep runs from the API host (internal network/loopback probing) | Mitigated in Phase 2 (loopback/link-local blocked, opt-in flag); full fix = collectors (Phase 4) |
 | CG-07 | High | No API rate limiting | Partially fixed in Phase 2 (auth, scanner, threat-intel, AI chat); per-org quotas in Phase 3 |
-| CG-08 | Medium | Tokens stored in `localStorage` | Open (Phase 2b: httpOnly cookie refresh) |
+| CG-08 | Medium | Tokens stored in `localStorage` | ✅ Fixed in Phase 2b: refresh token in an `HttpOnly` cookie, access token in memory only, CSRF token on refresh/logout |
 | CG-09 | Medium | Client IP taken from the proxy hop, so brute-force detection is unreliable | Fixed in Phase 2 |
 | CG-10 | Medium | Threat-intel value not validated (VT path manipulation with the platform key) | Fixed in Phase 2 |
 | CG-11 | Medium | CORS regex trusts any `cyberguard-ai-*.vercel.app` | Fixed in Phase 2 |
@@ -101,11 +101,19 @@ The TLS check uses the same resolver. Ownership verification before active scann
 
 ## CG-08 — Tokens in localStorage (Medium)
 
-An XSS gives full account takeover, refresh token included. **Planned (Phase 2b):** the refresh token moves to an `HttpOnly; Secure; SameSite=None` cookie scoped to `/api/v1/auth`, the access token stays in memory, and a CSRF double-submit token protects the cookie-authenticated refresh endpoint. Deferred because the browser cookie flow needs a coordinated frontend and backend deploy plus a cross-site cookie test on Vercel→Render.
+An XSS gave full account takeover, refresh token included. **Fixed (Phase 2b):**
+- The refresh token is set only as `cg_refresh`: `HttpOnly; Secure` (production); `SameSite=Lax`; `Path=/api/v1/auth`; 7 days. It never appears in a response body, and old tokens left in localStorage are deleted by the new frontend.
+- The access token (15 min) is kept in memory only. A page load restores the session with one `/auth/refresh` call.
+- `/auth/refresh` and `/auth/logout` require `X-CSRF-Token` = HMAC-SHA256(`SECRET_KEY`, refresh token), returned in the login/refresh body. It is bound to the session (cookie tossing does not help) and useless without the cookie. API calls still need the bearer token, so the cookie alone authorizes nothing else.
+- To keep the cookie first-party (Safari and other browsers block third-party cookies), the browser calls the API on its own origin. A Vercel rewrite forwards `/api/*` to Render (120 s proxy timeout, which covers cold starts), and the Vite dev proxy mirrors it.
+- Rotation and reuse detection are unchanged. Tabs serialize refreshes with a Web Lock, so two tabs never replay a rotated token.
+- Residual: an XSS can still act while the page is open (it can call the API with the in-memory token), but it can no longer exfiltrate a long-lived session. The CSP (CG-13) remains the main XSS control.
 
 ## CG-09 — Client IP behind proxy (Medium)
 
 Render/Cloudflare terminate TLS, so `request.client.host` is the proxy. **Fix:** `app/core/rate_limit.get_client_ip()` trusts proxy headers only when `TRUST_PROXY_HEADERS=true`. It prefers `CF-Connecting-IP`, otherwise it takes the **right-most** `X-Forwarded-For` hop (the one appended by the nearest trusted proxy). It never uses the client-controlled left-most entry.
+
+**Phase 2b:** behind the Vercel `/api` rewrite the network peer is a shared Vercel egress IP. With `TRUST_VERCEL_FORWARDED_FOR=true` the client IP comes from `X-Vercel-Forwarded-For`, which Vercel overwrites. Because a direct caller could forge that header, every rate limit also counts the real network peer at `PROXY_NETWORK_LIMIT_MULTIPLIER` (default 10) × the limit.
 
 ## CG-10 — Threat-intel input validation (Medium)
 
