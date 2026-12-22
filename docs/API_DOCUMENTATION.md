@@ -91,13 +91,13 @@ Permissions: `vulns:read` (all roles), `vulns:manage` (owner, admin, SOC manager
 
 | Method | Path | Access | Notes |
 |---|---|---|---|
-| POST | `/siem/ingest` | ingest key | `Authorization: Bearer cgk_...` (or `X-CyberGuard-Key`). JSON `{"format", "source", "events": [...]}` or `text/plain` / `application/x-ndjson` lines with `?format=&source=`. Formats: `json`, `linux_auth`, `windows_security`, `cloudtrail` (a `{"Records": [...]}` file is unwrapped). Max 500 events and 1 MB per request; 120 requests/min per key. The organization comes from the key only. Returns `{accepted, rejected, errors[≤20], alerts_created, alerts_updated}`. 401 bad/revoked key, 413 too large, 429 per-key rate or plan daily cap (`Retry-After`). |
+| POST | `/siem/ingest` | ingest key | `Authorization: Bearer cgk_...` (or `X-CyberGuard-Key`). JSON `{"format", "source", "events": [...]}` or `text/plain` / `application/x-ndjson` lines with `?format=&source=`. Formats: `json`, `linux_auth`, `windows_security`, `cloudtrail` (a `{"Records": [...]}` file is unwrapped), `firewall` (syslog lines from netfilter/UFW/firewalld, pfSense/OPNsense filterlog, FortiGate or Cisco ASA/FTD; one line per record, also as `text/plain`). Max 500 events and 1 MB per request; 120 requests/min per key. The organization comes from the key only. Returns `{accepted, rejected, errors[≤20], alerts_created, alerts_updated}`. 401 bad/revoked key, 413 too large, 429 per-key rate or plan daily cap (`Retry-After`). |
 | GET | `/siem/overview` | `siem:read` | Events (24h) by category, open detections by severity, active sources, today's ingest vs plan cap, retention, demo flags. |
 | GET | `/siem/detections?view=open\|closed\|all&severity=&rule_id=&q=&include_demo=&limit=&offset=` | `siem:read` | `{items, total}` |
 | GET | `/siem/detections/{id}` | `siem:read` | Alert plus up to 20 evidence events with the original `raw` record. |
 | POST | `/siem/detections/{id}/status` | `siem:triage` | `{status: new\|acknowledged\|resolved\|false_positive, note}`. False positive needs a note (≥5 chars). Resolved/false positive can only be reopened. Audited. |
 | POST | `/siem/detections/{id}/incident` | `siem:triage` + `incidents:create` | Creates an incident (`source_type=siem_alert`), links it, acknowledges a new alert. 409 if already linked. Demo alerts give a `[DEMO DATA]` incident title. |
-| GET | `/siem/logs?q=&category=&outcome=&source_type=&src_ip=&user_name=&host=&hours=1..2160&include_demo=&limit=&offset=` | `siem:read` | Normalized events (no `raw`). |
+| GET | `/siem/logs?q=&category=&outcome=&source_type=&src_ip=&user_name=&host=&hours=1..2160&include_demo=&limit=&offset=` | `siem:read` | Normalized events (no `raw`). Network events also carry `dst_port` and `protocol` (Phase 4.6b). |
 | GET | `/siem/logs/{id}` | `siem:read` | One event including `raw`. |
 | GET | `/siem/rules` | `siem:read` | Built-in rules with enabled flag and 7-day alert count. |
 | PATCH | `/siem/rules/{rule_id}` | `siem:manage` | `{enabled}`; per organization, audited. |
@@ -105,7 +105,7 @@ Permissions: `vulns:read` (all roles), `vulns:manage` (owner, admin, SOC manager
 | DELETE | `/siem/sources/{id}` | `siem:manage` | Revokes the key (kept for history). |
 | POST/DELETE | `/siem/demo` | `siem:manage` | Generate / delete DEMO DATA through the real pipeline (`is_demo=true`). POST returns 403 in production. Demo events never count toward the plan cap and never share a detection window with real events. |
 
-Detection rules (code: `app/services/siem_rules.py`): brute force (≥10 failures per IP+user in 5 min), password spray (≥8 users per IP in 10 min), success after ≥5 failures (15 min), administrator rights granted, new account, audit log cleared/stopped, generated-looking DNS names, and active malicious or watchlisted indicators from your organization's Threat Intelligence list. Repeated hits within a rule's suppression window update the open alert instead of creating new ones. Detection runs synchronously on each ingested batch.
+Detection rules (code: `app/services/siem_rules.py`): brute force (≥10 failures per IP+user in 5 min), password spray (≥8 users per IP in 10 min), success after ≥5 failures (15 min), administrator rights granted, new account, audit log cleared/stopped, generated-looking DNS names, and active malicious or watchlisted indicators from your organization's Threat Intelligence list. Phase 4.6b adds: port scan from outside (≥25 distinct destination ports denied or seen from one external address in 2 min, medium) and from inside (same, internal source, high), scanning seen in network flows, and large outbound transfer (both from flow summaries; see Network). Repeated hits within a rule's suppression window update the open alert instead of creating new ones. Detection runs synchronously on each ingested batch.
 
 ## Threat intelligence
 
@@ -209,6 +209,34 @@ The heartbeat response now includes `collector: true|false`.
 **Detections** (type `system`, can be turned off under SIEM → Rules): `network_monitor_down` (high) raises one alert per outage, when a monitor reaches its failure threshold, and recovery re-arms it. `network_interface_down` (medium) fires when a watched interface that is administratively up goes from oper up to not up.
 
 **Retention:** check results and interface samples are kept per plan (Free 7 days, Pro 30, Enterprise 90) and purged by the hourly tick (`purged_network_results`). Monitor limit: Free 20, Pro 500, Enterprise unlimited.
+
+## Network: firewall syslog and flows (Phase 4.6b)
+
+Firewalls send syslog, and routers/switches send NetFlow v5, v9 or IPFIX, to a **collector agent (0.3.0 or newer)**. The collector accepts packets only from registered sources and forwards them. Nothing is estimated: the traffic views show what exporters report, and sampled exporters are labelled, not scaled up.
+
+**Admin routes** (organization-scoped; another organization's source returns 404):
+
+| Method | Path | Access | Notes |
+|---|---|---|---|
+| GET | `/network/sources?kind=syslog\|flow` | `network:read` | `{id, kind, name, collector_id, collector_name, listen_port, address, syslog_format, outbound_alert_mb, enabled, last_received_at, received_total, dropped_total, sampling_interval, last_error, created_at}`. `outbound_alert_mb: null` means the large-outbound alert is off. |
+| POST | `/network/sources` | `network:manage` | `{kind: syslog\|flow, collector_id, address, name?, syslog_format?: auto\|netfilter\|pfsense\|fortigate\|cisco_asa, outbound_alert_mb?}`. `address`: one IP or a network; it must be private (10/8, 172.16/12, 192.168/16, 100.64/10, fc00::/7), not loopback or link-local, and no wider than /16 (IPv6 /48), else 422. The collector must belong to the organization and be enabled (422). Same sender twice on one collector → 409. Plan limit → 402. `outbound_alert_mb`: blank = 1000, 0 = off, otherwise 10–1,000,000 MB per internal host per 5 minutes (flow sources only). Audited. |
+| PATCH | `/network/sources/{id}` | `network:manage` | Any create field except `kind`, plus `enabled`. Audited. |
+| DELETE | `/network/sources/{id}` | `network:manage` | Stops acceptance and deletes the source's flow summaries and records. SIEM events already received are kept. Audited. |
+| PATCH | `/network/collectors/{device_id}` | `network:manage` | Also accepts `{syslog_port?, flow_port?}`: 1024–65535 and different from each other (422). Defaults 5514 (syslog, UDP+TCP) and 2055 (flows, UDP). Audited (`network.collector_ports`). |
+| GET | `/network/traffic?hours=1..168&source_id=` | `network:read` | `{hours, step_seconds, timeline: [{at, bytes_in, bytes_out, bytes_internal, bytes_external}] (bits/s averaged per step), totals, top_sources, top_destinations, top_ports, coverage_pct, sampling_intervals, buckets}`. `coverage_pct` = share of bytes covered by the stored top conversations. |
+| GET | `/network/flows?hours=1..168&source_id=&ip=&port=&limit=1..500` | `network:read` | Stored conversations, largest first: `{bucket_start, source_id, src_ip, dst_ip, dst_port, protocol, direction: in\|out\|internal\|external, bytes, packets, flows}`. |
+
+**Agent routes** (device credential, 1 MB body limit, per-device rate limits; 409 when collector mode is off):
+
+| Method | Path | RL | Notes |
+|---|---|---|---|
+| POST | `/endpoints/agent/collector/config` | 30/min | Adds `syslog: {port, sources: [{id, address, format}]}` and `flow: {port, exporters: [{id, address}]}` (enabled sources only). The request may carry `listeners: {syslog, flow}` (error text ≤300 or null); a non-null value is shown on that collector's sources as `last_error` (`Collector listener: …`), null clears it. |
+| POST | `/endpoints/agent/collector/syslog` | 120/min | `{messages: [{source_id, sender, line ≤8192}] (1–500), dropped: {source_id: count}}`. Lines go through the SIEM pipeline as format `firewall`, source `syslog:<name>`; the daily ingest cap and rules apply (429 at the cap; the source's `last_error` says why). Messages for unknown or disabled sources, other collectors' sources, or a `sender` outside the source's address are rejected (counted in `dropped_total`). Returns `{accepted, rejected, alerts_created}`. |
+| POST | `/endpoints/agent/collector/flows` | 30/min | `{buckets: [{source_id, start, totals, records[≤100], external_ips[≤5000], scanners[≤50], outbound[≤50], sampling_interval?, dropped?}] (1–24)}`. `start` must be aligned to 5 minutes, at most 2 days old and not more than 5 minutes ahead. A repeated bucket is ignored (`duplicates`). Direction is computed on the server. External addresses are checked against the organization's indicators (no outside lookups). Returns `{accepted, duplicates, rejected, events, alerts_created}`. |
+
+**Detections** (SIEM → Rules, each can be turned off): `port_scan` (external source, medium) and `internal_port_scan` (high) from firewall events; `flow_scan` (≥25 ports on one host, or ≥50 hosts on one port, in one 5-minute summary) and `large_outbound_transfer` (above the source's threshold) from flow summaries, created as SIEM events with source type `netflow`; `ioc_match` also fires on firewall lines and on flow peers that match an active indicator.
+
+**Limits and retention:** syslog and flow sources: Free 2, Pro 50, Enterprise unlimited. Flow summaries and records follow the network retention (Free 7 days, Pro 30, Enterprise 90; hourly tick `purged_flow_records`). Firewall lines are SIEM events and follow SIEM retention.
 
 ## AI assistant
 

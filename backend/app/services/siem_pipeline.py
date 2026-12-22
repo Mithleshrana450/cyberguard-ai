@@ -164,7 +164,7 @@ def ingest(db: Session, org_id, fmt: str, records: list, *, source: str = "", ke
 
 def _as_dict(e: SiemEvent) -> dict:
     return {k: getattr(e, k) for k in ("category", "action", "outcome", "severity", "user_name", "src_ip", "dst_ip",
-                                       "host", "domain", "file_hash")}
+                                       "dst_port", "protocol", "host", "domain", "file_hash")}
 
 
 def _group(rule: dict, ev: dict) -> tuple | None:
@@ -252,7 +252,9 @@ def detect(db: Session, org_id, events: list[SiemEvent], *, is_demo: bool = Fals
             for group, hits in list(groups.items())[:MAX_GROUPS_PER_RULE]:
                 tally(_raise(db, org_id, rule, group, hits, is_demo=is_demo,
                              severity=max((h.severity for h in hits), key=lambda s: SEV_RANK.get(s, 0))
-                             if rule["id"] == "admin_granted" else None))
+                             if rule["id"] == "admin_granted" or rule.get("severity_from_event") else None,
+                             detail=hits[-1].message[:500] if rule.get("severity_from_event") or
+                             rule["id"] == "large_outbound_transfer" else ""))
         elif kind in ("threshold", "distinct"):
             groups = defaultdict(list)
             for e, d in evs:

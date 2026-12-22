@@ -1,11 +1,12 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
-    Activity, AlertTriangle, Bell, BellOff, Pause, Play, Plus, Radar, RefreshCw, Router, Search, Server, Trash2, X,
+    Activity, ArrowLeftRight, Bell, BellOff, Cable, Pause, Play, Plus, Radar, RefreshCw, Router, Search, Server, Trash2, X,
 } from 'lucide-react';
 import {
     getNetworkOverview,
     listCollectors,
     setCollectorEnabled,
+    updateCollector,
     listMonitors,
     createMonitor,
     updateMonitor,
@@ -19,48 +20,11 @@ import {
     getNetworkScan,
 } from '../../api';
 import { BandwidthChart, LatencyChart, fmtBps } from './NetworkCharts';
+import { Badge, Notice, STATUS, Tile, ago, btn, card, chip, fmtTime, ghost, input } from './ui';
+import { SourcesTab, TrafficTab } from './TelemetryTabs';
 
-const card = 'bg-[#0B1120] border border-[#1E293B] rounded-xl';
-const input = 'px-3 py-2 rounded-lg bg-[#060A12] border border-[#1E293B] text-xs text-white focus:outline-none focus:border-cyan-500';
-const btn = 'px-3 py-2 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-[#060A12] text-xs font-semibold cursor-pointer disabled:opacity-50 flex items-center gap-1.5';
-const ghost = 'px-3 py-2 rounded-lg border border-[#1E293B] text-xs text-slate-300 hover:text-white cursor-pointer flex items-center gap-1.5 disabled:opacity-50';
-const chip = (on) => `px-3 py-1.5 rounded-lg text-xs font-medium border cursor-pointer flex items-center gap-1.5 ${on ? 'bg-cyan-500/15 border-cyan-500/40 text-cyan-400' : 'bg-[#0B1120] border-[#1E293B] text-slate-400 hover:text-white'}`;
-
-const STATUS = {
-    up: ['Up', 'text-emerald-300 bg-emerald-500/15 border-emerald-500/30'],
-    degraded: ['Degraded', 'text-amber-300 bg-amber-500/15 border-amber-500/30'],
-    down: ['Down', 'text-red-300 bg-red-500/15 border-red-500/30'],
-    stale: ['No data', 'text-slate-300 bg-slate-500/15 border-slate-500/30'],
-    pending: ['Waiting', 'text-slate-400 bg-slate-500/10 border-slate-500/20'],
-    paused: ['Paused', 'text-slate-500 bg-slate-500/10 border-slate-500/20'],
-    no_collector: ['No collector', 'text-amber-300 bg-amber-500/10 border-amber-500/20'],
-    online: ['Online', 'text-emerald-300 bg-emerald-500/15 border-emerald-500/30'],
-    offline: ['Offline', 'text-amber-300 bg-amber-500/15 border-amber-500/30'],
-    completed: ['Completed', 'text-emerald-300 bg-emerald-500/15 border-emerald-500/30'],
-    running: ['Running', 'text-cyan-300 bg-cyan-500/15 border-cyan-500/30'],
-    failed: ['Failed', 'text-red-300 bg-red-500/15 border-red-500/30'],
-};
-const STATUS_HELP = {
-    stale: 'No result from the collector recently: the state is unknown, not up.',
-    pending: 'Waiting for the first result from the collector.',
-    no_collector: 'The assigned collector was removed or its collector mode is off.',
-};
 const TYPE_LABEL = { icmp: 'Ping', tcp: 'TCP port', snmp: 'SNMP' };
 const OPER_CLS = { up: 'text-emerald-300', down: 'text-red-300', lowerLayerDown: 'text-red-300', dormant: 'text-slate-400' };
-
-const Badge = ({ s }) => {
-    const [label, cls] = STATUS[s] || [s, STATUS.pending[1]];
-    return <span title={STATUS_HELP[s] || ''} className={`px-2 py-0.5 rounded border text-[10px] font-semibold uppercase whitespace-nowrap ${cls}`}>{label}</span>;
-};
-const fmtTime = (iso) => (iso ? new Date(iso).toLocaleString() : '—');
-function ago(iso) {
-    if (!iso) return 'never';
-    const s = Math.max(0, (Date.now() - new Date(iso).getTime()) / 1000);
-    if (s < 60) return `${Math.round(s)} s ago`;
-    if (s < 3600) return `${Math.round(s / 60)} min ago`;
-    if (s < 86400) return `${Math.round(s / 3600)} h ago`;
-    return `${Math.round(s / 86400)} d ago`;
-}
 function uptime(sec) {
     if (sec == null) return '—';
     const d = Math.floor(sec / 86400);
@@ -68,26 +32,6 @@ function uptime(sec) {
     return d ? `${d} d ${h} h` : `${h} h ${Math.floor((sec % 3600) / 60)} min`;
 }
 const target = (m) => (m.port && m.check_type === 'tcp' ? `${m.target}:${m.port}` : m.target);
-
-function Notice({ message, onClose }) {
-    if (!message) return null;
-    return (
-        <div className="flex items-start gap-2 px-3 py-2 rounded-lg border border-red-500/30 bg-red-500/10 text-red-300 text-xs">
-            <AlertTriangle className="w-4 h-4 shrink-0" /><span className="flex-1">{message}</span>
-            {onClose && <button onClick={onClose} className="cursor-pointer"><X className="w-3.5 h-3.5" /></button>}
-        </div>
-    );
-}
-
-function Tile({ label, value, sub, tone = 'text-white' }) {
-    return (
-        <div className={`${card} p-4`}>
-            <div className="text-[10px] font-mono uppercase text-slate-500">{label}</div>
-            <div className={`text-2xl font-semibold mt-1 ${tone}`}>{value}</div>
-            {sub && <div className="text-[10px] text-slate-500 mt-0.5">{sub}</div>}
-        </div>
-    );
-}
 
 // ---------------------------------------------------------------- monitors
 
@@ -511,10 +455,42 @@ function DiscoveryTab({ collectors, canScan, serverSide, showToast }) {
 
 // ---------------------------------------------------------------- collectors
 
+function Ports({ c, canManage, onSaved, setError }) {
+    const [edit, setEdit] = useState(null);
+    if (!edit) {
+        return (
+            <div className="flex items-center gap-2 font-mono text-slate-300 whitespace-nowrap">
+                <span title="Firewall syslog, UDP and TCP">syslog {c.collector_syslog_port}</span>
+                <span className="text-slate-600">·</span>
+                <span title="NetFlow / IPFIX, UDP">flow {c.collector_flow_port}</span>
+                {canManage && <button onClick={() => setEdit({ syslog: String(c.collector_syslog_port), flow: String(c.collector_flow_port) })} className="text-[10px] text-cyan-400 hover:text-cyan-300 cursor-pointer font-sans">Change</button>}
+            </div>
+        );
+    }
+    const save = async (e) => {
+        e.preventDefault();
+        try {
+            await updateCollector(c.id, { syslog_port: Number(edit.syslog), flow_port: Number(edit.flow) });
+            setEdit(null);
+            onSaved(`Listener ports saved for ${c.display_name || c.hostname}. The agent switches within about a minute; update the firewall rules on that machine to match.`);
+        } catch (err) { setError(err.message); }
+    };
+    const num = (k) => (e) => setEdit({ ...edit, [k]: e.target.value.replace(/\D/g, '').slice(0, 5) });
+    return (
+        <form onSubmit={save} className="flex items-center gap-1.5">
+            <input value={edit.syslog} onChange={num('syslog')} aria-label="Syslog port" className={`${input} w-20 py-1 font-mono`} />
+            <input value={edit.flow} onChange={num('flow')} aria-label="Flow port" className={`${input} w-20 py-1 font-mono`} />
+            <button type="submit" className="text-[10px] text-cyan-400 hover:text-cyan-300 cursor-pointer">Save</button>
+            <button type="button" onClick={() => setEdit(null)} className="text-[10px] text-slate-400 hover:text-white cursor-pointer">Cancel</button>
+        </form>
+    );
+}
+
 function CollectorsTab({ collectors, canManage, onChanged, showToast }) {
     const [error, setError] = useState('');
     const toggle = async (c) => {
-        if (c.collector_enabled && c.monitors > 0 && !window.confirm(`Turn off collector mode for ${c.display_name || c.hostname}? Its ${c.monitors} monitors stop running until you assign another collector.`)) return;
+        const parts = [c.monitors > 0 && `${c.monitors} monitors stop running`, c.sources > 0 && `${c.sources} syslog/flow sources stop being received`].filter(Boolean);
+        if (c.collector_enabled && parts.length && !window.confirm(`Turn off collector mode for ${c.display_name || c.hostname}? Its ${parts.join(' and ')} until you assign another collector.`)) return;
         try {
             await setCollectorEnabled(c.id, !c.collector_enabled);
             showToast(`Collector mode ${c.collector_enabled ? 'turned off' : 'turned on'} for ${c.display_name || c.hostname}`);
@@ -524,13 +500,13 @@ function CollectorsTab({ collectors, canManage, onChanged, showToast }) {
     return (
         <div className="space-y-4">
             <Notice message={error} onClose={() => setError('')} />
-            <p className="text-xs text-slate-400">Any enrolled agent can act as a collector. Pick machines that stay on and can reach the devices you want to watch. The agent starts running checks at its next heartbeat (within about a minute); no reinstall is needed. Agent 0.2.0 or newer is required.</p>
+            <p className="text-xs text-slate-400">Any enrolled agent can act as a collector. Pick machines that stay on and can reach the devices you want to watch. The agent starts running checks at its next heartbeat (within about a minute); no reinstall is needed. Agent 0.2.0 or newer is required (0.3.0 for firewall syslog and flows, which the collector receives on the listener ports below: 1024 or higher, as the agent does not run as root).</p>
             {collectors.length === 0 ? (
                 <div className={`${card} p-8 text-center text-xs text-slate-400`}>No enrolled devices yet. Enrol one under <b>Endpoints → Enrol devices</b>, then come back here.</div>
             ) : (
                 <div className={`${card} overflow-x-auto`}>
                     <table className="w-full text-left text-xs">
-                        <thead className="bg-[#111827] text-slate-400 font-mono text-[10px] uppercase"><tr><th className="px-4 py-3">Device</th><th className="px-4 py-3">Agent</th><th className="px-4 py-3">Status</th><th className="px-4 py-3">Monitors</th><th className="px-4 py-3">Collector mode</th></tr></thead>
+                        <thead className="bg-[#111827] text-slate-400 font-mono text-[10px] uppercase"><tr><th className="px-4 py-3">Device</th><th className="px-4 py-3">Agent</th><th className="px-4 py-3">Status</th><th className="px-4 py-3">Monitors</th><th className="px-4 py-3">Sources</th><th className="px-4 py-3">Listener ports</th><th className="px-4 py-3">Collector mode</th></tr></thead>
                         <tbody className="divide-y divide-[#1E293B]">
                             {collectors.map((c) => {
                                 const old = c.agent_version && c.agent_version.localeCompare('0.2.0', undefined, { numeric: true }) < 0;
@@ -540,6 +516,8 @@ function CollectorsTab({ collectors, canManage, onChanged, showToast }) {
                                         <td className={`px-4 py-3 font-mono ${old ? 'text-amber-300' : 'text-slate-300'}`} title={old ? 'Update the agent to 0.2.0+ to use collector mode' : ''}>{c.agent_version || '—'}</td>
                                         <td className="px-4 py-3"><Badge s={c.status} /></td>
                                         <td className="px-4 py-3 font-mono text-slate-300">{c.monitors}</td>
+                                        <td className="px-4 py-3 font-mono text-slate-300">{c.sources}</td>
+                                        <td className="px-4 py-3"><Ports c={c} canManage={canManage} setError={setError} onSaved={(m) => { showToast(m); onChanged(); }} /></td>
                                         <td className="px-4 py-3">
                                             {canManage ? (
                                                 <button onClick={() => toggle(c)} role="switch" aria-checked={c.collector_enabled} className={`w-10 h-5 rounded-full relative transition-colors cursor-pointer ${c.collector_enabled ? 'bg-cyan-500' : 'bg-slate-700'}`}>
@@ -582,7 +560,7 @@ export default function NetworkPage({ can, showToast }) {
         <div className="space-y-6">
             <div>
                 <h1 className="text-xl font-semibold text-white flex items-center gap-2"><Router className="w-5 h-5 text-cyan-400" />Network Monitoring</h1>
-                <p className="text-xs text-slate-400 mt-1">Availability, latency and SNMP interface data <b>collected</b> by your own agents inside your network. Nothing here is estimated: when a collector stops reporting, monitors show "No data" rather than a guess.</p>
+                <p className="text-xs text-slate-400 mt-1">Availability, latency, SNMP interface data, firewall logs and flow summaries <b>collected</b> by your own agents inside your network. Nothing here is estimated: when a collector stops reporting, monitors show "No data" rather than a guess.</p>
             </div>
             <Notice message={error} onClose={() => setError('')} />
             <div className="grid grid-cols-2 md:grid-cols-6 gap-3">
@@ -597,10 +575,14 @@ export default function NetworkPage({ can, showToast }) {
             <div className="flex gap-2 border-b border-[#1E293B] pb-3">
                 <button onClick={() => setTab('monitors')} className={chip(tab === 'monitors')}><Activity className="w-3.5 h-3.5" />Monitors</button>
                 <button onClick={() => setTab('discovery')} className={chip(tab === 'discovery')}><Radar className="w-3.5 h-3.5" />Discovery</button>
+                <button onClick={() => setTab('traffic')} className={chip(tab === 'traffic')}><ArrowLeftRight className="w-3.5 h-3.5" />Traffic</button>
+                <button onClick={() => setTab('sources')} className={chip(tab === 'sources')}><Cable className="w-3.5 h-3.5" />Sources</button>
                 <button onClick={() => setTab('collectors')} className={chip(tab === 'collectors')}><Server className="w-3.5 h-3.5" />Collectors</button>
             </div>
             {tab === 'monitors' && <MonitorsTab collectors={collectors} canManage={canManage} showToast={showToast} onCount={refresh} goCollectors={() => setTab('collectors')} />}
             {tab === 'discovery' && <DiscoveryTab collectors={collectors} canScan={canScan} serverSide={!!overview?.server_side_scan} showToast={showToast} />}
+            {tab === 'traffic' && <TrafficTab goSources={() => setTab('sources')} />}
+            {tab === 'sources' && <SourcesTab collectors={collectors} canManage={canManage} showToast={showToast} onChanged={refresh} goCollectors={() => setTab('collectors')} />}
             {tab === 'collectors' && <CollectorsTab collectors={collectors} canManage={canManage} onChanged={refresh} showToast={showToast} />}
             <p className="text-[10px] text-slate-500">Outages raise SIEM detections "Network target unreachable" and "Watched network interface went down" (on/off under SIEM → Rules). Results are kept {overview?.retention_days ? `${overview.retention_days} days` : 'per your plan'}.</p>
         </div>

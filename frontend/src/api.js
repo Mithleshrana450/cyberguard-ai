@@ -467,6 +467,17 @@ export const getMonitorInterfaces = (id) => apiRequest(`/api/v1/network/monitors
 export const setInterfaceAlert = (id, alertOnDown) =>
     apiRequest(`/api/v1/network/interfaces/${id}`, { method: 'PATCH', body: JSON.stringify({ alert_on_down: alertOnDown }) });
 export const getInterfaceSamples = (id, hours = 24) => apiRequest(`/api/v1/network/interfaces/${id}/samples?hours=${hours}`);
+// Phase 4.6b: firewall syslog senders and NetFlow/IPFIX exporters, traffic views
+export const updateCollector = (deviceId, data) =>
+    apiRequest(`/api/v1/network/collectors/${deviceId}`, { method: 'PATCH', body: JSON.stringify(data) });
+export const listSources = (kind = '') => apiRequest(`/api/v1/network/sources?${siemQs({ kind })}`);
+export const createSource = (data) => apiRequest('/api/v1/network/sources', { method: 'POST', body: JSON.stringify(data) });
+export const updateSource = (id, data) =>
+    apiRequest(`/api/v1/network/sources/${id}`, { method: 'PATCH', body: JSON.stringify(data) });
+export const deleteSource = (id) => apiRequest(`/api/v1/network/sources/${id}`, { method: 'DELETE' });
+export const getTraffic = (hours = 24, sourceId = '') =>
+    apiRequest(`/api/v1/network/traffic?${siemQs({ hours, source_id: sourceId })}`);
+export const listFlows = (params = {}) => apiRequest(`/api/v1/network/flows?${siemQs(params)}`);
 
 export const sendAssistantChat = (message) =>
     apiRequest('/api/v1/assistant/chat', {

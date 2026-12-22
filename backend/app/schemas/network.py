@@ -87,12 +87,17 @@ class CollectorResponse(BaseModel):
     last_seen_at: datetime | None
     status: str = ""
     monitors: int = 0
+    sources: int = 0
+    collector_syslog_port: int = 5514
+    collector_flow_port: int = 2055
 
     _tz = field_validator("last_seen_at")(_utc)
 
 
 class CollectorUpdate(BaseModel):
-    collector_enabled: bool
+    collector_enabled: bool | None = None
+    syslog_port: int | None = Field(default=None, ge=1024, le=65535)
+    flow_port: int | None = Field(default=None, ge=1024, le=65535)
 
 
 CheckType = Literal["icmp", "tcp", "snmp"]
@@ -297,3 +302,212 @@ class AgentDiscoveryRequest(BaseModel):
     error: str | None = None
 
     _err = field_validator("error", mode="before")(_trunc(300))
+
+
+# ---------------------------------------------------------------- Phase 4.6b: syslog and flow sources
+
+SourceKind = Literal["syslog", "flow"]
+FirewallFormat = Literal["auto", "netfilter", "pfsense", "fortigate", "cisco_asa"]
+
+
+class SourceCreate(BaseModel):
+    kind: SourceKind
+    name: str | None = Field(default=None, max_length=120)
+    collector_id: uuid.UUID
+    address: str = Field(max_length=64)
+    syslog_format: FirewallFormat | None = None
+    outbound_alert_mb: int | None = Field(default=None, ge=0, le=1_000_000)
+
+
+class SourceUpdate(BaseModel):
+    name: str | None = Field(default=None, max_length=120)
+    collector_id: uuid.UUID | None = None
+    address: str | None = Field(default=None, max_length=64)
+    syslog_format: FirewallFormat | None = None
+    outbound_alert_mb: int | None = Field(default=None, ge=0, le=1_000_000)
+    enabled: bool | None = None
+
+
+class SourceResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    kind: str
+    name: str
+    collector_id: uuid.UUID | None
+    collector_name: str | None = None
+    address: str
+    syslog_format: str
+    outbound_alert_mb: int | None
+    enabled: bool
+    last_received_at: datetime | None
+    received_total: int
+    dropped_total: int
+    sampling_interval: int | None
+    last_error: str | None
+    created_at: datetime
+    listen_port: int | None = None
+
+    _tz = field_validator("last_received_at", "created_at")(_utc)
+
+
+class TrafficPoint(BaseModel):
+    at: datetime
+    bytes_in: float
+    bytes_out: float
+    bytes_internal: float
+    bytes_external: float
+
+
+class TrafficTop(BaseModel):
+    ip: str
+    bytes: int
+    flows: int
+    internal: bool
+
+
+class TrafficPort(BaseModel):
+    port: int | None
+    protocol: str
+    bytes: int
+    flows: int
+
+
+class TrafficSummary(BaseModel):
+    hours: int
+    step_seconds: int
+    timeline: list[TrafficPoint]
+    totals: dict[str, int]
+    top_sources: list[TrafficTop]
+    top_destinations: list[TrafficTop]
+    top_ports: list[TrafficPort]
+    coverage_pct: float | None
+    sampling_intervals: list[int]
+    buckets: int
+
+
+class FlowRecordResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    bucket_start: datetime
+    source_id: uuid.UUID
+    src_ip: str
+    dst_ip: str
+    dst_port: int | None
+    protocol: int
+    direction: str
+    bytes: int
+    packets: int
+    flows: int
+
+    _tz = field_validator("bucket_start")(_utc)
+
+
+def _ip(v: str) -> str:
+    return str(ipaddress.ip_address(str(v).strip()))
+
+
+class SyslogMessage(BaseModel):
+    source_id: uuid.UUID
+    sender: str
+    line: str = Field(min_length=1, max_length=8192)
+
+    _sender = field_validator("sender")(_ip)
+
+
+class AgentSyslogRequest(BaseModel):
+    messages: list[SyslogMessage] = Field(min_length=1, max_length=500)
+    dropped: dict[str, int] = Field(default_factory=dict, max_length=500)
+
+
+Count = Field(ge=0, le=10**15)
+
+
+class FlowTotals(BaseModel):
+    bytes_in: int = Count
+    bytes_out: int = Count
+    bytes_internal: int = Count
+    bytes_external: int = Count
+    packets: int = Count
+    flows: int = Count
+    conversations: int = Field(ge=0, le=10**9)
+
+
+class FlowRecordIn(BaseModel):
+    src_ip: str
+    dst_ip: str
+    dst_port: int | None = Field(default=None, ge=1, le=65535)
+    protocol: int = Field(ge=0, le=255)
+    bytes: int = Count
+    packets: int = Count
+    flows: int = Field(ge=0, le=10**9)
+
+    _ips = field_validator("src_ip", "dst_ip")(_ip)
+
+
+class ExternalIp(BaseModel):
+    ip: str
+    bytes: int = Count
+    flows: int = Field(ge=0, le=10**9)
+    peers: list[str] = Field(default_factory=list, max_length=3)
+    ports: list[int] = Field(default_factory=list, max_length=5)
+
+    _ip_v = field_validator("ip")(_ip)
+
+    @field_validator("peers")
+    @classmethod
+    def _peers(cls, v: list[str]) -> list[str]:
+        return [_ip(p) for p in v]
+
+    @field_validator("ports")
+    @classmethod
+    def _ports(cls, v: list[int]) -> list[int]:
+        if any(not 1 <= p <= 65535 for p in v):
+            raise ValueError("ports must be 1-65535")
+        return v
+
+
+class Scanner(BaseModel):
+    src_ip: str
+    max_ports_one_host: int = Field(ge=0, le=65535)
+    max_hosts_one_port: int = Field(ge=0, le=10**7)
+    target_host: str | None = None
+    target_port: int | None = Field(default=None, ge=1, le=65535)
+    flows: int = Field(ge=0, le=10**9)
+
+    _src = field_validator("src_ip")(_ip)
+
+    @field_validator("target_host")
+    @classmethod
+    def _target(cls, v):
+        return None if v is None else _ip(v)
+
+
+class Outbound(BaseModel):
+    src_ip: str
+    bytes: int = Count
+    top_dst: str | None = None
+    top_dst_bytes: int = Field(default=0, ge=0, le=10**15)
+
+    _src = field_validator("src_ip")(_ip)
+
+    @field_validator("top_dst")
+    @classmethod
+    def _dst(cls, v):
+        return None if v is None else _ip(v)
+
+
+class FlowBucketIn(BaseModel):
+    source_id: uuid.UUID
+    start: datetime
+    totals: FlowTotals
+    sampling_interval: int | None = Field(default=None, ge=1, le=1_000_000)
+    dropped: int = Field(default=0, ge=0, le=10**12)
+    records: list[FlowRecordIn] = Field(default_factory=list, max_length=100)
+    external_ips: list[ExternalIp] = Field(default_factory=list, max_length=5000)
+    scanners: list[Scanner] = Field(default_factory=list, max_length=50)
+    outbound: list[Outbound] = Field(default_factory=list, max_length=50)
+
+
+class AgentFlowsRequest(BaseModel):
+    buckets: list[FlowBucketIn] = Field(min_length=1, max_length=24)

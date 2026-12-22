@@ -11,6 +11,10 @@ Network monitoring models.
 * NetworkMonitorResult  - one check result (history; purged by plan retention).
 * NetworkInterface      - interfaces of an SNMP-polled device (latest values).
 * NetworkInterfaceSample- bandwidth history of an interface.
+* TelemetrySource       - a firewall/router allowed to send syslog or NetFlow/IPFIX
+  to a collector (Phase 4.6b). Syslog lines become SIEM events.
+* NetworkFlowBucket     - five-minute traffic totals per flow exporter, by direction.
+* NetworkFlowRecord     - the top conversations of each bucket.
 
 Every value comes from a collector: nothing here is estimated or generated.
 SNMP community strings are never stored here; they stay on the collector.
@@ -165,3 +169,86 @@ class NetworkInterfaceSample(Base):
     checked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, index=True)
     in_bps: Mapped[float | None] = mapped_column(Float, nullable=True)
     out_bps: Mapped[float | None] = mapped_column(Float, nullable=True)
+
+
+# --------------------------------------------------------------------------
+# Phase 4.6b: firewall syslog and NetFlow/IPFIX received by collectors
+# --------------------------------------------------------------------------
+
+class TelemetrySource(Base):
+    """A device allowed to send syslog or flow records to a collector.
+
+    The collector accepts packets only from `address` (a private IP or CIDR);
+    everything else is dropped before parsing. `kind` is 'syslog' or 'flow'.
+    """
+
+    __tablename__ = "network_telemetry_sources"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    organization_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False, index=True)
+    collector_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("endpoint_devices.id", ondelete="SET NULL"), nullable=True, index=True)
+    kind: Mapped[str] = mapped_column(String(10), nullable=False)
+    name: Mapped[str] = mapped_column(String(120), nullable=False)
+    address: Mapped[str] = mapped_column(String(64), nullable=False)
+    syslog_format: Mapped[str] = mapped_column(String(20), nullable=False, default="auto")
+    outbound_alert_mb: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    last_received_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    received_total: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
+    dropped_total: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
+    sampling_interval: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    last_error: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    created_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+
+
+class NetworkFlowBucket(Base):
+    """Five-minute traffic totals for one flow exporter, by direction."""
+
+    __tablename__ = "network_flow_buckets"
+    __table_args__ = (
+        UniqueConstraint("source_id", "bucket_start", name="uq_network_flow_buckets_source_start"),
+        Index("ix_network_flow_buckets_org_start", "organization_id", "bucket_start"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger().with_variant(Integer, "sqlite"), primary_key=True, autoincrement=True)
+    organization_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False)
+    source_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("network_telemetry_sources.id", ondelete="CASCADE"), nullable=False)
+    bucket_start: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    bytes_in: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
+    bytes_out: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
+    bytes_internal: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
+    bytes_external: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
+    packets: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
+    flows: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
+    conversations: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    sampling_interval: Mapped[int | None] = mapped_column(Integer, nullable=True)
+
+
+class NetworkFlowRecord(Base):
+    """One of the top conversations (by bytes) of a five-minute bucket."""
+
+    __tablename__ = "network_flow_records"
+    __table_args__ = (
+        Index("ix_network_flow_records_source_start", "source_id", "bucket_start"),
+        Index("ix_network_flow_records_org_start", "organization_id", "bucket_start"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger().with_variant(Integer, "sqlite"), primary_key=True, autoincrement=True)
+    organization_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False)
+    source_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("network_telemetry_sources.id", ondelete="CASCADE"), nullable=False)
+    bucket_start: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    src_ip: Mapped[str] = mapped_column(String(64), nullable=False)
+    dst_ip: Mapped[str] = mapped_column(String(64), nullable=False)
+    dst_port: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    protocol: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    direction: Mapped[str] = mapped_column(String(10), nullable=False)
+    bytes: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
+    packets: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
+    flows: Mapped[int] = mapped_column(Integer, nullable=False, default=0)

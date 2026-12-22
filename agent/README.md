@@ -8,7 +8,7 @@ A small monitoring agent for Windows and Linux servers and workstations. It repo
   - **Linux:** SSH and console sign-ins (successful and failed), `sudo`, `su`, and account and group changes. Read from `/var/log/auth.log` or `/var/log/secure`, or from the systemd journal.
   - **Windows** (Security event log): interactive, network and RDP sign-ins; failed sign-ins; new accounts; lockouts; changes to privileged groups; and clearing of the audit log. Process-creation events (4688) are sent only if you turn them on (see below), because command lines can contain secrets.
 
-**What it is not:** this is **monitoring only**. It does not block, quarantine or remove anything, and it is not antivirus or EDR. The server never sends commands to the agent. The only values the agent accepts from the server are the check-in interval (clamped to 30–3600 seconds), whether an inventory upload is due, and, in collector mode, the network checks to run (validated by the agent: fixed check types, IP or hostname targets, no shell).
+**What it is not:** this is **monitoring only**. It does not block, quarantine or remove anything, and it is not antivirus or EDR. The server never sends commands to the agent. The only values the agent accepts from the server are the check-in interval (clamped to 30–3600 seconds), whether an inventory upload is due, and, in collector mode, the network checks to run (validated by the agent: fixed check types, IP or hostname targets, no shell) and which syslog and flow senders to accept on which ports (IP addresses or networks, ports 1024–65535).
 
 **What it never collects:** files, browsing history, keystrokes, screenshots, process lists or user documents. The machine's ID is hashed on the device before it is sent. When the agent starts for the first time, it reads each log from the current end; existing log history is not uploaded.
 
@@ -101,6 +101,42 @@ python -m cyberguard_agent --state-dir DIR test-check snmp 192.168.1.1 --profile
 It prints the result as JSON and exits with 0 on success, 1 on failure.
 
 **Linux ping permissions:** the systemd unit grants no capabilities, so ping uses unprivileged ICMP sockets. These need the service's group to be inside `net.ipv4.ping_group_range`, which systemd 243+ allows by default. If ping monitors report "ping is not permitted for the agent's account", use TCP monitors, or set `net.ipv4.ping_group_range = 0 2147483647` in `/etc/sysctl.d/`.
+
+### Firewall syslog and NetFlow/IPFIX (0.3.0+)
+
+When you register a source under Network Monitoring → Sources, the collector starts listening for it within a minute:
+
+| What | Protocol | Default port | Formats |
+|---|---|---|---|
+| Firewall syslog | UDP and TCP (newline or octet-counted framing) | 5514 | Linux netfilter/UFW/firewalld, pfSense/OPNsense `filterlog`, FortiGate, Cisco ASA/FTD (auto-detected) |
+| Flow export | UDP | 2055 | NetFlow v5, v9, IPFIX (IPv4 and IPv6) |
+
+Ports can be changed per collector under Network Monitoring → Collectors. They must be 1024 or higher because the agent does not run as root, so point devices at 5514 rather than 514.
+
+- **Only registered senders are accepted.** Packets and TCP connections from any other address are dropped before anything is read. Each sender is rate-limited (1,000 lines/s, bursts of 5,000) and the queue is bounded (20,000 lines); dropped lines are counted and shown on the source. Syslog has no authentication of its own, so also allow the port in the host firewall from the sender only, for example:
+  ```bash
+  sudo ufw allow proto udp from 192.168.1.1 to any port 5514
+  sudo ufw allow proto tcp from 192.168.1.1 to any port 5514
+  sudo ufw allow proto udp from 192.168.1.1 to any port 2055
+  ```
+  ```powershell
+  New-NetFirewallRule -DisplayName "CyberGuard syslog" -Direction Inbound -Protocol UDP -LocalPort 5514 -RemoteAddress 192.168.1.1 -Action Allow
+  New-NetFirewallRule -DisplayName "CyberGuard flows" -Direction Inbound -Protocol UDP -LocalPort 2055 -RemoteAddress 192.168.1.1 -Action Allow
+  ```
+- **Syslog lines** are forwarded every 2 seconds (up to 500 per request) and become SIEM events. While the server is unreachable they wait in memory, up to the queue limit.
+- **Flows are summarised on the collector** into five-minute periods per exporter: totals by direction, the 100 largest conversations, external addresses (checked against your indicators on the server), scan-like fan-out and outbound volume per internal host. Individual flow records are not uploaded. Flows count in the period in which the collector receives them. If the exporter samples packets, the rate is reported with the summary and figures are left as exported.
+- If a port is already in use, the collector keeps trying at each check-in and the error appears on the source in CyberGuard.
+
+Device examples (replace `COLLECTOR` with the collector's address):
+
+```text
+pfSense / OPNsense   Status > System Logs > Settings > Remote logging: COLLECTOR:5514, Firewall events
+FortiGate            config log syslogd setting / set status enable / set server "COLLECTOR" / set port 5514 / end
+Cisco ASA            logging enable / logging trap informational / logging host inside COLLECTOR udp/5514
+Linux (rsyslog)      kern.* @COLLECTOR:5514            (in /etc/rsyslog.d/60-cyberguard.conf)
+Linux router flows   softflowd -i eth0 -n COLLECTOR:2055 -v 9
+Cisco IOS flows      ip flow-export destination COLLECTOR 2055 / ip flow-export version 5
+```
 
 ## Remove
 

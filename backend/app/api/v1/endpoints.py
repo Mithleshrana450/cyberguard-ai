@@ -17,6 +17,8 @@ Agent routes (no user session):
   POST /endpoints/agent/collector/config    - (collectors) monitors + claimed discovery jobs
   POST /endpoints/agent/collector/results   - (collectors) monitor results
   POST /endpoints/agent/collector/discovery - (collectors) discovery results
+  POST /endpoints/agent/collector/syslog    - (collectors) firewall syslog lines from registered senders
+  POST /endpoints/agent/collector/flows     - (collectors) five-minute NetFlow/IPFIX summaries
 Agents authenticate with `Authorization: Bearer cgd_...`. The organization
 always comes from the credential, never from the request. The server never
 returns commands for the agent to run.
@@ -25,7 +27,7 @@ returns commands for the agent to run.
 import uuid
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel, Field, ValidationError
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
@@ -51,17 +53,19 @@ from app.schemas.endpoint import (
     TokenCreated,
     TokenResponse,
 )
-from app.schemas.network import AgentDiscoveryRequest, AgentResultsRequest
+from app.schemas.network import AgentDiscoveryRequest, AgentFlowsRequest, AgentResultsRequest, AgentSyslogRequest
 from app.schemas.siem import IngestResult
 from app.services import endpoint_service as svc
 from app.services import network_monitor_service as netsvc
+from app.services import network_telemetry_service as telemetry
 
 router = APIRouter(prefix="/endpoints", tags=["Endpoints"])
 
 MAX_AGENT_BODY = 1024 * 1024
 # Per-device request budgets (per minute unless noted).
 PER_DEVICE = {"heartbeat": (20, 60), "inventory": (10, 3600), "events": (60, 60),
-              "collector_config": (30, 60), "collector_results": (60, 60), "collector_discovery": (30, 3600)}
+              "collector_config": (30, 60), "collector_results": (60, 60), "collector_discovery": (30, 3600),
+              "collector_syslog": (120, 60), "collector_flows": (30, 60)}
 
 
 # ---------------------------------------------------------------- helpers
@@ -144,8 +148,14 @@ async def agent_events(request: Request, db: Session = Depends(get_db), redis_cl
     return svc.forward_events(db, device, payload.format, payload.events, get_client_ip(request))
 
 
+class _ListenerStatus(BaseModel):
+    syslog: str | None = Field(default=None, max_length=300)
+    flow: str | None = Field(default=None, max_length=300)
+
+
 class _CollectorPoll(BaseModel):
     agent_version: str | None = None
+    listeners: _ListenerStatus | None = None  # Phase 4.6b: listener errors (e.g. port in use), None when fine
 
 
 @router.post("/agent/collector/config")
@@ -153,8 +163,10 @@ async def agent_collector_config(request: Request, db: Session = Depends(get_db)
     """Monitors assigned to this collector and newly claimed discovery jobs (check definitions only)."""
     device = svc.authenticate_device(db, _bearer(request))
     _device_budget(redis_client, device.id, "collector_config")
-    await _body(request, _CollectorPoll)
+    poll = await _body(request, _CollectorPoll)
     svc._touch(device, get_client_ip(request))
+    if poll.listeners is not None:
+        telemetry.listener_status(db, device, poll.listeners.syslog, poll.listeners.flow)
     return netsvc.collector_config(db, device)
 
 
@@ -175,6 +187,24 @@ async def agent_collector_discovery(request: Request, db: Session = Depends(get_
     svc._touch(device, get_client_ip(request))
     scan = netsvc.discovery_result(db, device, payload.job_id, [h.model_dump() for h in payload.hosts], payload.error)
     return {"job_id": str(scan.id), "status": scan.status.value, "hosts_up": scan.hosts_up}
+
+
+@router.post("/agent/collector/syslog")
+async def agent_collector_syslog(request: Request, db: Session = Depends(get_db), redis_client=Depends(get_redis)):
+    device = svc.authenticate_device(db, _bearer(request))
+    _device_budget(redis_client, device.id, "collector_syslog")
+    payload = await _body(request, AgentSyslogRequest)
+    svc._touch(device, get_client_ip(request))
+    return telemetry.ingest_syslog(db, device, [m.model_dump(mode="json") for m in payload.messages], payload.dropped)
+
+
+@router.post("/agent/collector/flows")
+async def agent_collector_flows(request: Request, db: Session = Depends(get_db), redis_client=Depends(get_redis)):
+    device = svc.authenticate_device(db, _bearer(request))
+    _device_budget(redis_client, device.id, "collector_flows")
+    payload = await _body(request, AgentFlowsRequest)
+    svc._touch(device, get_client_ip(request))
+    return telemetry.ingest_flows(db, device, [b.model_dump() for b in payload.buckets])
 
 
 # ---------------------------------------------------------------- admin

@@ -35,6 +35,7 @@ _LABELS = {
     "max_iocs": ("threat indicators", "iocs"),
     "max_devices": ("enrolled endpoint devices", "devices"),
     "max_monitors": ("network monitors", "monitors"),
+    "max_telemetry_sources": ("syslog and flow sources", "sources"),
 }
 
 
@@ -110,6 +111,16 @@ def assert_can_add_monitor(db: Session, org_id) -> None:
     assert_within(db, org_id, "max_monitors", count_monitors(db, org_id))
 
 
+def count_telemetry_sources(db: Session, org_id) -> int:
+    from app.models.network import TelemetrySource
+
+    return db.query(func.count(TelemetrySource.id)).filter(TelemetrySource.organization_id == org_id).scalar()
+
+
+def assert_can_add_telemetry_source(db: Session, org_id) -> None:
+    assert_within(db, org_id, "max_telemetry_sources", count_telemetry_sources(db, org_id))
+
+
 def count_teams(db: Session, org_id) -> int:
     return db.query(func.count(Team.id)).filter(Team.organization_id == org_id).scalar()
 
@@ -138,6 +149,7 @@ def usage(db: Session, org_id) -> dict:
             "devices": plan.max_devices,
             "monitors": plan.max_monitors,
             "network_retention_days": plan.network_retention_days,
+            "telemetry_sources": plan.max_telemetry_sources,
         },
         "usage": {
             "scans_this_month": count_scans_this_month(db, org_id),
@@ -152,6 +164,7 @@ def usage(db: Session, org_id) -> dict:
             "iocs": _count_iocs(db, org_id),
             "devices": count_devices(db, org_id),
             "monitors": count_monitors(db, org_id),
+            "telemetry_sources": count_telemetry_sources(db, org_id),
         },
         "period_start": _month_start(),
     }

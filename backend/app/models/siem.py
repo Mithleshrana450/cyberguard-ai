@@ -76,6 +76,8 @@ class SiemEvent(Base):
     user_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
     src_ip: Mapped[str | None] = mapped_column(String(64), nullable=True)
     dst_ip: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    dst_port: Mapped[int | None] = mapped_column(Integer, nullable=True)  # Phase 4.6b (firewall and flow events)
+    protocol: Mapped[str | None] = mapped_column(String(10), nullable=True)
     host: Mapped[str | None] = mapped_column(String(255), nullable=True)
     domain: Mapped[str | None] = mapped_column(String(255), nullable=True)
     file_hash: Mapped[str | None] = mapped_column(String(128), nullable=True)

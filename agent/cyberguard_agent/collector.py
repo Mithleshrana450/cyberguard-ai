@@ -6,6 +6,10 @@ as a command. SNMP community strings come from the local snmp.json profiles.
 
 Results are batched and sent every few seconds. If the server cannot be
 reached, results are kept in memory (up to MAX_QUEUE) and sent later.
+
+Phase 4.6b: when the server lists syslog sources or flow exporters for this
+collector, it also listens for firewall syslog (UDP/TCP) and NetFlow/IPFIX
+(UDP) from those senders only, and forwards lines and five-minute summaries.
 """
 
 from __future__ import annotations
@@ -17,7 +21,9 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 
-from . import VERSION, netcheck, snmp
+import ipaddress
+
+from . import VERSION, flows, listeners, netcheck, snmp
 from .client import AgentError, AuthError, Client, RateLimited, TransientError
 from .config import State
 
@@ -25,6 +31,7 @@ log = logging.getLogger("cyberguard_agent")
 
 CONFIG_INTERVAL = 60
 FLUSH_INTERVAL = 5
+SYSLOG_FLUSH_INTERVAL = 2
 MAX_QUEUE = 2000
 BATCH = 500
 WORKERS = 16
@@ -50,11 +57,15 @@ class Collector:
         self.jobs_running: set[str] = set()
         self.pool = ThreadPoolExecutor(max_workers=WORKERS, thread_name_prefix="cg-check")
         self.auth_failed = False
+        self.syslog: listeners.SyslogListener | None = None
+        self.flow: listeners.FlowListener | None = None
+        self.aggregator = flows.Aggregator()
 
     # ------------------------------------------------------------------ config
     def refresh(self) -> list[dict]:
-        cfg = self.client.post("collector/config", {"agent_version": VERSION})
+        cfg = self.client.post("collector/config", {"agent_version": VERSION, "listeners": self.listener_errors()})
         self.enabled = bool(cfg.get("enabled"))
+        self.configure_listeners(cfg if self.enabled else {})
         fresh = {}
         for m in cfg.get("monitors") or []:
             try:
@@ -90,6 +101,107 @@ class Collector:
             "timeout_ms": max(200, min(10000, int(m.get("timeout_ms") or 2000))),
             "snmp_profile": str(m.get("snmp_profile") or "default")[:40],
         }
+
+    # ------------------------------------------------------------------ listeners (Phase 4.6b)
+    @staticmethod
+    def _sources(items, with_format: bool) -> list[dict]:
+        out = []
+        for s in items or []:
+            try:
+                net = ipaddress.ip_network(str(s["address"]), strict=False)
+                item = {"id": str(s["id"]), "address": str(net)}
+                if with_format:
+                    item["format"] = s.get("format") if s.get("format") in listeners.FORMATS else "auto"
+                out.append(item)
+            except (KeyError, TypeError, ValueError):
+                log.warning("ignoring invalid source definition: %r", s)
+        return out
+
+    @staticmethod
+    def _port(value, default: int) -> int:
+        return value if isinstance(value, int) and 1024 <= value <= 65535 else default
+
+    def configure_listeners(self, cfg: dict) -> None:
+        sys_cfg, flow_cfg = cfg.get("syslog") or {}, cfg.get("flow") or {}
+        sys_sources = self._sources(sys_cfg.get("sources"), True)
+        exporters = self._sources(flow_cfg.get("exporters"), False)
+        sys_port, flow_port = self._port(sys_cfg.get("port"), 5514), self._port(flow_cfg.get("port"), 2055)
+
+        if self.syslog and (not sys_sources or self.syslog.port != sys_port or self.syslog.error):
+            self.syslog.stop()
+            self.syslog = None
+        if sys_sources:
+            if self.syslog is None:
+                self.syslog = listeners.SyslogListener(sys_port, sys_sources)
+                self.syslog.start()
+            else:
+                self.syslog.set_sources(sys_sources)
+
+        if self.flow and (not exporters or self.flow.port != flow_port or self.flow.error):
+            self.flow.stop()
+            self.flow = None
+            self.aggregator.rotate(force=True)
+        if exporters:
+            if self.flow is None:
+                self.flow = listeners.FlowListener(flow_port, exporters, self.aggregator)
+                self.flow.start()
+            else:
+                self.flow.set_sources(exporters)
+
+    def listener_errors(self) -> dict:
+        def err(lst):
+            return lst.error[:280] if lst and lst.error else None  # the server accepts at most 300 characters
+
+        return {"syslog": err(self.syslog), "flow": err(self.flow)}
+
+    def stop_listeners(self) -> None:
+        for lst in (self.syslog, self.flow):
+            if lst:
+                lst.stop()
+        self.syslog = self.flow = None
+
+    def flush_syslog(self) -> int:
+        if not self.syslog:
+            return 0
+        sent = 0
+        while True:
+            batch, dropped = self.syslog.take()
+            if not batch and not dropped:
+                return sent
+            if not batch:
+                self.syslog.put_back([], dropped)  # reported with the next batch
+                return sent
+            try:
+                resp = self.client.post("collector/syslog", {"messages": batch, "dropped": dropped})
+            except (RateLimited, TransientError):
+                self.syslog.put_back(batch, dropped)
+                raise
+            except AgentError as exc:
+                if isinstance(exc, AuthError):
+                    raise
+                log.warning("server refused %d syslog lines (%s); dropping them", len(batch), exc)
+                if getattr(exc, "status", None) == 409:
+                    return sent
+                continue
+            sent += int(resp.get("accepted", 0))
+
+    def flush_flows(self) -> int:
+        self.aggregator.rotate()
+        pending = self.aggregator.take()
+        sent = 0
+        for i, bucket in enumerate(pending):
+            try:
+                self.client.post("collector/flows", {"buckets": [bucket]})
+                sent += 1
+            except (RateLimited, TransientError):
+                self.aggregator.put_back(pending[i:])
+                raise
+            except AgentError as exc:
+                if isinstance(exc, AuthError):
+                    self.aggregator.put_back(pending[i:])
+                    raise
+                log.warning("server refused a flow summary (%s); dropping it", exc)
+        return sent
 
     # ------------------------------------------------------------------ checks
     def run_check(self, mid: str, m: dict) -> dict:
@@ -209,6 +321,7 @@ class Collector:
     def once(self) -> dict:
         """Refresh, run every monitor once, run discovery jobs to completion, send everything."""
         jobs = self.refresh()
+        self.stop_listeners()  # one-off run: listening needs the long-running agent
         if not self.enabled:
             return {"enabled": False, "checks": 0, "sent": 0}
         for mid in self.monitors:
@@ -225,7 +338,7 @@ class Collector:
 
     def run(self) -> None:
         log.info("collector mode active")
-        next_config = next_flush = 0.0
+        next_config = next_flush = next_syslog = 0.0
         backoff = 0
         while not self.stop.is_set():
             now = time.monotonic()
@@ -236,9 +349,13 @@ class Collector:
                     if not self.enabled:
                         break
                 self.schedule_due()
+                if now >= next_syslog:
+                    next_syslog = now + SYSLOG_FLUSH_INTERVAL
+                    self.flush_syslog()
                 if now >= next_flush:
-                    self.flush()
                     next_flush = now + FLUSH_INTERVAL
+                    self.flush()
+                    self.flush_flows()
                 backoff = 0
             except AuthError:
                 self.auth_failed = True
@@ -252,9 +369,12 @@ class Collector:
                 self.stop.wait(backoff)
                 continue
             self.stop.wait(1.0)
-        try:
-            self.flush()
-        except AgentError:
-            pass
+        self.stop_listeners()
+        self.aggregator.rotate(force=True)
+        for send in (self.flush, self.flush_syslog, self.flush_flows):
+            try:
+                send()
+            except (AgentError, TransientError):
+                pass
         self.pool.shutdown(wait=False)
         log.info("collector mode stopped")

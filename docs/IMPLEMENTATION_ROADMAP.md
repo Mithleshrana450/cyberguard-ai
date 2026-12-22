@@ -124,7 +124,16 @@ Not built (yet): syslog relay (needs a public TCP/UDP host), table partitioning 
 - **Discovery** via a collector: private /24 or smaller, an explicit authorisation tick (audited), 3 active jobs at most, and the 18 common ports.
 - **SIEM rules:** `network_monitor_down` (one alert per outage) and `network_interface_down` (only for interfaces the admin chooses to watch).
 - **UI:** overview tiles, a latency chart with failed-check marks, bandwidth charts, interface table, discovery and collector management. Plan limits and retention.
-- **Not yet:** SNMP v3, NetFlow/IPFIX, firewall syslog (4.6b), vendor-specific MIBs, topology maps.
+- **Not yet:** SNMP v3, vendor-specific MIBs, topology maps. (NetFlow/IPFIX and firewall syslog: 4.6b.)
+
+### Delivered in 4.6b
+- **Firewall syslog on the collector** (agent 0.3.0): UDP and TCP (newline and RFC 6587 octet-counted framing) on a configurable port, default 5514. Only registered senders are accepted, checked on the collector before parsing and again on the server. Per-sender rate limit and a bounded queue, with drops counted and shown.
+- **Parsers** for Linux netfilter/UFW/firewalld, pfSense/OPNsense `filterlog`, FortiGate key=value and Cisco ASA/FTD (106001/106006/106007/106015/106023/106100/302013/302015), with RFC 3164/5424 headers and auto-detection. Lines become SIEM events (format `firewall`, with `dst_port` and `protocol`). The same format is accepted through ingest keys.
+- **NetFlow v5/v9 and IPFIX** receiver: per-exporter template cache with caps, variable-length and enterprise fields, IPv6, and sampling read from the v5 header or options records (1-in-N or RFC 5477). Tested against real softflowd 1.1.0 exports in all three versions.
+- **Five-minute summaries** per exporter: totals by direction, the top 100 conversations, external addresses (checked server-side against the organization's indicators), probe fan-out (TCP SYN without ACK; reply traffic is excluded) and outbound bytes per internal host. Sampled data is shown as exported and labelled, never scaled up.
+- **SIEM rules:** external and internal port scan (firewall events), scanning seen in flows, large outbound transfer (per-exporter threshold, can be turned off), and indicator matches on firewall lines and flow peers.
+- **UI:** Network → Traffic (rate by direction, top sources, destinations and services, conversation search, sampling and coverage notes) and Sources (add/edit/pause/delete, status, received/dropped, listener errors reported by the collector, setup steps per vendor). Listener ports per collector; port column in SIEM log search.
+- **Not yet:** sFlow; IPFIX over TCP/SCTP; syslog over TLS (RFC 5425); more vendors (Palo Alto, Check Point, Juniper SRX, MikroTik); application identification; geolocation.
 
 ## Phase 5 — AI, compliance, reporting, enterprise integrations (est. 4–5 weeks)
 - **AI Copilot** per `SYSTEM_ARCHITECTURE.md` §B.6: provider abstraction, scoped context, structured output, read-only tools, proposed actions, prompt-injection defences, `ai_interactions` audit log.
@@ -163,6 +172,7 @@ Not built (yet): syslog relay (needs a public TCP/UDP host), table partitioning 
 **Phase 4.3 ✅** live (PR #6): SIEM log ingestion, normalization, detection rules and alert triage.
 **Phase 4.4 ✅** live (PR #7): multi-provider threat intelligence and the indicator store feeding SIEM detection.
 **Phase 4.5 ✅** live (PR #8): endpoint monitoring (server) and the Python agent.
-**Phase 4.6a ✅** on branch `phase4/network-monitoring`: collector mode, ICMP/TCP/SNMP monitors, discovery via collectors.
-1. Merge `phase4/network-monitoring` (migration `p1c6e9a7b2d5`; take a Neon snapshot first). No new environment variables are needed. Update one agent to 0.2.0 and turn on collector mode under Network Monitoring → Collectors.
-2. **Phase 4.6b:** NetFlow/IPFIX receiver and firewall syslog on the collector, feeding the SIEM.
+**Phase 4.6a ✅** live (PR #9): collector mode, ICMP/TCP/SNMP monitors, discovery via collectors.
+**Phase 4.6b ✅** on branch `phase4/flows-syslog`: firewall syslog and NetFlow/IPFIX on the collector, feeding the SIEM and the Traffic view.
+1. Merge `phase4/flows-syslog` (migration `q2d7f1b8c3e6`; take a Neon snapshot first). No new environment variables. Update the collector agent to 0.3.0, register a firewall or flow exporter under Network Monitoring → Sources, and allow its port on the collector machine from that sender only.
+2. **Phase 4.7:** phishing analysis (SPF/DKIM/DMARC from raw headers, lookalike domains against verified assets, safe redirect resolution, attachment metadata without execution).

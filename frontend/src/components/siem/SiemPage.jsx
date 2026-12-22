@@ -49,6 +49,7 @@ const FORMATS = [
     ['linux_auth', 'Linux auth.log (sshd, sudo, useradd, usermod)'],
     ['windows_security', 'Windows Security events (JSON export)'],
     ['cloudtrail', 'AWS CloudTrail (records or {"Records": [...]})'],
+    ['firewall', 'Firewall syslog lines (netfilter/UFW, pfSense, FortiGate, Cisco ASA)'],
     ['json', 'Generic JSON (timestamp, user, src_ip, action, outcome, message...)'],
 ];
 
@@ -324,7 +325,7 @@ function LogsTab({ refreshKey }) {
                 ) : (
                     <table className="w-full text-left text-xs">
                         <thead className="bg-[#111827] text-slate-400 uppercase font-mono text-[10px]">
-                            <tr><th className="px-4 py-3">Time</th><th className="px-4 py-3">Category / action</th><th className="px-4 py-3">Outcome</th><th className="px-4 py-3">User</th><th className="px-4 py-3">Source IP</th><th className="px-4 py-3">Host</th><th className="px-4 py-3">Message</th></tr>
+                            <tr><th className="px-4 py-3">Time</th><th className="px-4 py-3">Category / action</th><th className="px-4 py-3">Outcome</th><th className="px-4 py-3">User</th><th className="px-4 py-3">Source IP</th><th className="px-4 py-3">Port</th><th className="px-4 py-3">Host</th><th className="px-4 py-3">Message</th></tr>
                         </thead>
                         <tbody className="divide-y divide-[#1E293B]">
                             {data.items.map((e) => (
@@ -335,11 +336,12 @@ function LogsTab({ refreshKey }) {
                                         <td className={`px-4 py-2 ${e.outcome === 'failure' ? 'text-red-300' : e.outcome === 'success' ? 'text-emerald-300' : 'text-slate-400'}`}>{e.outcome}</td>
                                         <td className="px-4 py-2 font-mono text-slate-200">{e.user_name || '—'}</td>
                                         <td className="px-4 py-2 font-mono text-cyan-400">{e.src_ip || '—'}</td>
+                                        <td className="px-4 py-2 font-mono text-slate-300 whitespace-nowrap">{e.dst_port != null ? `${e.dst_port}${e.protocol ? `/${e.protocol}` : ''}` : (e.protocol || '—')}</td>
                                         <td className="px-4 py-2 font-mono text-slate-300">{e.host || '—'}</td>
                                         <td className="px-4 py-2 text-slate-400 truncate max-w-xs">{e.message}</td>
                                     </tr>
                                     {open === e.id && (
-                                        <tr><td colSpan={7} className="px-4 py-2 bg-[#060A12]">
+                                        <tr><td colSpan={8} className="px-4 py-2 bg-[#060A12]">
                                             <div className="text-[10px] text-slate-500 mb-1">Original record · {e.source_type}{e.source ? ` · ${e.source}` : ''} · received {fmtTime(e.received_at)}</div>
                                             <pre className="text-[10px] text-slate-300 whitespace-pre-wrap break-all">{raw[e.id] ?? 'Loading…'}</pre>
                                         </td></tr>
@@ -390,7 +392,9 @@ function SourcesTab({ showToast, onChanged }) {
     const keyText = created?.key || 'cgk_YOUR_KEY';
     const example = fmt === 'linux_auth'
         ? `tail -n 200 /var/log/auth.log | curl -sS -X POST "${endpoint}?format=linux_auth&source=$(hostname)" \\\n  -H "Authorization: Bearer ${keyText}" -H "Content-Type: text/plain" --data-binary @-`
-        : `curl -sS -X POST "${endpoint}" \\\n  -H "Authorization: Bearer ${keyText}" -H "Content-Type: application/json" \\\n  -d '{"format": "${fmt}", "source": "my-source", "events": [ ... up to 500 records ... ]}'`;
+        : fmt === 'firewall'
+            ? `tail -n 200 /var/log/ufw.log | curl -sS -X POST "${endpoint}?format=firewall&source=$(hostname)" \\\n  -H "Authorization: Bearer ${keyText}" -H "Content-Type: text/plain" --data-binary @-`
+            : `curl -sS -X POST "${endpoint}" \\\n  -H "Authorization: Bearer ${keyText}" -H "Content-Type: application/json" \\\n  -d '{"format": "${fmt}", "source": "my-source", "events": [ ... up to 500 records ... ]}'`;
     const copy = (text) => navigator.clipboard?.writeText(text).then(() => showToast?.('Copied'), () => setError('Copy failed — select the text and copy it manually.'));
 
     return (
@@ -572,7 +576,7 @@ export default function SiemPage({ can, showToast, legacy }) {
                     <span className="text-fuchsia-200 flex-1">
                         {overview.has_demo_data
                             ? 'This organization contains generated demonstration events and detections. They are labelled DEMO DATA and are not real activity.'
-                            : 'No logs yet? Load generated demonstration events to see the detection rules working. Not available in production.'}
+                            : 'Load generated demonstration events to see the detection rules working. They are labelled DEMO DATA; not available in production.'}
                     </span>
                     {can('siem:manage') && overview.demo_allowed && !overview.has_demo_data && (
                         <button disabled={demoBusy} onClick={() => demo(true)} className={ghost}>Load demo data</button>
