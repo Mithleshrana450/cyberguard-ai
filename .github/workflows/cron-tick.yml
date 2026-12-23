@@ -14,10 +14,13 @@ on:
 
 permissions: {}
 
+concurrency:
+  group: cron-tick
+
 jobs:
   tick:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 15
     steps:
       - name: Call the API cron endpoint
         env:
@@ -28,5 +31,27 @@ jobs:
             echo "CYBERGUARD_CRON_URL / CYBERGUARD_CRON_SECRET are not set; skipping."
             exit 0
           fi
-          curl --fail-with-body -sS -m 150 --retry 2 --retry-delay 30 --retry-all-errors \
-            -X POST -H "X-Cron-Secret: $CRON_SECRET" "$CRON_URL"
+          # A sleeping Render free instance can answer 429/502/503 for a while before it is up,
+          # so temporary errors are retried for up to MAX_WAIT seconds. Other errors
+          # (401 wrong secret, 404 CRON_SECRET unset, ...) fail at once.
+          deadline=$((SECONDS + ${MAX_WAIT:-600}))
+          attempt=0
+          while true; do
+            attempt=$((attempt + 1))
+            code=$(curl -sS -m 150 -o body.txt -D headers.txt -w '%{http_code}' \
+              -X POST -H "X-Cron-Secret: $CRON_SECRET" "$CRON_URL") || code=000
+            echo "Attempt $attempt: HTTP $code"
+            case "$code" in
+              2??) cat body.txt; exit 0 ;;
+              000|408|429|5??)
+                # Shows whether the app or Render's edge answered.
+                grep -iE '^(retry-after|x-render-[a-z-]+|server|content-type):' headers.txt || true ;;
+              *) head -c 500 body.txt; echo "::error::Cron tick rejected with HTTP $code"; exit 1 ;;
+            esac
+            if [ "$SECONDS" -ge "$deadline" ]; then
+              head -c 500 body.txt || true
+              echo "::error::Cron tick still failing after $attempt attempts (last: HTTP $code)"
+              exit 1
+            fi
+            sleep "${RETRY_DELAY:-30}"
+          done

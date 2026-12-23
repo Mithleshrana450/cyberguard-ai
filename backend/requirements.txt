@@ -10,6 +10,7 @@ pydantic==2.9.2
 pydantic-settings==2.5.2
 email-validator==2.2.0
 dnspython>=2.6,<3
+dkimpy==1.1.8
 python-multipart==0.0.9
 redis==5.0.8
 python-dotenv==1.0.1

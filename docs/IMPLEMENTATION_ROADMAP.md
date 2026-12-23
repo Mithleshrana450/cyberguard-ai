@@ -173,6 +173,9 @@ Not built (yet): syslog relay (needs a public TCP/UDP host), table partitioning 
 **Phase 4.4 ✅** live (PR #7): multi-provider threat intelligence and the indicator store feeding SIEM detection.
 **Phase 4.5 ✅** live (PR #8): endpoint monitoring (server) and the Python agent.
 **Phase 4.6a ✅** live (PR #9): collector mode, ICMP/TCP/SNMP monitors, discovery via collectors.
-**Phase 4.6b ✅** on branch `phase4/flows-syslog`: firewall syslog and NetFlow/IPFIX on the collector, feeding the SIEM and the Traffic view.
-1. Merge `phase4/flows-syslog` (migration `q2d7f1b8c3e6`; take a Neon snapshot first). No new environment variables. Update the collector agent to 0.3.0, register a firewall or flow exporter under Network Monitoring → Sources, and allow its port on the collector machine from that sender only.
-2. **Phase 4.7:** phishing analysis (SPF/DKIM/DMARC from raw headers, lookalike domains against verified assets, safe redirect resolution, attachment metadata without execution).
+**Phase 4.6b ✅** live (PR #10): firewall syslog and NetFlow/IPFIX on the collector, feeding the SIEM and the Traffic view.
+**Phase 4.7 ✅** on branch `phase4/phishing`: SPF/DKIM/DMARC evaluation, lookalike domains, link following, attachment metadata.
+1. Merge `phase4/phishing` (migration `r3e8a2c9d4f7`; take a Neon snapshot first). No new environment variables; one new dependency (`dkimpy`).
+2. **Phase 4.8:** forensics (investigations, hash-chained custody log, evidence permissions and report). Storing the evidence files needs an S3-compatible bucket.
+
+**Not in 4.7:** Outlook `.msg` files, RAR/7z contents, ed25519 DKIM signatures (reported as `unknown`), QR codes in images, and separate analysis of a message attached to a forward.

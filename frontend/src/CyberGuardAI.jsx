@@ -33,9 +33,6 @@ import {
     analyzeForensicsFile,
     listForensicsAnalyses,
     verifyForensicsFile,
-    analyzePhishingUrl,
-    analyzePhishingEmail,
-    getPhishingHistory,
     sendAssistantChat,
     getAssistantHistory,
     clearAssistantHistory,
@@ -71,6 +68,7 @@ import SiemPage from './components/siem/SiemPage';
 import ThreatIntelPage from './components/intel/ThreatIntelPage';
 import EndpointsPage from './components/endpoints/EndpointsPage';
 import NetworkPage from './components/network/NetworkPage';
+import PhishingPage from './components/phishing/PhishingPage';
 import OnboardingWizard from './components/onboarding/OnboardingWizard';
 import AdminPlansPanel from './components/org/AdminPlansPanel';
 
@@ -1137,13 +1135,6 @@ export default function App() {
     const forensicsInputRef = useRef(null);
     const verifyInputRef = useRef(null);
 
-    // Phishing state
-    const [phishMode, setPhishMode] = useState('url');
-    const [phishInput, setPhishInput] = useState('');
-    const [phishResult, setPhishResult] = useState(null);
-    const [phishHistory, setPhishHistory] = useState([]);
-    const [phishLoading, setPhishLoading] = useState(false);
-    const [phishError, setPhishError] = useState('');
 
     // AI Assistant state
     const [chatInput, setChatInput] = useState('');
@@ -1237,7 +1228,7 @@ export default function App() {
         setDashboardSummary(null); setOverviewAnalytics(null); setScans([]); setSelectedScan(null); setScanDiff(null); setSchedules([]); setScanJob(null);
         setSiemAlerts([]); setSiemEvents([]); setSelectedLog(null); setSiemLive(false);
         setIocResult(null); setIocHistory([]); setForensicsRecords([]); setSelectedForensics(null);
-        setVerifyResult(null); setPhishResult(null); setPhishHistory([]);
+        setVerifyResult(null);
         setChatMessages([]); setIncidents([]); setSelectedIncident(null);
         setReportSummary(null); setAnalyticsData(null);
         setScanAssets([]); setScanAssetId(''); setScanUrl(''); setScanAuthorized(false);
@@ -1433,22 +1424,6 @@ export default function App() {
         }
     }, []);
 
-    const loadPhishing = useCallback(async () => {
-        setPhishLoading(true);
-        setPhishError('');
-        try {
-            const history = await getPhishingHistory(50);
-            setPhishHistory(history);
-            if (history.length > 0 && !phishResult) {
-                setPhishResult(history[0]);
-            }
-        } catch (err) {
-            setPhishError(err.message);
-        } finally {
-            setPhishLoading(false);
-        }
-    }, [phishResult]);
-
     const loadAssistant = useCallback(async () => {
         setChatLoading(true);
         setChatError('');
@@ -1545,7 +1520,6 @@ export default function App() {
             scanner: loadScanner,
             siem: loadSiem,
             forensics: loadForensics,
-            phishing: loadPhishing,
             'ai-assistant': loadAssistant,
             incidents: loadIncidents,
             reports: loadReports,
@@ -1564,7 +1538,6 @@ export default function App() {
         loadScanner,
         loadSiem,
         loadForensics,
-        loadPhishing,
         loadAssistant,
         loadIncidents,
         loadReports,
@@ -1736,25 +1709,6 @@ export default function App() {
             setForensicsError(err.message);
         } finally {
             e.target.value = '';
-        }
-    };
-
-    const handlePhishingAnalyze = async () => {
-        const val = phishInput.trim();
-        if (!val || phishLoading) return;
-        setPhishLoading(true);
-        setPhishError('');
-        try {
-            const res = phishMode === 'url'
-                ? await analyzePhishingUrl(val)
-                : await analyzePhishingEmail(val);
-            setPhishResult(res);
-            setPhishHistory((prev) => [res, ...prev]);
-            showToast(`Phishing analysis completed (${res.risk_level})`);
-        } catch (err) {
-            setPhishError(err.message);
-        } finally {
-            setPhishLoading(false);
         }
     };
 
@@ -1991,11 +1945,10 @@ export default function App() {
         }))
         .filter((group) => group.items.length > 0);
 
-    const parsedPhishFindings = phishResult ? safeJsonParse(phishResult.findings_json, []) : [];
     const parsedForensicsMeta = selectedForensics ? safeJsonParse(selectedForensics.metadata_json, {}) : {};
 
     return (
-        <div className="min-h-screen bg-[#060A12] text-slate-100 flex overflow-x-hidden font-sans">
+        <div className="min-h-screen bg-[#060A12] text-slate-100 flex overflow-x-clip font-sans">
             {mobileMenuOpen && (
                 <div onClick={() => setMobileMenuOpen(false)} className="fixed inset-0 bg-black/60 backdrop-blur-sm z-40 lg:hidden" />
             )}
@@ -2654,85 +2607,7 @@ export default function App() {
 
                     {/* PHISHING DETECTION */}
                     {orgCtx && can(NAV_PERMS['phishing']) && activeNav === 'phishing' && (
-                        <div className="space-y-6">
-                            <div>
-                                <h1 className="text-xl font-semibold text-white">Phishing Detection</h1>
-                                <p className="text-xs text-slate-400">Analyze suspicious URLs and raw email headers/bodies for phishing heuristics and AI explanations.</p>
-                            </div>
-
-                            <PanelNotice message={phishError} />
-
-                            <div className="flex gap-2">
-                                {['url', 'email'].map((m) => (
-                                    <button key={m} onClick={() => setPhishMode(m)} className={`px-4 py-2 rounded-lg text-xs font-medium uppercase border cursor-pointer ${phishMode === m ? 'bg-cyan-500/15 border-cyan-500/40 text-cyan-400' : 'bg-[#0B1120] border-[#1E293B] text-slate-400'}`}>{m} Analysis</button>
-                                ))}
-                            </div>
-
-                            <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-                                <div className="lg:col-span-8 bg-[#0B1120] border border-[#1E293B] rounded-xl p-5 space-y-4">
-                                    <textarea
-                                        rows={4}
-                                        value={phishInput}
-                                        onChange={(e) => setPhishInput(e.target.value)}
-                                        placeholder={phishMode === 'url' ? 'https://secure-login-verify.example/auth' : 'Paste raw email source (From, Reply-To, Subject, body)...'}
-                                        className="w-full px-3.5 py-2.5 rounded-lg bg-[#060A12] border border-[#1E293B] text-xs font-mono text-white focus:outline-none focus:border-cyan-500"
-                                    />
-                                    <button onClick={handlePhishingAnalyze} disabled={phishLoading} className="px-5 py-2 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-[#060A12] text-xs font-semibold cursor-pointer disabled:opacity-60 flex items-center gap-2">
-                                        {phishLoading && <RefreshCw className="w-3.5 h-3.5 animate-spin" />}
-                                        {phishLoading ? 'Analyzing...' : 'Analyze Payload'}
-                                    </button>
-
-                                    {phishResult && (
-                                        <div className="space-y-2.5 pt-2 border-t border-[#1E293B]">
-                                            {phishResult.ai_explanation && (
-                                                <div className="p-3 rounded-lg bg-[#111827] border border-[#1E293B] text-xs text-slate-200">{phishResult.ai_explanation}</div>
-                                            )}
-                                            {parsedPhishFindings.length === 0 ? (
-                                                <div className="text-xs text-emerald-400 font-mono">No suspicious phishing indicators detected.</div>
-                                            ) : (
-                                                parsedPhishFindings.map((flag, i) => (
-                                                    <div key={i} className="flex items-start gap-2 p-2.5 rounded-lg bg-rose-500/10 border border-rose-500/20 text-xs text-rose-300">
-                                                        <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
-                                                        <div>
-                                                            <div className="font-semibold">{flag.title}</div>
-                                                            {flag.description && <div className="text-rose-200/80 mt-0.5">{flag.description}</div>}
-                                                        </div>
-                                                    </div>
-                                                ))
-                                            )}
-                                        </div>
-                                    )}
-                                </div>
-                                <div className="lg:col-span-4 bg-[#0B1120] border border-[#1E293B] rounded-xl p-5 flex flex-col items-center justify-center">
-                                    <RadialGauge score={phishResult?.risk_score ?? 0} label="Risk Score" color={(phishResult?.risk_score ?? 0) >= 60 ? '#EF4444' : '#06B6D4'} />
-                                    <span className="mt-3 text-xs font-mono text-slate-300 uppercase font-semibold">
-                                        {phishResult ? `VERDICT: ${phishResult.risk_level}` : 'Awaiting analysis'}
-                                    </span>
-                                </div>
-                            </div>
-
-                            <div className="bg-[#0B1120] border border-[#1E293B] rounded-xl overflow-hidden">
-                                <div className="p-4 border-b border-[#1E293B] text-sm font-semibold text-white">Recent Phishing Analyses</div>
-                                {phishHistory.length === 0 ? (
-                                    <EmptyPanel text="No phishing analyses recorded yet." />
-                                ) : (
-                                    <div className="divide-y divide-[#1E293B]">
-                                        {phishHistory.map((item) => (
-                                            <button key={item.id} onClick={() => setPhishResult(item)} className="w-full p-3.5 text-left hover:bg-slate-800/30 flex items-center justify-between gap-3 cursor-pointer text-xs">
-                                                <div className="min-w-0">
-                                                    <div className="font-mono text-white truncate">{item.input_preview}</div>
-                                                    <div className="text-slate-400 font-mono text-[11px] uppercase">{item.analysis_type} • {formatDate(item.created_at)}</div>
-                                                </div>
-                                                <div className="flex items-center gap-2 shrink-0">
-                                                    <span className="font-mono text-slate-300">{item.risk_score}/100</span>
-                                                    <SeverityBadge level={item.risk_level} />
-                                                </div>
-                                            </button>
-                                        ))}
-                                    </div>
-                                )}
-                            </div>
-                        </div>
+                        <PhishingPage key={orgCtx.organization.id} can={can} showToast={showToast} />
                     )}
 
                     {/* NETWORK MONITORING */}
