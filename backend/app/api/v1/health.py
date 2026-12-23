@@ -54,13 +54,10 @@ def _check_redis() -> tuple[bool, str]:
     from app.core.redis_client import redis_client
 
     try:
-        redis_client.ping()
-        # _ResilientRedis silently falls back to memory; report that honestly.
-        if getattr(redis_client, "_warned", False):
-            return True, "degraded_in_memory_fallback"
         if type(redis_client).__name__ == "_InMemoryRedis":
             return True, "in_memory"
-        return True, "ok"
+        # The client silently falls back to memory; report its state right now.
+        return True, "ok" if redis_client.check() else "degraded_in_memory_fallback"
     except Exception as exc:  # noqa: BLE001
         logger.warning("Readiness: redis check failed: %s", type(exc).__name__)
         return False, "unavailable"

@@ -72,9 +72,14 @@ class _InMemoryRedis:
 
 class _ResilientRedis:
     """
-    Delegates to real Redis and falls back to _InMemoryRedis if Redis is
+    Delegates to real Redis and falls back to _InMemoryRedis while Redis is
     unreachable (e.g. a cloud deployment without a provisioned Redis add-on).
+
+    After a failure Redis is left alone for RETRY_AFTER seconds, so an outage
+    does not add a connection timeout to every request. Then it is tried again.
     """
+
+    RETRY_AFTER = 15
 
     def __init__(self, url: str):
         self._primary = redis.from_url(
@@ -84,16 +89,47 @@ class _ResilientRedis:
             socket_timeout=2,
         )
         self._fallback = _InMemoryRedis()
-        self._warned = False
+        self._lock = threading.Lock()
+        self._retry_at = 0.0
+        # Expiries that could not be set. Without them a counter would never reset.
+        self._missed_expiry: dict[str, int] = {}
+        self.degraded = False
 
-    def _call(self, method: str, *args, **kwargs):
-        try:
-            return getattr(self._primary, method)(*args, **kwargs)
-        except RedisError as exc:
-            if not self._warned:
-                logger.warning("Redis unavailable (%s); falling back to in-memory store.", exc)
-                self._warned = True
-            return getattr(self._fallback, method)(*args, **kwargs)
+    def _failed(self, exc: RedisError) -> None:
+        with self._lock:
+            first, self.degraded = not self.degraded, True
+            self._retry_at = time.monotonic() + self.RETRY_AFTER
+        if first:
+            logger.warning("Redis unavailable (%s); falling back to in-memory store.", type(exc).__name__)
+
+    def _recovered(self) -> None:
+        with self._lock:
+            missed, self._missed_expiry = self._missed_expiry, {}
+            self.degraded = False
+        logger.info("Redis is available again.")
+        for key, seconds in missed.items():
+            self.expire(key, seconds)
+
+    def _call(self, method: str, *args):
+        if not self.degraded or time.monotonic() >= self._retry_at:
+            try:
+                result = getattr(self._primary, method)(*args)
+            except RedisError as exc:
+                self._failed(exc)
+            else:
+                if self.degraded:
+                    self._recovered()
+                return result
+        if method == "expire":
+            with self._lock:
+                self._missed_expiry[args[0]] = args[1]
+        return getattr(self._fallback, method)(*args)
+
+    def check(self) -> bool:
+        """Ask Redis now, for the readiness check. True when it answers."""
+        self._retry_at = 0.0
+        self._call("ping")
+        return not self.degraded
 
     def incr(self, key: str) -> int:
         return self._call("incr", key)
