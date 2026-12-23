@@ -547,6 +547,26 @@ export const addIncidentNote = (incidentId, content) =>
         method: 'POST',
         body: JSON.stringify({ content }),
     });
+export const searchIncidents = (filters) => {
+    const params = new URLSearchParams(Object.entries(filters).filter(([, v]) => v !== '' && v !== undefined));
+    return apiRequest(`/api/v1/incidents?${params}`);
+};
+const incidentSend = (path, method, body) =>
+    apiRequest(`/api/v1/incidents${path}`, { method, body: body === undefined ? undefined : JSON.stringify(body) });
+export const listIncidentAssignees = () => apiRequest('/api/v1/incidents/assignees');
+export const listIncidentLinkOptions = (kind, q) => apiRequest(`/api/v1/incidents/link-options?${new URLSearchParams({ kind, q })}`);
+export const closeIncident = (id, payload) => incidentSend(`/${id}/close`, 'POST', payload);
+export const approveIncidentClose = (id) => incidentSend(`/${id}/close/approve`, 'POST');
+export const rejectIncidentClose = (id, reason) => incidentSend(`/${id}/close/reject`, 'POST', { reason });
+export const addIncidentTask = (id, payload) => incidentSend(`/${id}/tasks`, 'POST', payload);
+export const updateIncidentTask = (id, taskId, payload) => incidentSend(`/${id}/tasks/${taskId}`, 'PATCH', payload);
+export const applyPlaybook = (id, playbook) => incidentSend(`/${id}/playbook`, 'POST', { playbook });
+export const addIncidentLink = (id, kind, targetId) => incidentSend(`/${id}/links`, 'POST', { kind, target_id: targetId });
+export const removeIncidentLink = (id, kind, targetId) => incidentSend(`/${id}/links/${kind}/${targetId}`, 'DELETE');
+export const listPlaybooks = () => apiRequest('/api/v1/incidents/playbooks');
+export const savePlaybook = (payload, id) => incidentSend(id ? `/playbooks/${id}` : '/playbooks', id ? 'PUT' : 'POST', payload);
+export const deletePlaybook = (id) => incidentSend(`/playbooks/${id}`, 'DELETE');
+export const downloadIncidentReport = (id) => apiDownload(`/api/v1/incidents/${id}/report.pdf`, `incident-${id.slice(0, 8)}.pdf`);
 
 export const getReportSummary = () => apiRequest('/api/v1/reports/summary');
 export const downloadReportPdf = () => apiDownload('/api/v1/reports/pdf', 'cyberguard_security_report.pdf');

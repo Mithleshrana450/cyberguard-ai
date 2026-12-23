@@ -48,6 +48,13 @@ alembic upgrade head       # applies h2a7c1e9d4b3 (idempotent column adds)
 - **Everyone is signed out once**, because old tokens in localStorage are discarded. Users sign in again.
 - Local development: `npm run dev` proxies `/api` to the backend. It uses `VITE_PROXY_TARGET`, or else your existing `VITE_API_URL`, or else `http://127.0.0.1:8000`. Open the app at `http://localhost:5173`.
 
+**Phase 4.9a migration `t5a1c7e4f9b2` (incident response):**
+- `incidents.status` changes from a PostgreSQL enum to text with a check. Existing incidents keep their status and notes, have no due date, and their timeline starts with the first change after the update.
+- Adds six columns to `incidents` and creates `incident_tasks`, `incident_events`, `incident_links` and `incident_playbooks`.
+- Between the migration and the switch to the new version, usually under a minute, the old version cannot read incidents. Going back to the old version also needs the downgrade.
+- Downgrading maps `new` to `open` and the three other new stages to `investigating`, and deletes tasks, timelines, links and playbooks. Take a Neon snapshot first.
+- New permissions `incidents:comment` and `incidents:approve`. **Viewers and auditors can no longer add notes.** No new environment variables or dependencies.
+
 **Phase 4.8a migration `s4f9b3d1e6a8` (forensic cases):**
 - Adds five `forensic_*` tables, one trigger function and triggers. Existing tables and rows are not changed.
 - `forensic_custody_log` and `forensic_notes` refuse UPDATE, DELETE and TRUNCATE. A database restore is not affected.

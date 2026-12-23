@@ -175,7 +175,7 @@ def get_summary(db: Session, ctx) -> dict:
         "total_alerts": len(all_alerts),
         "unresolved_alerts": len([a for a in all_alerts if not a["is_resolved"]]),
         "total_incidents": len(all_incidents),
-        "open_incidents": len([i for i in all_incidents if i["status"] in ("open", "investigating")]),
+        "open_incidents": len([i for i in all_incidents if i["status"] not in ("resolved", "closed")]),
         "recent_scans": all_scans[:5],
         "recent_alerts": all_alerts[:5],
         "recent_incidents": all_incidents[:5],

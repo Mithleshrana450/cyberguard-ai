@@ -13,11 +13,16 @@ suggested by a UI.
 
 from app.models.incident import IncidentStatus
 
+_S = IncidentStatus
+# Active work can move to any later stage (small incidents skip some) or back.
+# Closing always goes through RESOLVED, and NEW is only ever the starting point.
+_WORKING = {_S.OPEN, _S.INVESTIGATING, _S.CONTAINED, _S.ERADICATION, _S.RECOVERY}
+
 _ALLOWED_TRANSITIONS: dict[IncidentStatus, set[IncidentStatus]] = {
-    IncidentStatus.OPEN: {IncidentStatus.INVESTIGATING, IncidentStatus.RESOLVED},
-    IncidentStatus.INVESTIGATING: {IncidentStatus.OPEN, IncidentStatus.RESOLVED},
-    IncidentStatus.RESOLVED: {IncidentStatus.CLOSED, IncidentStatus.OPEN, IncidentStatus.INVESTIGATING},
-    IncidentStatus.CLOSED: {IncidentStatus.OPEN},
+    _S.NEW: _WORKING | {_S.RESOLVED},
+    **{stage: (_WORKING - {stage}) | {_S.RESOLVED} for stage in _WORKING},
+    _S.RESOLVED: _WORKING | {_S.CLOSED},
+    _S.CLOSED: {_S.OPEN},
 }
 
 

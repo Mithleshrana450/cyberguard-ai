@@ -75,7 +75,7 @@ def generate_security_report_pdf(summary: dict, user_email: str) -> bytes:
         ["Total Security Alerts", str(summary["total_alerts"])],
         ["Unresolved Alerts", str(summary["unresolved_alerts"])],
         ["Total Incidents", str(summary["total_incidents"])],
-        ["Open/Investigating Incidents", str(summary["open_incidents"])],
+        ["Unresolved Incidents", str(summary["open_incidents"])],
     ]
     elements.append(_table(["Metric", "Value"], summary_rows))
 

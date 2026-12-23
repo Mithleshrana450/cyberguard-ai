@@ -22,7 +22,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
-from app.core.permissions import can_assign_role
+from app.core.permissions import ROLE_PERMISSIONS, can_assign_role
 from app.core.tenancy import TenantContext
 from app.models.organization import (
     Department,
@@ -463,3 +463,18 @@ def onboarding_status(db: Session, ctx: TenantContext) -> dict:
     }
     return {"completed": org.onboarding_completed, "steps": steps, "done": sum(steps.values()),
             "total": len(steps)}
+
+
+def members_with(db: Session, org_id, permission: str):
+    """Query of (User, role) for active members of the organization whose role holds the permission."""
+    roles = [role for role, permissions in ROLE_PERMISSIONS.items() if permission in permissions]
+    return db.query(User, OrganizationMember.role).join(
+        OrganizationMember, OrganizationMember.user_id == User.id).filter(
+        OrganizationMember.organization_id == org_id, OrganizationMember.status == MemberStatus.ACTIVE,
+        OrganizationMember.role.in_(roles), User.is_active.is_(True))
+
+
+def people(db: Session, ids) -> dict:
+    """{user id: {user_id, name, email}} for the ids that are not None."""
+    return {u.id: {"user_id": u.id, "name": u.full_name, "email": u.email}
+            for u in db.query(User).filter(User.id.in_({i for i in ids if i is not None}))}

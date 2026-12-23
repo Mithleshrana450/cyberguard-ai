@@ -33,11 +33,6 @@ import {
     sendAssistantChat,
     getAssistantHistory,
     clearAssistantHistory,
-    listIncidents,
-    getIncident,
-    createIncident,
-    updateIncident,
-    addIncidentNote,
     getReportSummary,
     downloadReportPdf,
     downloadReportCsv,
@@ -67,6 +62,7 @@ import EndpointsPage from './components/endpoints/EndpointsPage';
 import NetworkPage from './components/network/NetworkPage';
 import PhishingPage from './components/phishing/PhishingPage';
 import ForensicsPage from './components/forensics/ForensicsPage';
+import IncidentsPage from './components/incidents/IncidentsPage';
 import OnboardingWizard from './components/onboarding/OnboardingWizard';
 import AdminPlansPanel from './components/org/AdminPlansPanel';
 
@@ -88,13 +84,6 @@ if (typeof window !== 'undefined') {
 // ============================================================================
 // HELPERS & CONSTANTS
 // ============================================================================
-
-const INCIDENT_TRANSITIONS = {
-    open: ['investigating', 'resolved'],
-    investigating: ['open', 'resolved'],
-    resolved: ['closed', 'open', 'investigating'],
-    closed: ['open'],
-};
 
 const REPORT_CSV_TYPES = [
     { id: 'scans', label: 'Website Scans CSV' },
@@ -1055,7 +1044,7 @@ export default function App() {
     const can = useCallback((perm) => orgPerms.has(perm), [orgPerms]);
     const canSiem = can('siem:read');
     const canAnalytics = can('analytics:read');
-    const canManageIncidents = can('incidents:manage');
+
 
     const [activeNav, setActiveNav] = useState('overview');
     const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
@@ -1116,17 +1105,6 @@ export default function App() {
     const [chatLoading, setChatLoading] = useState(false);
     const [chatSending, setChatSending] = useState(false);
     const [chatError, setChatError] = useState('');
-
-    // Incidents state
-    const [incidents, setIncidents] = useState([]);
-    const [selectedIncident, setSelectedIncident] = useState(null);
-    const [incLoading, setIncLoading] = useState(false);
-    const [incError, setIncError] = useState('');
-    const [newIncTitle, setNewIncTitle] = useState('');
-    const [newIncSeverity, setNewIncSeverity] = useState('medium');
-    const [newIncDesc, setNewIncDesc] = useState('');
-    const [creatingInc, setCreatingInc] = useState(false);
-    const [noteInput, setNoteInput] = useState('');
 
     // Reports state
     const [reportSummary, setReportSummary] = useState(null);
@@ -1201,7 +1179,7 @@ export default function App() {
         setDashboardSummary(null); setOverviewAnalytics(null); setScans([]); setSelectedScan(null); setScanDiff(null); setSchedules([]); setScanJob(null);
         setSiemAlerts([]); setSiemEvents([]); setSelectedLog(null); setSiemLive(false);
         setIocResult(null); setIocHistory([]);
-        setChatMessages([]); setIncidents([]); setSelectedIncident(null);
+        setChatMessages([]);
         setReportSummary(null); setAnalyticsData(null);
         setScanAssets([]); setScanAssetId(''); setScanUrl(''); setScanAuthorized(false);
     }, []);
@@ -1285,7 +1263,6 @@ export default function App() {
                 setProfileOpen(false);
                 setMobileMenuOpen(false);
                 setSelectedLog(null);
-                setSelectedIncident(null);
             }
         };
         const onOutsideMouseDown = (e) => {
@@ -1393,19 +1370,6 @@ export default function App() {
         }
     }, []);
 
-    const loadIncidents = useCallback(async () => {
-        setIncLoading(true);
-        setIncError('');
-        try {
-            const rows = await listIncidents('', 100);
-            setIncidents(rows);
-        } catch (err) {
-            setIncError(err.message);
-        } finally {
-            setIncLoading(false);
-        }
-    }, []);
-
     const loadReports = useCallback(async () => {
         setReportsLoading(true);
         setReportsError('');
@@ -1476,7 +1440,6 @@ export default function App() {
             scanner: loadScanner,
             siem: loadSiem,
             'ai-assistant': loadAssistant,
-            incidents: loadIncidents,
             reports: loadReports,
             analytics: () => loadAnalytics(analyticsDays),
             admin: loadAdmin,
@@ -1493,7 +1456,6 @@ export default function App() {
         loadScanner,
         loadSiem,
         loadAssistant,
-        loadIncidents,
         loadReports,
         loadAnalytics,
         analyticsDays,
@@ -1663,65 +1625,6 @@ export default function App() {
             showToast('Assistant conversation cleared');
         } catch (err) {
             setChatError(err.message);
-        }
-    };
-
-    const handleCreateIncident = async (e) => {
-        e.preventDefault();
-        if (!newIncTitle.trim() || !newIncDesc.trim() || creatingInc) return;
-        setCreatingInc(true);
-        setIncError('');
-        try {
-            const created = await createIncident({
-                title: newIncTitle.trim(),
-                description: newIncDesc.trim(),
-                severity: newIncSeverity,
-            });
-            setIncidents((prev) => [created, ...prev]);
-            setSelectedIncident(created);
-            setNewIncTitle('');
-            setNewIncDesc('');
-            showToast('Incident created');
-        } catch (err) {
-            setIncError(err.message);
-        } finally {
-            setCreatingInc(false);
-        }
-    };
-
-    const handleOpenIncident = async (id) => {
-        setIncError('');
-        try {
-            const detail = await getIncident(id);
-            setSelectedIncident(detail);
-        } catch (err) {
-            setIncError(err.message);
-        }
-    };
-
-    const handleIncidentTransition = async (incidentId, nextStatus) => {
-        setIncError('');
-        try {
-            const updated = await updateIncident(incidentId, { status: nextStatus });
-            setSelectedIncident(updated);
-            setIncidents((prev) => prev.map((i) => (i.id === incidentId ? { ...i, status: updated.status } : i)));
-            showToast(`Incident status updated to ${nextStatus}`);
-        } catch (err) {
-            setIncError(err.message);
-        }
-    };
-
-    const handleAddIncidentNote = async (e) => {
-        e.preventDefault();
-        if (!selectedIncident || !noteInput.trim()) return;
-        setIncError('');
-        try {
-            const note = await addIncidentNote(selectedIncident.id, noteInput.trim());
-            setSelectedIncident((prev) => ({ ...prev, notes: [...(prev.notes || []), note] }));
-            setNoteInput('');
-            showToast('Investigation note added');
-        } catch (err) {
-            setIncError(err.message);
         }
     };
 
@@ -2522,52 +2425,7 @@ export default function App() {
 
                     {/* INCIDENTS */}
                     {orgCtx && can(NAV_PERMS['incidents']) && activeNav === 'incidents' && (
-                        <div className="space-y-5">
-                            <div>
-                                <h1 className="text-xl font-semibold text-white">Incident Management</h1>
-                                <p className="text-xs text-slate-400">Create incidents, inspect investigation notes, and transition workflow status.</p>
-                            </div>
-
-                            <PanelNotice message={incError} />
-
-                            <form onSubmit={handleCreateIncident} className="bg-[#0B1120] border border-[#1E293B] rounded-xl p-4 grid grid-cols-1 md:grid-cols-12 gap-3">
-                                <input value={newIncTitle} onChange={(e) => setNewIncTitle(e.target.value)} required placeholder="Incident title..." className="md:col-span-4 px-3 py-2 rounded-lg bg-[#060A12] border border-[#1E293B] text-xs text-white focus:outline-none focus:border-cyan-500" />
-                                <input value={newIncDesc} onChange={(e) => setNewIncDesc(e.target.value)} required placeholder="Description..." className="md:col-span-5 px-3 py-2 rounded-lg bg-[#060A12] border border-[#1E293B] text-xs text-white focus:outline-none focus:border-cyan-500" />
-                                <select value={newIncSeverity} onChange={(e) => setNewIncSeverity(e.target.value)} className="md:col-span-1 px-2.5 py-2 rounded-lg bg-[#060A12] border border-[#1E293B] text-xs text-white">
-                                    <option value="low">Low</option>
-                                    <option value="medium">Medium</option>
-                                    <option value="high">High</option>
-                                    <option value="critical">Critical</option>
-                                </select>
-                                <button type="submit" disabled={creatingInc} className="md:col-span-2 px-4 py-2 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-[#060A12] text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60">
-                                    <Plus className="w-3.5 h-3.5" />Create
-                                </button>
-                            </form>
-
-                            <div className="bg-[#0B1120] border border-[#1E293B] rounded-xl overflow-hidden">
-                                {incLoading && incidents.length === 0 ? (
-                                    <EmptyPanel text="Loading incidents..." />
-                                ) : incidents.length === 0 ? (
-                                    <EmptyPanel text="No incidents created yet." />
-                                ) : (
-                                    <table className="w-full text-left text-xs">
-                                        <thead className="bg-[#111827] text-slate-400 font-mono text-[10px] uppercase">
-                                            <tr><th className="px-4 py-3">Title</th><th className="px-4 py-3">Severity</th><th className="px-4 py-3">Status</th><th className="px-4 py-3">Created</th></tr>
-                                        </thead>
-                                        <tbody className="divide-y divide-[#1E293B]">
-                                            {incidents.map((inc) => (
-                                                <tr key={inc.id} onClick={() => handleOpenIncident(inc.id)} className="hover:bg-slate-800/30 cursor-pointer">
-                                                    <td className="px-4 py-3 text-white font-medium">{inc.title}</td>
-                                                    <td className="px-4 py-3"><SeverityBadge level={inc.severity} /></td>
-                                                    <td className="px-4 py-3"><SeverityBadge level={inc.status} /></td>
-                                                    <td className="px-4 py-3 font-mono text-slate-400">{formatDate(inc.created_at)}</td>
-                                                </tr>
-                                            ))}
-                                        </tbody>
-                                    </table>
-                                )}
-                            </div>
-                        </div>
+                        <IncidentsPage key={orgCtx.organization.id} can={can} showToast={showToast} />
                     )}
 
                     {/* REPORTS */}
@@ -2869,52 +2727,6 @@ export default function App() {
                         </div>
                         <SeverityBadge level={selectedLog.severity || (selectedLog.success ? 'success' : 'failed')} />
                         <pre className="p-4 rounded-xl bg-[#060A12] border border-[#1E293B] text-xs font-mono text-cyan-300 overflow-x-auto">{JSON.stringify(selectedLog, null, 2)}</pre>
-                    </div>
-                </div>
-            )}
-
-            {/* INCIDENT DETAIL DRAWER */}
-            {selectedIncident && (
-                <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex justify-end" onClick={() => setSelectedIncident(null)}>
-                    <div className="w-full max-w-lg bg-[#0B1120] border-l border-[#1E293B] h-full p-5 overflow-y-auto space-y-4" onClick={(e) => e.stopPropagation()}>
-                        <div className="flex items-center justify-between gap-2">
-                            <h3 className="text-sm font-semibold text-white">{selectedIncident.title}</h3>
-                            <button onClick={() => setSelectedIncident(null)} className="text-slate-400 hover:text-white"><X className="w-5 h-5" /></button>
-                        </div>
-                        <div className="flex items-center gap-2">
-                            <SeverityBadge level={selectedIncident.severity} />
-                            <SeverityBadge level={selectedIncident.status} />
-                        </div>
-                        <p className="text-xs text-slate-300 whitespace-pre-wrap">{selectedIncident.description}</p>
-
-                        {canManageIncidents && (
-                            <div className="pt-3 border-t border-[#1E293B] space-y-2">
-                                <div className="text-[11px] font-mono text-slate-400 uppercase">Transition Status</div>
-                                <div className="flex flex-wrap gap-2">
-                                    {(INCIDENT_TRANSITIONS[selectedIncident.status] || []).map((next) => (
-                                        <button key={next} onClick={() => handleIncidentTransition(selectedIncident.id, next)} className="px-3 py-1.5 rounded-lg bg-[#111827] border border-[#1E293B] hover:border-cyan-500/40 text-xs text-cyan-400 capitalize cursor-pointer">
-                                            Move to {next}
-                                        </button>
-                                    ))}
-                                </div>
-                            </div>
-                        )}
-
-                        <div className="pt-3 border-t border-[#1E293B] space-y-3">
-                            <div className="text-[11px] font-mono text-slate-400 uppercase">Investigation Notes ({selectedIncident.notes?.length ?? 0})</div>
-                            <div className="space-y-2">
-                                {(selectedIncident.notes || []).map((n) => (
-                                    <div key={n.id} className="p-3 rounded-lg bg-[#060A12] border border-[#1E293B] text-xs space-y-1">
-                                        <div className="text-slate-200 whitespace-pre-wrap">{n.content}</div>
-                                        <div className="text-[10px] font-mono text-slate-500">{formatDate(n.created_at)}</div>
-                                    </div>
-                                ))}
-                            </div>
-                            <form onSubmit={handleAddIncidentNote} className="flex gap-2">
-                                <input value={noteInput} onChange={(e) => setNoteInput(e.target.value)} placeholder="Add investigation note..." className="flex-1 px-3 py-2 rounded-lg bg-[#060A12] border border-[#1E293B] text-xs text-white focus:outline-none focus:border-cyan-500" />
-                                <button type="submit" className="px-3.5 py-2 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-[#060A12] text-xs font-semibold cursor-pointer">Add</button>
-                            </form>
-                        </div>
                     </div>
                 </div>
             )}

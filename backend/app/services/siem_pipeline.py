@@ -341,15 +341,16 @@ def change_alert_status(db: Session, ctx: TenantContext, alert_id, to: SiemAlert
 
 
 def alert_to_incident(db: Session, ctx: TenantContext, alert_id):
-    from app.models.incident import Incident, IncidentSeverity
+    from app.models.incident import IncidentSeverity
+    from app.services.incident_service import new_incident
 
     alert = get_owned_or_404(db, SiemAlert, alert_id, ctx, "Alert")
     if alert.incident_id:
         raise HTTPException(status.HTTP_409_CONFLICT, "This alert is already linked to an incident.")
     sev = alert.severity if alert.severity in ("low", "medium", "high", "critical") else "low"
     prefix = "[DEMO DATA] " if alert.is_demo else ""
-    incident = Incident(
-        created_by=ctx.user_id, organization_id=ctx.org_id, title=f"{prefix}{alert.title}"[:255],
+    incident = new_incident(
+        ctx, title=f"{prefix}{alert.title}"[:255],
         description=(f"Created from SIEM alert {alert.id} (rule {alert.rule_id}).\n\n{alert.description}\n\n"
                      f"Group: {alert.group_label}\nEvents: {alert.event_count}\n"
                      f"First seen: {alert.first_seen_at}\nLast seen: {alert.last_seen_at}"),
