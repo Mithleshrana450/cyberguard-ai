@@ -19,6 +19,7 @@ from app.models.network import (  # noqa: F401
 from app.models.assistant import ChatMessage, MessageRole  # noqa: F401
 from app.models.incident import (  # noqa: F401
     Incident,
+    IncidentAction,
     IncidentEvent,
     IncidentLink,
     IncidentNote,

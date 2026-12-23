@@ -48,6 +48,11 @@ alembic upgrade head       # applies h2a7c1e9d4b3 (idempotent column adds)
 - **Everyone is signed out once**, because old tokens in localStorage are discarded. Users sign in again.
 - Local development: `npm run dev` proxies `/api` to the backend. It uses `VITE_PROXY_TARGET`, or else your existing `VITE_API_URL`, or else `http://127.0.0.1:8000`. Open the app at `http://localhost:5173`.
 
+**Phase 4.9b migration `u6b2d8f5a3c1` (response actions):**
+- Creates `incident_actions` and adds `organizations.two_person_actions`, on for every organization. Existing rows are otherwise unchanged. Take a Neon snapshot first.
+- Downgrading deletes the record of response actions. Changes they made, such as revoked devices, stay.
+- No new environment variables, dependencies or permissions.
+
 **Phase 4.9a migration `t5a1c7e4f9b2` (incident response):**
 - `incidents.status` changes from a PostgreSQL enum to text with a check. Existing incidents keep their status and notes, have no due date, and their timeline starts with the first change after the update.
 - Adds six columns to `incidents` and creates `incident_tasks`, `incident_events`, `incident_links` and `incident_playbooks`.

@@ -163,3 +163,36 @@ class IncidentPlaybook(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=_utcnow, onupdate=_utcnow
     )
+
+
+class ActionStatus(str, enum.Enum):
+    PENDING = "pending"  # waits for approval
+    APPROVED = "approved"  # manual actions only: a person still has to do it
+    DONE = "done"
+    REJECTED = "rejected"
+    CANCELLED = "cancelled"  # withdrawn, or approved but not done
+
+
+class IncidentAction(Base):
+    """A response action someone asked for (Phase 4.9b). Nothing runs before a person approves it."""
+
+    __tablename__ = "incident_actions"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    organization_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("organizations.id"), nullable=False)
+    incident_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("incidents.id"), nullable=False, index=True)
+    kind: Mapped[str] = mapped_column(String(32), nullable=False)
+    target_id: Mapped[uuid.UUID | None] = mapped_column(nullable=True)
+    target: Mapped[str] = mapped_column(Text, nullable=False)  # name when asked; the value for indicators
+    reason: Mapped[str] = mapped_column(Text, nullable=False)
+    status: Mapped[ActionStatus] = mapped_column(
+        Enum(ActionStatus, native_enum=False, length=16, values_callable=lambda e: [x.value for x in e]),
+        nullable=False, default=ActionStatus.PENDING,
+    )
+    requested_by: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"), nullable=False)
+    requested_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_utcnow)
+    decided_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    finished_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    result: Mapped[str] = mapped_column(Text, nullable=False, default="")  # outcome or reason for refusing

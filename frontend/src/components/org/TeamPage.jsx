@@ -394,6 +394,17 @@ export default function TeamPage({ org, currentUserId, can, onOrgChanged, onLeft
                         <div className="text-[11px] text-slate-500">Plan: <span className="text-slate-300">{org.organization.plan}</span> · ID: <span className="font-mono">{org.organization.id}</span></div>
                         {canManageOrg && <button type="submit" className={btn}>Save changes</button>}
                     </form>
+                    <div className={`${card} p-4 space-y-2`}>
+                        <label className="flex items-center gap-2 text-xs text-white">
+                            <input type="checkbox" checked={org.organization.two_person_actions} disabled={myRole !== 'owner'} onChange={(e) => {
+                                const on = e.target.checked;
+                                if (!on && !window.confirm('Turn off the two-person rule? People who can approve response actions will be able to approve their own requests.')) return;
+                                run(async () => { await updateCurrentOrganization({ two_person_actions: on }); await onOrgChanged(); }, `Two-person rule turned ${on ? 'on' : 'off'}`);
+                            }} />
+                            Two-person rule for response actions
+                        </label>
+                        <p className="text-[11px] text-slate-500">When on, nobody can approve their own request, for example to suspend a member or revoke a device. Only an owner can change this, and the audit log records it.</p>
+                    </div>
                     {canManageOrg && org.organization.onboarding_completed && (
                         <button onClick={() => run(async () => { await updateCurrentOrganization({ onboarding_completed: false }); sessionStorage.removeItem('cg_onboarding_hidden'); await onOrgChanged(); }, 'Setup guide reopened on Overview')} className="px-3 py-2 rounded-lg border border-[#1E293B] text-xs text-slate-300 hover:text-white cursor-pointer">Reopen setup guide</button>
                     )}

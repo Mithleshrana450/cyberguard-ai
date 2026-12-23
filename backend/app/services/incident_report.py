@@ -23,11 +23,15 @@ ACTIONS = {
     "task_reopened": "Task reopened", "task_assigned": "Task assigned", "playbook_added": "Playbook added",
     "link_added": "Link added", "link_removed": "Link removed", "close_requested": "Closing requested",
     "close_rejected": "Closing rejected", "close_withdrawn": "Closing request withdrawn", "closed": "Closed",
-    "reopened": "Reopened",
+    "reopened": "Reopened", "action_requested": "Response action requested",
+    "action_approved": "Response action approved", "action_done": "Response action done",
+    "action_failed": "Response action failed", "action_rejected": "Response action rejected",
+    "action_withdrawn": "Response action withdrawn", "action_not_done": "Response action not done",
 }
 
 
-def build_incident_report(org_name: str, exported_by: str, inc: dict, link_kinds: dict[str, str]) -> bytes:
+def build_incident_report(org_name: str, exported_by: str, inc: dict, link_kinds: dict[str, str],
+                          action_labels: dict[str, str]) -> bytes:
     out: list = [
         Paragraph(_t(inc["title"]), _TITLE_STYLE),
         Paragraph(_t(f"Incident report | {org_name} | Exported by {exported_by} | "
@@ -56,6 +60,18 @@ def build_incident_report(org_name: str, exported_by: str, inc: dict, link_kinds
         out.append(Paragraph(line, _BODY))
     if not inc["tasks"]:
         out.append(Paragraph("None.", _BODY))
+
+    if inc["actions"]:
+        out.append(Paragraph(f"Response actions ({len(inc['actions'])})", _HEADING))
+    for a in reversed(inc["actions"]):
+        target = "(your role cannot see the target)" if a["target"] is None else a["target"]
+        line = (f"<b>[{a['status'].value}]</b> {_t(action_labels[a['kind']])}: {_t(target)}"
+                f"<br/>Requested {_t(_when(a['requested_at']))}, {_t(_person(a['requested_by']))}. {_t(a['reason'])}")
+        if a["decided_by"]:
+            line += f"<br/>Decided {_t(_when(a['decided_at']))}, {_t(_person(a['decided_by']))}"
+        if a["result"]:
+            line += f"<br/>Result: {_t(a['result'])}"
+        out.append(Paragraph(line, _BODY))
 
     out.append(Paragraph("Linked records", _HEADING))
     for link in inc["links"]:
