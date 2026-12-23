@@ -15,7 +15,7 @@ The topology is unchanged: Vercel (frontend), Render (API), Neon (PostgreSQL), R
 | `CORS_ORIGINS` | `https://cyberguard-ai-steel.vercel.app` (plus any other real frontend origins) | The previous wildcard regex for `cyberguard-ai-*.vercel.app` is gone. |
 | `CORS_ORIGIN_REGEX` | empty, or a regex anchored to **your** Vercel team scope | Only if preview deployments must call the API. |
 | `DATABASE_URL` | Neon URL **with `?sslmode=require`** | Encryption in transit. |
-| `REDIS_URL` | a real Redis URL | Rate limits and OTP throttles degrade to per-instance memory if Redis is unreachable. `/api/v1/ready` reports `degraded_in_memory_fallback` in that case. |
+| `REDIS_URL` | a real Redis URL | Rate limits and OTP throttles degrade to per-instance memory if Redis is unreachable. `/api/v1/ready` asks Redis on every call and reports `ok`, `degraded_in_memory_fallback` (cannot connect) or `in_memory` (`REDIS_URL` empty or `memory://`). The client reconnects by itself. |
 | `ALLOW_SERVER_SIDE_NETWORK_SCAN` | leave unset (`false`) | Network sweeps from Render would probe Render's network, not yours. |
 | `ACCESS_TOKEN_EXPIRE_MINUTES` | `15` (default) | Shorter window for stolen access tokens. |
 | `CRON_SECRET` | random, ≥ 24 chars | **Phase 4.1.** Enables `POST /api/v1/internal/cron/tick` (scheduled scans, CISA KEV sync, job cleanup). Unset = endpoint disabled (404). |

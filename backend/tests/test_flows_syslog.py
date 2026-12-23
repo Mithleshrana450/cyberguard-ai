@@ -142,7 +142,9 @@ def test_sources_validation_config_and_ports(client):
 # ---------------------------------------------------------------- syslog
 
 def _ufw(src, dst, dport, word="BLOCK"):
-    return f"<4>Dec 22 10:15:01 fw kernel: [UFW {word}] IN=eth0 OUT= SRC={src} DST={dst} PROTO=TCP SPT=40000 DPT={dport}"
+    # Current time: the log views only show recent events.
+    stamp = datetime.now(timezone.utc).strftime("%b %d %H:%M:%S")
+    return f"<4>{stamp} fw kernel: [UFW {word}] IN=eth0 OUT= SRC={src} DST={dst} PROTO=TCP SPT=40000 DPT={dport}"
 
 
 def test_syslog_ingest_sender_checks_and_port_scans(client):
