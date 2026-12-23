@@ -165,13 +165,24 @@ Detection: the SIEM rule `endpoint_offline` (type `system`, medium severity) rai
 | GET | `/forensics/analyses/{id}` | auth | Own records. |
 | POST | `/forensics/analyses/{id}/verify` | auth | Re-upload to compare SHA-256. |
 
-## Phishing
+## Phishing (Phase 4.7)
 
 | Method | Path | Access | Notes |
 |---|---|---|---|
-| POST | `/phishing/analyze-url` | auth | Lexical heuristics; the URL is **not fetched**. |
-| POST | `/phishing/analyze-email` | auth | Raw email text heuristics. |
-| GET | `/phishing/history?limit=1..200` | auth | Own analyses. |
+| POST | `/phishing/analyze-url` | `phishing:analyze` | `{url, follow_links=false}`. Defanged links (`hxxp://`, `[.]`) are accepted. |
+| POST | `/phishing/analyze-email` | `phishing:analyze` | `{raw_email, follow_links=false}`. Pasted message source, up to 1 MB. |
+| POST | `/phishing/analyze-file` | `phishing:analyze` | Multipart `file` (`.eml`, up to 10 MB) and `follow_links`. Outlook `.msg` returns 422. |
+| GET | `/phishing/history?limit=1..200` | `phishing:read` | The organization's analyses, without `details`. |
+| GET | `/phishing/analyses/{id}` | `phishing:read` | One analysis with `details`. Another organization's analysis returns 404. |
+
+The three analyze routes share a limit of 30 per 5 minutes. `details` is null for analyses made before Phase 4.7.
+
+- **Authentication:** `spf`, `dkim` and `dmarc` are the results the receiving mail server wrote in the top `Authentication-Results` header (or `Received-SPF`). A sender can forge headers, so a reported pass never lowers the score. SPF cannot be re-evaluated after delivery. `dkim_check` is our own signature verification using the signer's DNS key: `pass`, `fail`, `none`, or `unknown` (key no longer published, DNS unavailable). A failure is only scored for uploaded files, because pasted text is often altered. `policy` is what the sender's domain publishes now.
+- **Lookalike domains:** compared with the organization's **verified** assets and ten well-known brands. Uses a built-in list of country endings and hosting platforms, not the full Public Suffix List.
+- **Links:** not requested unless `follow_links` is true. Then up to 5 links and 6 requests per link are followed; every hop must be a public address on port 80, 443, 8080 or 8443, and only the status, `Location` and certificate are read. Audited as `phishing.links_followed`.
+- **Attachments:** size, SHA-256, real type from the first bytes, macro and archive flags, and names inside ZIP files. Never extracted, executed or stored.
+- **Indicators:** matched against the organization's own indicator store. No outside reputation service is called.
+- **Stored:** headers shown in the result, links, attachment metadata and findings. The message body and the file are not stored. Pasted text without a sender keeps its first 320 characters as the preview.
 
 ## Network (Phase 4.6a)
 

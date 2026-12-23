@@ -1,4 +1,5 @@
 import enum
+import json
 import uuid
 from datetime import datetime, timezone
 
@@ -39,7 +40,14 @@ class PhishingAnalysis(Base):
         Enum(RiskLevel, values_callable=lambda e: [x.value for x in e]), nullable=False
     )
     findings_json: Mapped[str] = mapped_column(Text, nullable=False)
+    # Authentication, links and attachment metadata. Null for analyses before Phase 4.7.
+    # Deferred: lists do not load it.
+    details_json: Mapped[str | None] = mapped_column(Text, nullable=True, deferred=True)
     ai_explanation: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), index=True
     )
+
+    @property
+    def details(self) -> dict | None:
+        return json.loads(self.details_json) if self.details_json else None

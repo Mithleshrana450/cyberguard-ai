@@ -9,11 +9,11 @@ from starlette.responses import JSONResponse, Response
 
 logger = logging.getLogger(__name__)
 
-# Upload endpoints (forensics) enforce their own 25 MB streaming cap; this is a
+# Upload endpoints enforce their own caps (forensics 25 MB, phishing email files 10 MB); this is a
 # coarse guard against oversized JSON bodies on every other route.
 DEFAULT_MAX_BODY_BYTES = 1 * 1024 * 1024
 UPLOAD_MAX_BODY_BYTES = 26 * 1024 * 1024
-_UPLOAD_PATH_PREFIXES = ("/api/v1/forensics/",)
+_UPLOAD_PATH_PREFIXES = ("/api/v1/forensics/", "/api/v1/phishing/analyze-file")
 
 _DOCS_PATHS = ("/api/docs", "/api/redoc", "/api/openapi.json")
 

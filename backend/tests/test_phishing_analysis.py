@@ -1,5 +1,5 @@
+from app.services.email_analysis import email_findings, parse_email
 from app.services.phishing_analysis import (
-    analyze_email,
     analyze_url,
     compute_risk_score,
     risk_level_from_score,
@@ -60,7 +60,7 @@ def test_analyze_email_flags_reply_to_mismatch():
         "Subject: Account Notice\n\n"
         "Please review your account."
     )
-    findings, _ = analyze_email(raw_email)
+    findings = email_findings(parse_email(raw_email))
     titles = [f.title for f in findings]
     assert "Reply-To domain does not match From domain" in titles
 
@@ -72,7 +72,7 @@ def test_analyze_email_no_flag_when_reply_to_matches():
         "Subject: Account Notice\n\n"
         "Please review your account."
     )
-    findings, _ = analyze_email(raw_email)
+    findings = email_findings(parse_email(raw_email))
     titles = [f.title for f in findings]
     assert "Reply-To domain does not match From domain" not in titles
 
@@ -83,7 +83,7 @@ def test_analyze_email_flags_urgency_language():
         "Subject: Urgent\n\n"
         "Your account will be closed. Verify your account immediately to avoid suspension."
     )
-    findings, _ = analyze_email(raw_email)
+    findings = email_findings(parse_email(raw_email))
     titles = [f.title for f in findings]
     assert "Body contains urgency/pressure language" in titles
 
@@ -93,7 +93,7 @@ def test_analyze_email_extracts_urls_from_body():
         "From: a@example.com\nSubject: Hi\n\n"
         "Please visit http://192.168.1.1/confirm to continue."
     )
-    _, urls = analyze_email(raw_email)
+    urls = [link.url for link in parse_email(raw_email).links]
     assert "http://192.168.1.1/confirm" in urls
 
 

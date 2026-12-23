@@ -48,6 +48,11 @@ alembic upgrade head       # applies h2a7c1e9d4b3 (idempotent column adds)
 - **Everyone is signed out once**, because old tokens in localStorage are discarded. Users sign in again.
 - Local development: `npm run dev` proxies `/api` to the backend. It uses `VITE_PROXY_TARGET`, or else your existing `VITE_API_URL`, or else `http://127.0.0.1:8000`. Open the app at `http://localhost:5173`.
 
+**Phase 4.7 migration `r3e8a2c9d4f7` (phishing details):**
+- Adds one nullable column, `phishing_analyses.details_json`. Existing analyses are unchanged. Rolling back drops the stored details.
+- No new environment variables. New Python dependency: `dkimpy`.
+- The API now makes DNS lookups for sender domains, and requests links only when a user turns on "Follow redirects".
+
 **Phase 4.6b migration `q2d7f1b8c3e6` (firewall syslog and NetFlow/IPFIX through collectors):**
 - Adds `endpoint_devices.collector_syslog_port` (default 5514) and `collector_flow_port` (default 2055), and nullable `siem_events.dst_port` and `siem_events.protocol`. Creates `network_telemetry_sources`, `network_flow_buckets` and `network_flow_records`. Existing rows are unchanged. Tested upgrade → downgrade → upgrade on PostgreSQL 16 and SQLite. Downgrade drops the new tables (registered sources and flow history are lost) and the new columns; firewall lines already stored stay as SIEM events. Take a Neon snapshot first.
 - **No new environment variables, and nothing to open on Render.** Firewalls and routers send to a collector agent inside the customer's network; the collector forwards over its existing outbound HTTPS connection.
@@ -96,6 +101,8 @@ alembic upgrade head       # applies h2a7c1e9d4b3 (idempotent column adds)
   1. On Render, set `CRON_SECRET` to a random value of at least 24 characters (`openssl rand -hex 32`).
   2. On GitHub → repository → Settings → Secrets and variables → Actions, add `CYBERGUARD_CRON_URL` = `https://cyberguard-ai-mtey.onrender.com/api/v1/internal/cron/tick` and `CYBERGUARD_CRON_SECRET` = the same value.
   3. The workflow `.github/workflows/cron-tick.yml` then calls it hourly (Actions → "Scheduled maintenance" → Run workflow to test it now). Without these secrets everything else works; schedules just never run.
+  - The workflow retries temporary errors (no answer, 408, 429, 5xx) every 30 seconds for about 10 minutes, because a sleeping Render free instance can refuse requests while it wakes. A wrong secret or a missing `CRON_SECRET` on Render fails at once.
+  - **GitHub does not guarantee the schedule:** hourly runs are often delayed or skipped. If scheduled scans and offline alerts must run on time, have an external scheduler (e.g. cron-job.org) send `POST` to the same URL with the header `X-Cron-Secret: <CRON_SECRET>`; extra calls are safe. The secret is then stored with that service, so use a value you can rotate.
   - Each tick wakes the free Render instance for about 15 minutes, roughly 360 instance hours per month. That fits Render's 750 free hours for one service.
 - Background jobs run in the web service (`JOB_WORKERS=2` threads). If Render restarts mid-scan, the job is marked failed ("Interrupted") at startup; run it again.
 

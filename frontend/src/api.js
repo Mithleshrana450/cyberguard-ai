@@ -431,16 +431,23 @@ export const verifyForensicsFile = (recordId, file) => {
     return apiRequest(`/api/v1/forensics/analyses/${recordId}/verify`, { method: 'POST', body: formData });
 };
 
-export const analyzePhishingUrl = (url) =>
+export const analyzePhishingUrl = (url, followLinks = false) =>
     apiRequest('/api/v1/phishing/analyze-url', {
         method: 'POST',
-        body: JSON.stringify({ url }),
+        body: JSON.stringify({ url, follow_links: followLinks }),
     });
-export const analyzePhishingEmail = (rawEmail) =>
+export const analyzePhishingEmail = (rawEmail, followLinks = false) =>
     apiRequest('/api/v1/phishing/analyze-email', {
         method: 'POST',
-        body: JSON.stringify({ raw_email: rawEmail }),
+        body: JSON.stringify({ raw_email: rawEmail, follow_links: followLinks }),
     });
+export const analyzePhishingFile = (file, followLinks = false) => {
+    const formData = new FormData();
+    formData.append('file', file);
+    formData.append('follow_links', String(followLinks));
+    return apiRequest('/api/v1/phishing/analyze-file', { method: 'POST', body: formData });
+};
+export const getPhishingAnalysis = (id) => apiRequest(`/api/v1/phishing/analyses/${encodeURIComponent(id)}`);
 export const getPhishingHistory = (limit = 50) => apiRequest(`/api/v1/phishing/history?limit=${limit}`);
 
 // Network monitoring. Discovery runs on a collector (an enrolled agent in your network).

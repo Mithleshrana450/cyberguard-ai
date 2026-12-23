@@ -5,69 +5,81 @@ This is what makes it possible to unit test "does this correctly flag an
 IP-address URL as suspicious" without ever making an HTTP request.
 """
 
-import re
 from dataclasses import dataclass
-from difflib import SequenceMatcher
-from email import message_from_string
-from email.message import Message
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, urlsplit
 
-# A small set of frequently-impersonated brands, used only for a coarse
-# typosquatting check (not exhaustive - a real product would use a much
-# larger, maintained list, but this demonstrates the technique clearly).
-COMMONLY_SPOOFED_DOMAINS = [
-    "paypal.com", "google.com", "microsoft.com", "apple.com", "amazon.com",
-    "facebook.com", "bankofamerica.com", "chase.com", "netflix.com", "dropbox.com",
-]
+from app.services.lookalike import display_host, find_lookalike, is_ip, normalize_host
 
 KNOWN_URL_SHORTENERS = {
     "bit.ly", "tinyurl.com", "goo.gl", "t.co", "ow.ly", "is.gd", "buff.ly", "rebrand.ly",
 }
-
-URGENCY_PHRASES = [
-    "verify your account", "account suspended", "act now", "click here immediately",
-    "confirm your identity", "unusual activity", "your account will be closed",
-    "urgent action required", "limited time", "verify immediately",
-]
-
-URL_REGEX = re.compile(r"https?://[^\s<>\"']+")
-
 
 @dataclass
 class Finding:
     severity: str  # "critical" | "high" | "medium" | "low"
     title: str
     description: str
+    category: str = "link"  # sender | authentication | link | attachment | content | intel
 
 
-def _is_ip_address(host: str) -> bool:
-    return bool(re.fullmatch(r"(\d{1,3}\.){3}\d{1,3}", host or ""))
+def split_url(url: str):
+    """urlsplit that returns None instead of raising on malformed URLs."""
+    try:
+        parts = urlsplit(url.strip())
+        return parts if parts.hostname else None
+    except ValueError:
+        return None
 
 
-def _closest_spoofed_domain(domain: str) -> tuple[str, float] | None:
-    """
-    Returns (brand_domain, similarity_ratio) for the closest match above a
-    suspicious-but-not-identical threshold - close enough to fool a skim
-    read, but not an exact match (an exact match isn't spoofing).
-    """
-    best_match, best_ratio = None, 0.0
-    for brand in COMMONLY_SPOOFED_DOMAINS:
-        if domain == brand:
-            continue  # exact match to a real brand domain - not spoofing
-        ratio = SequenceMatcher(None, domain, brand).ratio()
-        if ratio > best_ratio:
-            best_match, best_ratio = brand, ratio
-    if best_match and best_ratio >= 0.85:
-        return best_match, best_ratio
-    return None
+def url_host(url: str) -> str:
+    parts = split_url(url)
+    return normalize_host(parts.hostname) if parts else ""
 
 
-def analyze_url(url: str) -> list[Finding]:
+def unwrap_url(url: str) -> tuple[str, str | None]:
+    """(real destination, wrapper name) for links rewritten by a mail filter or search redirect."""
+    parts = split_url(url)
+    if not parts:
+        return url, None
+    host = parts.hostname.lower()
+    key, name = None, None
+    if host.endswith(".safelinks.protection.outlook.com"):
+        key, name = "url", "Microsoft Safe Links"
+    elif host in ("www.google.com", "google.com") and parts.path == "/url":
+        key, name = ("q" if "q=" in parts.query else "url"), "Google redirect"
+    if key:
+        target = parse_qs(parts.query).get(key, [""])[0]
+        if target.lower().startswith(("http://", "https://")):
+            return target, name
+    return url, None
+
+
+def lookalike_finding(host: str, own_domains=(), subject: str = "Domain", category: str = "link") -> Finding | None:
+    match = find_lookalike(host, own_domains)
+    if match is None:
+        return None
+    shown = display_host(host)
+    name = f"'{shown}'" + (f" (written {host})" if shown != host else "")
+    if match.own:
+        severity = "critical" if match.kind in ("characters", "typo") else "high"
+        return Finding(severity, f"{subject} imitates your organization's domain",
+                       f"{name} is not yours but resembles your verified domain '{match.target}': "
+                       f"{match.explanation}.", category)
+    severity = "medium" if match.kind == "embedded" else "critical"
+    return Finding(severity, f"{subject} closely resembles a well-known brand",
+                   f"{name} resembles '{match.target}' but is not that domain: {match.explanation}.", category)
+
+
+def analyze_url(url: str, own_domains=()) -> list[Finding]:
+    """Checks the text of a URL only; nothing is requested."""
     findings: list[Finding] = []
-    parsed = urlparse(url)
-    host = (parsed.hostname or "").lower()
+    parts = split_url(url)
+    if parts is None:
+        return [Finding("low", "Link could not be read",
+                        "The address is malformed, so its destination could not be checked.")]
+    host = normalize_host(parts.hostname)
 
-    if _is_ip_address(host):
+    if is_ip(host):
         findings.append(
             Finding(
                 "high",
@@ -78,14 +90,13 @@ def analyze_url(url: str) -> list[Finding]:
             )
         )
 
-    if "@" in url.split("://", 1)[-1]:
+    if "@" in parts.netloc:
         findings.append(
             Finding(
                 "critical",
                 "URL contains an '@' symbol trick",
-                "Everything before an '@' in a URL is ignored by the browser for navigation "
-                "purposes - this can make a link visually appear to go to a trusted site while "
-                "actually navigating somewhere else entirely.",
+                "Everything before the '@' is ignored by the browser, so the link can look like it goes to a "
+                f"trusted site. It actually goes to '{host}'.",
             )
         )
 
@@ -104,31 +115,22 @@ def analyze_url(url: str) -> list[Finding]:
             Finding(
                 "high",
                 "URL uses Punycode (possible homograph attack)",
-                "This domain uses Punycode encoding, which can be used to register domains that "
-                "visually resemble a trusted domain using look-alike characters from other alphabets.",
+                f"The browser may show this domain as '{display_host(host)}'. Letters from other alphabets can "
+                "make a domain look like one you trust.",
             )
         )
 
-    domain_parts = host.split(".")
-    registrable_domain = ".".join(domain_parts[-2:]) if len(domain_parts) >= 2 else host
-    spoofed = _closest_spoofed_domain(registrable_domain)
-    if spoofed:
-        brand, ratio = spoofed
-        findings.append(
-            Finding(
-                "critical",
-                "Domain closely resembles a well-known brand",
-                f"'{registrable_domain}' is suspiciously similar to '{brand}' "
-                f"({ratio:.0%} similarity) but is not the real domain - a classic typosquatting pattern.",
-            )
-        )
+    lookalike = lookalike_finding(host, own_domains)
+    if lookalike:
+        findings.append(lookalike)
 
-    if len(domain_parts) > 4:
+    segments = len(host.split("."))
+    if segments > 4 and not is_ip(host):
         findings.append(
             Finding(
                 "low",
                 "URL has an unusually high number of subdomains",
-                f"'{host}' has {len(domain_parts)} domain segments - excessive subdomains are "
+                f"'{host}' has {segments} domain segments - excessive subdomains are "
                 "sometimes used to bury the real destination or exploit lazy URL-preview parsing.",
             )
         )
@@ -136,49 +138,22 @@ def analyze_url(url: str) -> list[Finding]:
     return findings
 
 
-def analyze_email(raw_email: str) -> tuple[list[Finding], list[str]]:
-    """
-    Returns (findings, urls_found_in_body). The caller runs analyze_url()
-    on each extracted URL separately - keeping URL logic in ONE place
-    rather than duplicating it here.
-    """
-    findings: list[Finding] = []
-    msg: Message = message_from_string(raw_email)
-
-    from_header = msg.get("From", "")
-    reply_to_header = msg.get("Reply-To", "")
-
-    from_domain = from_header.split("@")[-1].strip(">").lower() if "@" in from_header else ""
-    reply_to_domain = reply_to_header.split("@")[-1].strip(">").lower() if "@" in reply_to_header else ""
-
-    if reply_to_domain and from_domain and reply_to_domain != from_domain:
-        findings.append(
-            Finding(
-                "high",
-                "Reply-To domain does not match From domain",
-                f"The visible sender domain ('{from_domain}') differs from where replies actually "
-                f"go ('{reply_to_domain}') - a common technique to receive responses to a "
-                "spoofed sender identity.",
-            )
-        )
-
-    body = msg.get_payload() if not msg.is_multipart() else str(msg.get_payload(0))
-    body_lower = (body or "").lower()
-
-    matched_phrases = [p for p in URGENCY_PHRASES if p in body_lower]
-    if matched_phrases:
-        findings.append(
-            Finding(
-                "medium",
-                "Body contains urgency/pressure language",
-                "Phrases designed to provoke quick, unconsidered action were found: "
-                + ", ".join(f"'{p}'" for p in matched_phrases[:3])
-                + ". Legitimate organizations rarely demand immediate action via email.",
-            )
-        )
-
-    urls_found = URL_REGEX.findall(body or "")
-    return findings, urls_found
+def merge_findings(findings: list[Finding]) -> list[Finding]:
+    """One entry per title, so ten similar links do not count as ten problems."""
+    merged: dict[str, Finding] = {}
+    extra: dict[str, int] = {}
+    order = {"critical": 0, "high": 1, "medium": 2, "low": 3}
+    for f in findings:
+        seen = merged.get(f.title)
+        if seen is None:
+            merged[f.title] = f
+        elif seen != f:
+            extra[f.title] = extra.get(f.title, 0) + 1
+            if order[f.severity] < order[seen.severity]:
+                merged[f.title] = f
+    out = [Finding(f.severity, f.title, f.description + (f" (+{extra[t]} more like this)" if t in extra else ""),
+                   f.category) for t, f in merged.items()]
+    return sorted(out, key=lambda f: order[f.severity])
 
 
 def compute_risk_score(findings: list[Finding]) -> int:
