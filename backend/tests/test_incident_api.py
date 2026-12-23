@@ -35,7 +35,7 @@ def test_viewer_can_create_incident(client):
     token = _get_viewer_token(client)
     response = _create_incident(client, token)
     assert response.status_code == 201
-    assert response.json()["status"] == "open"
+    assert response.json()["status"] == "new"
 
 
 def test_viewer_can_list_and_view_incidents(client):
@@ -47,7 +47,7 @@ def test_viewer_can_list_and_view_incidents(client):
     assert len(list_response.json()) == 1
 
 
-def test_viewer_can_add_notes(client):
+def test_owner_can_add_notes(client):
     token = _get_viewer_token(client)
     incident = _create_incident(client, token).json()
 
@@ -84,7 +84,8 @@ def test_admin_can_change_status_through_valid_workflow(client):
     r2 = client.patch(f"/api/v1/incidents/{incident['id']}", json={"status": "resolved"}, headers=headers)
     assert r2.status_code == 200
 
-    r3 = client.patch(f"/api/v1/incidents/{incident['id']}", json={"status": "closed"}, headers=headers)
+    r3 = client.post(f"/api/v1/incidents/{incident['id']}/close", headers=headers,
+                     json={"root_cause": "Weak password", "summary": "Reset", "lessons_learned": "Use MFA"})
     assert r3.status_code == 200
     assert r3.json()["closed_at"] is not None
 
@@ -107,7 +108,9 @@ def test_reopening_closed_incident_clears_closed_at(client):
     headers = {"Authorization": f"Bearer {admin_token}"}
 
     client.patch(f"/api/v1/incidents/{incident['id']}", json={"status": "resolved"}, headers=headers)
-    client.patch(f"/api/v1/incidents/{incident['id']}", json={"status": "closed"}, headers=headers)
+    closed = client.post(f"/api/v1/incidents/{incident['id']}/close", headers=headers,
+                         json={"root_cause": "Weak password", "summary": "Reset", "lessons_learned": "Use MFA"})
+    assert closed.json()["closed_at"] is not None
     reopened = client.patch(f"/api/v1/incidents/{incident['id']}", json={"status": "open"}, headers=headers)
 
     assert reopened.status_code == 200

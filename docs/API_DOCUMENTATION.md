@@ -33,7 +33,7 @@ This reference was generated from the running app's OpenAPI schema on branch `ph
 
 The same auth routes are also mounted at `/api/auth/*` for backward compatibility. They are not shown in the schema. The refresh cookie is scoped to `/api/v1/auth`, so cookie-based refresh/logout only works on the `/api/v1` paths.
 
-**Rate limits added in Phase 2b:** `POST /phishing/analyze-url` and `/phishing/analyze-email` 30 per 5 min (shared); `POST /incidents` 30 per 10 min; `PATCH /incidents/{id}` and `POST /incidents/{id}/notes` 120 per 10 min (shared); `POST /forensics/analyses/{id}/verify` 30 per 10 min.
+**Rate limits added in Phase 2b:** `POST /phishing/analyze-url` and `/phishing/analyze-email` 30 per 5 min (shared); `POST /incidents` 30 per 10 min; incident changes 120 per 10 min (shared); incident PDF 20 per 10 min; `POST /forensics/analyses/{id}/verify` 30 per 10 min.
 
 ## Dashboard & analytics
 
@@ -286,13 +286,34 @@ Firewalls send syslog, and routers/switches send NetFlow v5, v9 or IPFIX, to a *
 
 ## Incidents
 
-| Method | Path | Access | Notes |
+Phase 4.9a. All data is limited to the caller's organization. Every change is added to the incident's timeline and the audit log.
+
+Permissions: `incidents:read`, `incidents:create`, `incidents:comment` (roles that can manage, plus vulnerability manager), `incidents:manage` (owner, admin, SOC manager, security analyst, incident responder), `incidents:approve` (owner, admin, SOC manager).
+
+| Method | Path | Permission | Notes |
 |---|---|---|---|
-| POST | `/incidents` | auth | Any user can report an incident. |
-| GET | `/incidents?status_filter=&limit=1..200` | auth | **analyst+ see all. Viewers see only incidents they created.** `status_filter` is now validated against the enum. |
-| GET | `/incidents/{id}` | auth | Viewers get **404** for incidents they did not create. |
-| PATCH | `/incidents/{id}` | analyst+ | State machine enforced. `assigned_to` **must be an active analyst/admin** (400). |
-| POST | `/incidents/{id}/notes` | auth | Same visibility rule as GET. |
+| POST | `/incidents` | create, read | `{title, description, severity}`. Starts as `new`, due in 1/3/7/30 days for critical/high/medium/low. |
+| GET | `/incidents` | read | Filters: `status_filter`, `active`, `severity`, `assigned=me\|nobody`, `overdue`, `awaiting_approval`, `q`, `limit` (1 to 200), `offset`. |
+| GET | `/incidents/{id}` | read | Tasks, links, notes, timeline (newest 500 entries) and `next_statuses`. |
+| PATCH | `/incidents/{id}` | manage | `status`, `severity`, `assigned_to`, `due_at`. The last two accept null. The automatic due date follows the severity until someone sets one. |
+| POST | `/incidents/{id}/notes` | read, comment | Notes cannot be changed later. |
+| POST | `/incidents/{id}/close` | manage | `{root_cause, summary, lessons_learned?}`. See the closing rules below. |
+| POST | `/incidents/{id}/close/approve`, `/close/reject` | approve | Never the person who asked (403). Rejecting needs `{reason}`. |
+| POST | `/incidents/{id}/tasks` | manage | `{title, details?, assigned_to?}`. At most 200 tasks. |
+| PATCH | `/incidents/{id}/tasks/{task_id}` | manage | `status` (`open`, `done`, `skipped`), `assigned_to`. Skipping needs `skip_reason`. |
+| POST | `/incidents/{id}/playbook` | manage | `{playbook}`: a built-in key or an own playbook's ID. Copies its steps as tasks, once per incident. |
+| POST | `/incidents/{id}/links` | manage | `{kind, target_id}`; kinds: `alert`, `device`, `vulnerability`, `phishing`, `case`. Only records the caller may open (404). |
+| DELETE | `/incidents/{id}/links/{kind}/{target_id}` | manage | A link set on a forensic case is changed there (409). |
+| GET | `/incidents/{id}/report.pdf` | read, `reports:export` | |
+| GET | `/incidents/assignees`, `/incidents/link-options?kind=&q=` | manage | Choices for the page. |
+| GET | `/incidents/playbooks` | read | Built-in and own. |
+| POST, PUT, DELETE | `/incidents/playbooks[/{id}]` | approve | Own playbooks only; at most 50 with 50 steps each. |
+
+**Stages:** `new`, `open`, `investigating`, `contained`, `eradication`, `recovery`, `resolved`, `closed`. Active stages can be skipped or repeated. Only a resolved incident can be closed, and a closed one can only be reopened to `open`.
+
+**Closing** needs a root cause, a summary and no open tasks. High and critical incidents also need lessons learned. An incident that is, or ever was, critical also needs the approval of a second person; if nobody else in the organization can approve, it closes directly and the timeline says so. Changing the status or adding work withdraws a waiting request. Closed incidents are read-only.
+
+**Links** a reader may not open are only counted (`hidden_links`), never named.
 
 ## Reports
 

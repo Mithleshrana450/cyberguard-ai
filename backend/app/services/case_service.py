@@ -24,10 +24,12 @@ from app.core.tenancy import TenantContext, get_owned_or_404
 from app.models.forensics import (CaseStatus, CustodyEntry, ForensicCase, ForensicCaseMember, ForensicEvidence,
                                   ForensicNote, ForensicsRecord)
 from app.models.incident import Incident
-from app.models.organization import MemberStatus, Organization, OrganizationMember
+from app.models.organization import Organization
 from app.models.user import User
 from app.services import custody_log, forensics_analysis, plan_service
 from app.services.audit_log import record_audit_log
+from app.services.organization_service import members_with
+from app.services.organization_service import people as _people
 
 VIEW_LOG_INTERVAL = timedelta(hours=1)
 MAX_EVIDENCE_PER_CASE = 500
@@ -61,7 +63,7 @@ def _sees_all(ctx: TenantContext) -> bool:
     return ctx.has(P.FORENSICS_MANAGE) or ctx.has(P.AUDIT_READ)
 
 
-def _visible_case_ids(ctx: TenantContext):
+def visible_case_ids(ctx: TenantContext):
     """Subquery of the ids of the cases this user may open."""
     query = select(ForensicCase.id).where(ForensicCase.organization_id == ctx.org_id)
     if not _sees_all(ctx):
@@ -73,14 +75,14 @@ def _visible_case_ids(ctx: TenantContext):
 def visible_records(db: Session, ctx: TenantContext):
     """File records not in a case, or in a case this user may open."""
     hidden = select(ForensicEvidence.record_id).where(
-        ForensicEvidence.organization_id == ctx.org_id, ForensicEvidence.case_id.not_in(_visible_case_ids(ctx)))
+        ForensicEvidence.organization_id == ctx.org_id, ForensicEvidence.case_id.not_in(visible_case_ids(ctx)))
     return db.query(ForensicsRecord).filter(
         ForensicsRecord.organization_id == ctx.org_id, ForensicsRecord.id.not_in(hidden))
 
 
 def get_case(db: Session, ctx: TenantContext, case_id) -> ForensicCase:
     case = get_owned_or_404(db, ForensicCase, case_id, ctx, "Case")
-    if db.query(ForensicCase.id).filter(ForensicCase.id == case.id, ForensicCase.id.in_(_visible_case_ids(ctx))
+    if db.query(ForensicCase.id).filter(ForensicCase.id == case.id, ForensicCase.id.in_(visible_case_ids(ctx))
                                         ).first() is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Case not found.")
     return case
@@ -106,11 +108,7 @@ def _open_locked(db: Session, ctx: TenantContext, case_id, manage: bool = False)
 
 
 def _assignees(db: Session, ctx: TenantContext):
-    allowed = [role for role, perms in P.ROLE_PERMISSIONS.items() if P.FORENSICS_WRITE in perms]
-    return db.query(User, OrganizationMember.role).join(
-        OrganizationMember, OrganizationMember.user_id == User.id).filter(
-        OrganizationMember.organization_id == ctx.org_id, OrganizationMember.status == MemberStatus.ACTIVE,
-        OrganizationMember.role.in_(allowed), User.is_active.is_(True))
+    return members_with(db, ctx.org_id, P.FORENSICS_WRITE)
 
 
 def list_assignees(db: Session, ctx: TenantContext) -> list[dict]:
@@ -395,11 +393,6 @@ def add_note(db: Session, ctx: TenantContext, case_id, content: str, event_time:
 # reading
 # --------------------------------------------------------------------------
 
-def _people(db: Session, ids) -> dict:
-    return {u.id: {"user_id": u.id, "name": u.full_name, "email": u.email}
-            for u in db.query(User).filter(User.id.in_(set(ids)))}
-
-
 def _evidence_out(ev: ForensicEvidence, record: ForensicsRecord, people: dict) -> dict:
     return {"id": ev.id, "number": ev.number, "description": ev.description, "source": ev.source,
             "collected_by": ev.collected_by, "collected_at": ev.collected_at, "added_at": ev.added_at,
@@ -407,7 +400,7 @@ def _evidence_out(ev: ForensicEvidence, record: ForensicsRecord, people: dict) -
 
 
 def list_cases(db: Session, ctx: TenantContext, state: str | None, q: str | None, limit: int, offset: int) -> list[dict]:
-    query = db.query(ForensicCase).filter(ForensicCase.id.in_(_visible_case_ids(ctx)))
+    query = db.query(ForensicCase).filter(ForensicCase.id.in_(visible_case_ids(ctx)))
     if state == "active":
         query = query.filter(ForensicCase.status != CaseStatus.CLOSED)
     elif state:

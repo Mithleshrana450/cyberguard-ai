@@ -176,9 +176,14 @@ Not built (yet): syslog relay (needs a public TCP/UDP host), table partitioning 
 **Phase 4.6b ✅** live (PR #10): firewall syslog and NetFlow/IPFIX on the collector, feeding the SIEM and the Traffic view.
 **Phase 4.7 ✅** merged as PR #11: SPF/DKIM/DMARC evaluation, lookalike domains, link following, attachment metadata.
 
-**Phase 4.8a ✅** on branch `phase4/forensics`: investigations, evidence records, hash-chained custody log, case access rules, timeline, PDF case report.
-1. Merge `phase4/forensics` (migration `s4f9b3d1e6a8`; take a Neon snapshot first). No new environment variables or dependencies.
-2. **Phase 4.8b:** keep the original evidence files in a private S3-compatible bucket (needs the owner's bucket and keys).
+**Phase 4.8a ✅** live (PR #12): investigations, evidence records, hash-chained custody log, case access rules, timeline, PDF case report.
+
+**Phase 4.9a ✅** on branch `phase4/incidents`: eight stages, due dates, tasks, playbooks, timeline, links, closing with approval, PDF incident report.
+1. Merge `phase4/incidents` (migration `t5a1c7e4f9b2`; take a Neon snapshot first).
+2. **Phase 4.9b:** response actions that run only after a second person approves them.
+3. **Phase 4.8b:** keep the original evidence files in a private S3-compatible bucket (needs the owner's bucket and keys).
+
+**Not in 4.9a:** response actions (4.9b) and email or chat notifications (Phase 5).
 
 **Not in 4.8a:** storage of the original files, recording the log's last hash with an outside party, and metadata extraction beyond images.
 

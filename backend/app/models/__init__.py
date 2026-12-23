@@ -17,7 +17,16 @@ from app.models.network import (  # noqa: F401
     NetworkMonitorResult, NetworkScan, NetworkScanStatus, TelemetrySource,
 )
 from app.models.assistant import ChatMessage, MessageRole  # noqa: F401
-from app.models.incident import Incident, IncidentNote, IncidentStatus, IncidentSeverity  # noqa: F401
+from app.models.incident import (  # noqa: F401
+    Incident,
+    IncidentEvent,
+    IncidentLink,
+    IncidentNote,
+    IncidentPlaybook,
+    IncidentSeverity,
+    IncidentStatus,
+    IncidentTask,
+)
 from app.models.admin import AuditLog, PlatformSetting  # noqa: F401
 from app.models.organization import (  # noqa: F401
     Department, Invitation, MemberStatus, Organization, OrganizationMember, OrgRole, Team, TeamMember,
