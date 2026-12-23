@@ -161,9 +161,36 @@ Detection: the SIEM rule `endpoint_offline` (type `system`, medium severity) rai
 | Method | Path | Access | Notes |
 |---|---|---|---|
 | POST | `/forensics/analyze` | auth | multipart `file`, at most 25 MB (413). Hashes and metadata only; the file is not stored. |
-| GET | `/forensics/analyses?limit=1..200` | auth | Own records. |
-| GET | `/forensics/analyses/{id}` | auth | Own records. |
-| POST | `/forensics/analyses/{id}/verify` | auth | Re-upload to compare SHA-256. |
+| GET | `/forensics/analyses?limit=1..200` | `forensics:read` | The organization's records. A record that is evidence in a case is only visible to people who can open that case. |
+| GET | `/forensics/analyses/{id}` | `forensics:read` | Same visibility rule (404 otherwise). |
+| POST | `/forensics/analyses/{id}/verify` | `forensics:write` | Re-upload to compare SHA-256. Audited, or written to the custody log when the record is evidence. |
+
+### Cases and custody log (Phase 4.8a)
+
+All paths start with `/forensics/cases`. Changes return the updated case.
+
+| Method | Path | Notes |
+|---|---|---|
+| GET | `?status=active\|open\|on_hold\|closed&q=&limit=&offset=` | Cases the caller may open. `q` matches the title or case number. |
+| POST | `` | `{title, description?, lead_user_id?, incident_id?}`. Plan limit on open cases (Free 3, Pro 100) returns 402. |
+| GET | `/{id}` | Detail with members, evidence and the newest 500 timeline items. Writes `case.viewed` if the caller has no log entry in the past hour. |
+| PATCH | `/{id}` | Title, description, `status` (`open`, `on_hold`), lead, incident. Manager or lead. |
+| POST | `/{id}/close`, `/{id}/reopen` | `{summary}` / `{reason}`. Manager or lead. |
+| POST, DELETE | `/{id}/members`, `/{id}/members/{user_id}` | Manager or lead. The lead and people holding evidence cannot be removed. |
+| POST | `/{id}/evidence` | Multipart: `file` (25 MB), `source`, `collected_by`, `collected_at`, `description?`. An identical file in the same case returns 409. |
+| POST | `/{id}/evidence/existing` | `{record_id, source, collected_by, collected_at, description?}`. A record can be in one case only. |
+| GET | `/{id}/evidence/{evidence_id}` | Writes `evidence.viewed`. |
+| POST | `/{id}/evidence/{evidence_id}/verify` | Compares an uploaded copy; every result is logged. |
+| POST | `/{id}/evidence/{evidence_id}/transfer` | `{to_user_id, reason}`. By the custodian, the lead or a manager, to a case member. |
+| POST | `/{id}/notes` | `{content, event_time?}`. Cannot be edited or deleted. |
+| GET | `/{id}/custody`, `/{id}/custody/verify` | Log entries, and a full recomputation: `{ok, entries, head, problems}`. |
+| GET | `/{id}/report.pdf` | Also needs `reports:export`. Writes `report.exported`. |
+
+`GET /forensics/assignees` lists the members who can work on a case.
+
+- **Access:** case members, `forensics:manage` (owner, admin, SOC manager) and auditors (read-only). Everyone else gets 404. A closed case is read-only (409), but evidence can still be viewed, checked and exported.
+- **Custody log:** each entry holds the SHA-256 of its content and of the entry before it. The case row holds the entry count and last hash. Database triggers refuse UPDATE, DELETE and (PostgreSQL) TRUNCATE on the log and notes. Evidence details and notes are covered by a digest in their entry.
+- **What it proves:** tampering becomes visible. Someone who can rewrite the whole database could also rebuild the log, so keep exported reports: they hold the last hash outside the system. No claim of legal admissibility is made.
 
 ## Phishing (Phase 4.7)
 

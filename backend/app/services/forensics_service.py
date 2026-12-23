@@ -15,34 +15,27 @@ import json
 from fastapi import HTTPException, UploadFile, status
 from sqlalchemy.orm import Session
 
-from app.models.forensics import ForensicsRecord
+from app.core.tenancy import TenantContext
+from app.models.forensics import ForensicEvidence, ForensicsRecord
 from app.models.threat_intel import LookupType
+from app.services import case_service
 from app.services import forensics_analysis as fa
+from app.services.audit_log import record_audit_log
 
 MAX_UPLOAD_SIZE_BYTES = 25 * 1024 * 1024  # 25 MB
 
 
-async def _read_upload_safely(file: UploadFile) -> bytes:
-    """
-    Reads the upload while enforcing a hard size cap - without this, a
-    multi-gigabyte upload would be read entirely into memory before we
-    ever get a chance to reject it, a straightforward denial-of-service
-    vector for any file-upload endpoint.
-    """
-    chunks = []
-    total = 0
-    while True:
-        chunk = await file.read(1024 * 1024)  # 1 MB at a time
-        if not chunk:
-            break
-        total += len(chunk)
-        if total > MAX_UPLOAD_SIZE_BYTES:
-            raise HTTPException(
-                status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
-                f"File exceeds the {MAX_UPLOAD_SIZE_BYTES // (1024 * 1024)}MB upload limit.",
-            )
-        chunks.append(chunk)
-    return b"".join(chunks)
+def read_upload(file: UploadFile) -> bytes:
+    """Whole file, refusing (413) anything over the limit without reading further, and (422) empty files."""
+    data = file.file.read(MAX_UPLOAD_SIZE_BYTES + 1)
+    if len(data) > MAX_UPLOAD_SIZE_BYTES:
+        raise HTTPException(
+            status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            f"File exceeds the {MAX_UPLOAD_SIZE_BYTES // (1024 * 1024)}MB upload limit.",
+        )
+    if not data:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Uploaded file is empty.")
+    return data
 
 
 def _check_threat_intel(db: Session, redis_client, user_id, sha256_hash: str, organization_id=None):
@@ -62,20 +55,15 @@ def _check_threat_intel(db: Session, redis_client, user_id, sha256_hash: str, or
         return None
 
 
-async def analyze_upload(
-    db: Session, redis_client, user_id, file: UploadFile, organization_id=None
-) -> ForensicsRecord:
-    file_bytes = await _read_upload_safely(file)
-    if len(file_bytes) == 0:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Uploaded file is empty.")
-
-    result = fa.analyze_file(file.filename or "unknown", file_bytes)
-    threat_verdict = _check_threat_intel(db, redis_client, user_id, result.sha256_hash, organization_id=organization_id)
-
-    record = ForensicsRecord(
-        user_id=user_id,
-        organization_id=organization_id,
-        filename=file.filename or "unknown",
+def build_record(db: Session, redis_client, ctx: TenantContext, filename: str, data: bytes) -> ForensicsRecord:
+    """An unsaved record of the file's hashes and metadata."""
+    filename = filename.replace("\x00", "")[:512] or "unknown"
+    result = fa.analyze_file(filename, data)
+    verdict = _check_threat_intel(db, redis_client, ctx.user_id, result.sha256_hash, organization_id=ctx.org_id)
+    return ForensicsRecord(
+        user_id=ctx.user_id,
+        organization_id=ctx.org_id,
+        filename=filename,
         file_size_bytes=result.file_size_bytes,
         mime_type=result.mime_type,
         md5_hash=result.md5_hash,
@@ -83,29 +71,35 @@ async def analyze_upload(
         sha256_hash=result.sha256_hash,
         has_gps_data=result.has_gps_data,
         metadata_json=json.dumps(result.metadata),
-        threat_verdict=threat_verdict,
+        threat_verdict=verdict,
     )
+
+
+def analyze_upload(db: Session, redis_client, ctx: TenantContext, file: UploadFile) -> ForensicsRecord:
+    record = build_record(db, redis_client, ctx, file.filename or "unknown", read_upload(file))
     db.add(record)
+    record_audit_log(db, ctx.user_id, "forensics.file_analyzed", details=f"SHA-256 {record.sha256_hash}",
+                     organization_id=ctx.org_id, commit=False)
     db.commit()
     db.refresh(record)
     return record
 
 
-async def verify_integrity(db: Session, record_id, organization_id, file: UploadFile) -> dict:
-    record = (
-        db.query(ForensicsRecord)
-        .filter(ForensicsRecord.id == record_id, ForensicsRecord.organization_id == organization_id)
-        .first()
-    )
+def verify_integrity(db: Session, ctx: TenantContext, record_id, file: UploadFile) -> dict:
+    record = case_service.visible_records(db, ctx).filter(ForensicsRecord.id == record_id).first()
     if not record:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Forensics record not found.")
-
-    file_bytes = await _read_upload_safely(file)
-    new_hashes = fa.compute_hashes(file_bytes)
-
+    data = read_upload(file)
+    evidence = db.query(ForensicEvidence).filter(ForensicEvidence.record_id == record.id).first()
+    if evidence:  # a check of evidence belongs in its custody log
+        uploaded = case_service.check_evidence(db, ctx, evidence.case_id, evidence.id, data)["uploaded_sha256"]
+    else:
+        uploaded = fa.compute_hashes(data)["sha256"]
+        record_audit_log(db, ctx.user_id, "forensics.file_checked", organization_id=ctx.org_id,
+                         details=f"SHA-256 {record.sha256_hash}: {'match' if uploaded == record.sha256_hash else 'MISMATCH'}")
     return {
         "original_filename": record.filename,
         "original_sha256": record.sha256_hash,
-        "uploaded_sha256": new_hashes["sha256"],
-        "is_match": new_hashes["sha256"] == record.sha256_hash,
+        "uploaded_sha256": uploaded,
+        "is_match": uploaded == record.sha256_hash,
     }

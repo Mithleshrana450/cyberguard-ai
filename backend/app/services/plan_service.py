@@ -36,6 +36,7 @@ _LABELS = {
     "max_devices": ("enrolled endpoint devices", "devices"),
     "max_monitors": ("network monitors", "monitors"),
     "max_telemetry_sources": ("syslog and flow sources", "sources"),
+    "max_open_cases": ("open forensic cases", "open_cases"),
 }
 
 
@@ -121,6 +122,18 @@ def assert_can_add_telemetry_source(db: Session, org_id) -> None:
     assert_within(db, org_id, "max_telemetry_sources", count_telemetry_sources(db, org_id))
 
 
+def count_open_cases(db: Session, org_id) -> int:
+    from app.models.forensics import CaseStatus, ForensicCase
+
+    return db.query(func.count(ForensicCase.id)).filter(
+        ForensicCase.organization_id == org_id, ForensicCase.status != CaseStatus.CLOSED
+    ).scalar()
+
+
+def assert_can_open_case(db: Session, org_id) -> None:
+    assert_within(db, org_id, "max_open_cases", count_open_cases(db, org_id))
+
+
 def count_teams(db: Session, org_id) -> int:
     return db.query(func.count(Team.id)).filter(Team.organization_id == org_id).scalar()
 
@@ -150,6 +163,7 @@ def usage(db: Session, org_id) -> dict:
             "monitors": plan.max_monitors,
             "network_retention_days": plan.network_retention_days,
             "telemetry_sources": plan.max_telemetry_sources,
+            "open_cases": plan.max_open_cases,
         },
         "usage": {
             "scans_this_month": count_scans_this_month(db, org_id),
@@ -165,6 +179,7 @@ def usage(db: Session, org_id) -> dict:
             "devices": count_devices(db, org_id),
             "monitors": count_monitors(db, org_id),
             "telemetry_sources": count_telemetry_sources(db, org_id),
+            "open_cases": count_open_cases(db, org_id),
         },
         "period_start": _month_start(),
     }

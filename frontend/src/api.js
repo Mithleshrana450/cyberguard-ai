@@ -431,6 +431,38 @@ export const verifyForensicsFile = (recordId, file) => {
     return apiRequest(`/api/v1/forensics/analyses/${recordId}/verify`, { method: 'POST', body: formData });
 };
 
+// Investigations and custody log. Opening, checking and exporting add entries to the log.
+const casePath = (id, rest = '') => `/api/v1/forensics/cases/${encodeURIComponent(id)}${rest}`;
+const caseSend = (id, rest, body, method = 'POST') => apiRequest(casePath(id, rest), { method, body: JSON.stringify(body) });
+export const listForensicCases = (params = {}) => apiRequest(`/api/v1/forensics/cases?${siemQs(params)}`);
+export const listForensicAssignees = () => apiRequest('/api/v1/forensics/assignees');
+export const createForensicCase = (body) => apiRequest('/api/v1/forensics/cases', { method: 'POST', body: JSON.stringify(body) });
+export const getForensicCase = (id) => apiRequest(casePath(id));
+export const updateForensicCase = (id, body) => caseSend(id, '', body, 'PATCH');
+export const closeForensicCase = (id, summary) => caseSend(id, '/close', { summary });
+export const reopenForensicCase = (id, reason) => caseSend(id, '/reopen', { reason });
+export const addForensicMember = (id, userId) => caseSend(id, '/members', { user_id: userId });
+export const removeForensicMember = (id, userId) => apiRequest(casePath(id, `/members/${encodeURIComponent(userId)}`), { method: 'DELETE' });
+export const uploadForensicEvidence = (id, file, fields) => {
+    const formData = new FormData();
+    formData.append('file', file);
+    Object.entries(fields).forEach(([k, v]) => formData.append(k, v));
+    return apiRequest(casePath(id, '/evidence'), { method: 'POST', body: formData });
+};
+export const addExistingEvidence = (id, body) => caseSend(id, '/evidence/existing', body);
+export const viewForensicEvidence = (id, evidenceId) => apiRequest(casePath(id, `/evidence/${encodeURIComponent(evidenceId)}`));
+export const checkForensicEvidence = (id, evidenceId, file) => {
+    const formData = new FormData();
+    formData.append('file', file);
+    return apiRequest(casePath(id, `/evidence/${encodeURIComponent(evidenceId)}/verify`), { method: 'POST', body: formData });
+};
+export const transferForensicEvidence = (id, evidenceId, toUserId, reason) =>
+    caseSend(id, `/evidence/${encodeURIComponent(evidenceId)}/transfer`, { to_user_id: toUserId, reason });
+export const addForensicNote = (id, body) => caseSend(id, '/notes', body);
+export const getCustodyLog = (id, offset = 0, limit = 100) => apiRequest(casePath(id, `/custody?limit=${limit}&offset=${offset}`));
+export const verifyCustodyLog = (id) => apiRequest(casePath(id, '/custody/verify'));
+export const downloadCaseReport = (id, number) => apiDownload(casePath(id, '/report.pdf'), `case-${number}-report.pdf`);
+
 export const analyzePhishingUrl = (url, followLinks = false) =>
     apiRequest('/api/v1/phishing/analyze-url', {
         method: 'POST',

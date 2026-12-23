@@ -48,6 +48,11 @@ alembic upgrade head       # applies h2a7c1e9d4b3 (idempotent column adds)
 - **Everyone is signed out once**, because old tokens in localStorage are discarded. Users sign in again.
 - Local development: `npm run dev` proxies `/api` to the backend. It uses `VITE_PROXY_TARGET`, or else your existing `VITE_API_URL`, or else `http://127.0.0.1:8000`. Open the app at `http://localhost:5173`.
 
+**Phase 4.8a migration `s4f9b3d1e6a8` (forensic cases):**
+- Adds five `forensic_*` tables, one trigger function and triggers. Existing tables and rows are not changed.
+- `forensic_custody_log` and `forensic_notes` refuse UPDATE, DELETE and TRUNCATE. A database restore is not affected.
+- Downgrading deletes every case and custody log. Export the case reports first.
+
 **Phase 4.7 migration `r3e8a2c9d4f7` (phishing details):**
 - Adds one nullable column, `phishing_analyses.details_json`. Existing analyses are unchanged. Rolling back drops the stored details.
 - No new environment variables. New Python dependency: `dkimpy`.
