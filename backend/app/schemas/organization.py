@@ -180,6 +180,7 @@ class UsageLimits(BaseModel):
     monitors: int | None = None
     network_retention_days: int | None = None
     telemetry_sources: int | None = None
+    open_cases: int | None = None
 
 
 class UsageCounts(BaseModel):
@@ -195,6 +196,7 @@ class UsageCounts(BaseModel):
     iocs: int = 0
     devices: int = 0
     telemetry_sources: int = 0
+    open_cases: int = 0
     monitors: int = 0
 
 

@@ -174,8 +174,12 @@ Not built (yet): syslog relay (needs a public TCP/UDP host), table partitioning 
 **Phase 4.5 ✅** live (PR #8): endpoint monitoring (server) and the Python agent.
 **Phase 4.6a ✅** live (PR #9): collector mode, ICMP/TCP/SNMP monitors, discovery via collectors.
 **Phase 4.6b ✅** live (PR #10): firewall syslog and NetFlow/IPFIX on the collector, feeding the SIEM and the Traffic view.
-**Phase 4.7 ✅** on branch `phase4/phishing`: SPF/DKIM/DMARC evaluation, lookalike domains, link following, attachment metadata.
-1. Merge `phase4/phishing` (migration `r3e8a2c9d4f7`; take a Neon snapshot first). No new environment variables; one new dependency (`dkimpy`).
-2. **Phase 4.8:** forensics (investigations, hash-chained custody log, evidence permissions and report). Storing the evidence files needs an S3-compatible bucket.
+**Phase 4.7 ✅** merged as PR #11: SPF/DKIM/DMARC evaluation, lookalike domains, link following, attachment metadata.
+
+**Phase 4.8a ✅** on branch `phase4/forensics`: investigations, evidence records, hash-chained custody log, case access rules, timeline, PDF case report.
+1. Merge `phase4/forensics` (migration `s4f9b3d1e6a8`; take a Neon snapshot first). No new environment variables or dependencies.
+2. **Phase 4.8b:** keep the original evidence files in a private S3-compatible bucket (needs the owner's bucket and keys).
+
+**Not in 4.8a:** storage of the original files, recording the log's last hash with an outside party, and metadata extraction beyond images.
 
 **Not in 4.7:** Outlook `.msg` files, RAR/7z contents, ed25519 DKIM signatures (reported as `unknown`), QR codes in images, and separate analysis of a message attached to a forward.

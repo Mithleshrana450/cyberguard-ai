@@ -10,6 +10,7 @@ from app.core.tenancy import TenantContext, get_owned_or_404, require_perm
 from app.db.session import get_db
 from app.models.forensics import ForensicsRecord
 from app.schemas.forensics import ForensicsRecordResponse, IntegrityCheckResponse
+from app.services.case_service import visible_records
 from app.services.forensics_service import analyze_upload, verify_integrity
 
 router = APIRouter(prefix="/forensics", tags=["Digital Forensics"])
@@ -21,13 +22,13 @@ router = APIRouter(prefix="/forensics", tags=["Digital Forensics"])
     status_code=status.HTTP_201_CREATED,
     dependencies=[Depends(rate_limit("forensics_analyze", 20, 600))],
 )
-async def analyze_file(
+def analyze_file(
     file: UploadFile = File(...),
     db: Session = Depends(get_db),
     redis_client=Depends(get_redis),
     ctx: TenantContext = Depends(require_perm(FORENSICS_WRITE)),
 ):
-    return await analyze_upload(db, redis_client, ctx.user_id, file, organization_id=ctx.org_id)
+    return analyze_upload(db, redis_client, ctx, file)
 
 
 @router.get("/analyses", response_model=list[ForensicsRecordResponse])
@@ -37,8 +38,7 @@ def list_analyses(
     limit: int = Query(50, ge=1, le=200),
 ):
     return (
-        db.query(ForensicsRecord)
-        .filter(ForensicsRecord.organization_id == ctx.org_id)
+        visible_records(db, ctx)
         .order_by(ForensicsRecord.created_at.desc())
         .limit(limit)
         .all()
@@ -49,7 +49,10 @@ def list_analyses(
 def get_analysis(
     record_id: str, db: Session = Depends(get_db), ctx: TenantContext = Depends(require_perm(FORENSICS_READ))
 ):
-    return get_owned_or_404(db, ForensicsRecord, record_id, ctx, "Forensics record")
+    record = get_owned_or_404(db, ForensicsRecord, record_id, ctx, "Forensics record")
+    if visible_records(db, ctx).filter(ForensicsRecord.id == record.id).first() is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Forensics record not found.")
+    return record
 
 
 @router.post(
@@ -57,7 +60,7 @@ def get_analysis(
     response_model=IntegrityCheckResponse,
     dependencies=[Depends(rate_limit("forensics_verify", 30, 600))],
 )
-async def verify_file_integrity(
+def verify_file_integrity(
     record_id: str,
     file: UploadFile = File(...),
     db: Session = Depends(get_db),
@@ -68,4 +71,4 @@ async def verify_file_integrity(
     except ValueError:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Forensics record not found.")
 
-    return await verify_integrity(db, record_uuid, ctx.org_id, file)
+    return verify_integrity(db, ctx, record_uuid, file)

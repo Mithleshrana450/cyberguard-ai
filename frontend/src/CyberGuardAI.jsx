@@ -5,7 +5,7 @@ import {
     Search, Bell, ChevronLeft, ChevronRight, Menu, X, Lock, Eye, EyeOff,
     CheckCircle2, AlertCircle, Download, Copy, Check, Send, Trash2,
     Play, Pause, RefreshCw, ArrowUpRight, LogOut, Sparkles,
-    ChevronDown, ChevronUp, ShieldAlert, Upload, Plus, ShieldCheck, Building2, Server, Bug, CalendarClock
+    ChevronDown, ChevronUp, ShieldAlert, Plus, ShieldCheck, Building2, Server, Bug, CalendarClock
 } from 'lucide-react';
 import {
     loginUser,
@@ -30,9 +30,6 @@ import {
     getScan,
     listSiemEvents,
     listSiemAlerts,
-    analyzeForensicsFile,
-    listForensicsAnalyses,
-    verifyForensicsFile,
     sendAssistantChat,
     getAssistantHistory,
     clearAssistantHistory,
@@ -69,6 +66,7 @@ import ThreatIntelPage from './components/intel/ThreatIntelPage';
 import EndpointsPage from './components/endpoints/EndpointsPage';
 import NetworkPage from './components/network/NetworkPage';
 import PhishingPage from './components/phishing/PhishingPage';
+import ForensicsPage from './components/forensics/ForensicsPage';
 import OnboardingWizard from './components/onboarding/OnboardingWizard';
 import AdminPlansPanel from './components/org/AdminPlansPanel';
 
@@ -124,22 +122,6 @@ function formatDate(iso) {
         hour: '2-digit',
         minute: '2-digit',
     });
-}
-
-function formatBytes(bytes) {
-    if (bytes == null) return '—';
-    if (bytes < 1024) return `${bytes} B`;
-    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-    return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
-}
-
-function safeJsonParse(str, fallback) {
-    if (!str) return fallback;
-    try {
-        return JSON.parse(str);
-    } catch {
-        return fallback;
-    }
 }
 
 function parseMessageBlocks(content = '') {
@@ -1125,15 +1107,6 @@ export default function App() {
 
     // Threat Intel state
 
-    // Forensics state
-    const [forensicsRecords, setForensicsRecords] = useState([]);
-    const [selectedForensics, setSelectedForensics] = useState(null);
-    const [forensicsLoading, setForensicsLoading] = useState(false);
-    const [forensicsUploading, setForensicsUploading] = useState(false);
-    const [forensicsError, setForensicsError] = useState('');
-    const [verifyResult, setVerifyResult] = useState(null);
-    const forensicsInputRef = useRef(null);
-    const verifyInputRef = useRef(null);
 
 
     // AI Assistant state
@@ -1227,8 +1200,7 @@ export default function App() {
     const resetTenantState = useCallback(() => {
         setDashboardSummary(null); setOverviewAnalytics(null); setScans([]); setSelectedScan(null); setScanDiff(null); setSchedules([]); setScanJob(null);
         setSiemAlerts([]); setSiemEvents([]); setSelectedLog(null); setSiemLive(false);
-        setIocResult(null); setIocHistory([]); setForensicsRecords([]); setSelectedForensics(null);
-        setVerifyResult(null);
+        setIocResult(null); setIocHistory([]);
         setChatMessages([]); setIncidents([]); setSelectedIncident(null);
         setReportSummary(null); setAnalyticsData(null);
         setScanAssets([]); setScanAssetId(''); setScanUrl(''); setScanAuthorized(false);
@@ -1408,22 +1380,6 @@ export default function App() {
         }
     }, [canSiem]);
 
-    const loadForensics = useCallback(async () => {
-        setForensicsLoading(true);
-        setForensicsError('');
-        try {
-            const records = await listForensicsAnalyses(50);
-            setForensicsRecords(records);
-            if (records.length > 0) {
-                setSelectedForensics((prev) => prev || records[0]);
-            }
-        } catch (err) {
-            setForensicsError(err.message);
-        } finally {
-            setForensicsLoading(false);
-        }
-    }, []);
-
     const loadAssistant = useCallback(async () => {
         setChatLoading(true);
         setChatError('');
@@ -1519,7 +1475,6 @@ export default function App() {
             },
             scanner: loadScanner,
             siem: loadSiem,
-            forensics: loadForensics,
             'ai-assistant': loadAssistant,
             incidents: loadIncidents,
             reports: loadReports,
@@ -1537,7 +1492,6 @@ export default function App() {
         loadOverview,
         loadScanner,
         loadSiem,
-        loadForensics,
         loadAssistant,
         loadIncidents,
         loadReports,
@@ -1675,40 +1629,6 @@ export default function App() {
             showToast(err.message, 'error');
         } finally {
             setDownloadingReport('');
-        }
-    };
-
-    const handleForensicsUpload = async (e) => {
-        const file = e.target.files?.[0];
-        if (!file) return;
-        setForensicsUploading(true);
-        setForensicsError('');
-        setVerifyResult(null);
-        try {
-            const record = await analyzeForensicsFile(file);
-            setForensicsRecords((prev) => [record, ...prev]);
-            setSelectedForensics(record);
-            showToast(`Analyzed ${record.filename}`);
-        } catch (err) {
-            setForensicsError(err.message);
-        } finally {
-            setForensicsUploading(false);
-            e.target.value = '';
-        }
-    };
-
-    const handleVerifyUpload = async (e) => {
-        const file = e.target.files?.[0];
-        if (!file || !selectedForensics) return;
-        setForensicsError('');
-        try {
-            const res = await verifyForensicsFile(selectedForensics.id, file);
-            setVerifyResult(res);
-            showToast(res.is_match ? 'Integrity verified: SHA-256 matches' : 'Integrity mismatch detected!', res.is_match ? 'success' : 'warning');
-        } catch (err) {
-            setForensicsError(err.message);
-        } finally {
-            e.target.value = '';
         }
     };
 
@@ -1945,7 +1865,6 @@ export default function App() {
         }))
         .filter((group) => group.items.length > 0);
 
-    const parsedForensicsMeta = selectedForensics ? safeJsonParse(selectedForensics.metadata_json, {}) : {};
 
     return (
         <div className="min-h-screen bg-[#060A12] text-slate-100 flex overflow-x-clip font-sans">
@@ -2535,74 +2454,7 @@ export default function App() {
 
                     {/* DIGITAL FORENSICS */}
                     {orgCtx && can(NAV_PERMS['forensics']) && activeNav === 'forensics' && (
-                        <div className="space-y-6">
-                            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                                <div>
-                                    <h1 className="text-xl font-semibold text-white">Digital Forensics Workspace</h1>
-                                    <p className="text-xs text-slate-400">Upload files (max 25MB) for MD5/SHA-1/SHA-256 hashing, EXIF/GPS inspection, and integrity verification.</p>
-                                </div>
-                                <div>
-                                    <input ref={forensicsInputRef} type="file" className="hidden" onChange={handleForensicsUpload} />
-                                    <button onClick={() => forensicsInputRef.current?.click()} disabled={forensicsUploading} className="px-4 py-2 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-[#060A12] text-xs font-semibold flex items-center gap-2 cursor-pointer disabled:opacity-60">
-                                        {forensicsUploading ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Upload className="w-4 h-4" />}
-                                        {forensicsUploading ? 'Analyzing...' : 'Analyze File'}
-                                    </button>
-                                </div>
-                            </div>
-
-                            <PanelNotice message={forensicsError} />
-
-                            {forensicsLoading && forensicsRecords.length === 0 ? (
-                                <EmptyPanel text="Loading forensics records..." />
-                            ) : forensicsRecords.length === 0 ? (
-                                <div className="bg-[#0B1120] border border-[#1E293B] rounded-xl">
-                                    <EmptyPanel text="No files analyzed yet. Upload a file to compute hashes and inspect metadata." />
-                                </div>
-                            ) : (
-                                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                                    {forensicsRecords.map((item) => (
-                                        <div key={item.id} onClick={() => { setSelectedForensics(item); setVerifyResult(null); }} className={`bg-[#0B1120] border rounded-xl p-5 space-y-3 cursor-pointer transition ${selectedForensics?.id === item.id ? 'border-cyan-500/60' : 'border-[#1E293B] hover:border-slate-600'}`}>
-                                            <div className="flex items-center justify-between gap-2">
-                                                <span className="font-mono text-[11px] text-slate-400">{formatDate(item.created_at)}</span>
-                                                <div className="flex items-center gap-1.5">
-                                                    {item.has_gps_data && <SeverityBadge level="warning" />}
-                                                    {item.threat_verdict && <SeverityBadge level={item.threat_verdict} />}
-                                                </div>
-                                            </div>
-                                            <div className="text-sm font-semibold text-white font-mono truncate">{item.filename}</div>
-                                            <div className="text-xs text-slate-400">{item.mime_type} • {formatBytes(item.file_size_bytes)}</div>
-                                            <div className="p-2 rounded bg-[#060A12] border border-[#1E293B] font-mono text-[10px] text-slate-400 break-all">SHA-256: {item.sha256_hash}</div>
-                                        </div>
-                                    ))}
-                                </div>
-                            )}
-
-                            {selectedForensics && (
-                                <div className="bg-[#0B1120] border border-[#1E293B] rounded-xl p-5 space-y-4">
-                                    <div className="flex flex-wrap items-center justify-between gap-3">
-                                        <div>
-                                            <h2 className="text-sm font-semibold text-white font-mono">{selectedForensics.filename}</h2>
-                                            <p className="text-xs text-slate-400">MD5: {selectedForensics.md5_hash} • SHA-1: {selectedForensics.sha1_hash}</p>
-                                        </div>
-                                        <div>
-                                            <input ref={verifyInputRef} type="file" className="hidden" onChange={handleVerifyUpload} />
-                                            <button onClick={() => verifyInputRef.current?.click()} className="px-3.5 py-2 rounded-lg bg-[#111827] border border-[#1E293B] hover:border-cyan-500/40 text-xs text-cyan-400 flex items-center gap-1.5 cursor-pointer">
-                                                <ShieldCheck className="w-3.5 h-3.5" />Verify Integrity
-                                            </button>
-                                        </div>
-                                    </div>
-                                    {selectedForensics.has_gps_data && (
-                                        <PanelNotice type="warning" message="Privacy alert: EXIF GPS location coordinates were detected in this file's metadata." />
-                                    )}
-                                    {verifyResult && (
-                                        <div className={`p-3 rounded-lg border text-xs font-mono ${verifyResult.is_match ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300' : 'bg-rose-500/10 border-rose-500/30 text-rose-300'}`}>
-                                            {verifyResult.is_match ? 'MATCH: Uploaded file SHA-256 matches original evidence.' : `MISMATCH: Expected ${verifyResult.original_sha256}, got ${verifyResult.uploaded_sha256}`}
-                                        </div>
-                                    )}
-                                    <pre className="bg-[#060A12] border border-[#1E293B] rounded-lg p-4 font-mono text-xs text-cyan-300/90 overflow-x-auto">{JSON.stringify(parsedForensicsMeta, null, 2)}</pre>
-                                </div>
-                            )}
-                        </div>
+                        <ForensicsPage key={orgCtx.organization.id} can={can} showToast={showToast} />
                     )}
 
                     {/* PHISHING DETECTION */}

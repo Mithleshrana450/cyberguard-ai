@@ -27,6 +27,7 @@ INTEL_QUERY = "intel:query"
 INTEL_MANAGE = "intel:manage"  # add/edit/import indicators, watchlist, allowlist
 FORENSICS_READ = "forensics:read"
 FORENSICS_WRITE = "forensics:write"
+FORENSICS_MANAGE = "forensics:manage"  # open every case, close it, change its members (Phase 4.8)
 PHISHING_READ = "phishing:read"
 PHISHING_ANALYZE = "phishing:analyze"
 NETWORK_READ = "network:read"
@@ -57,7 +58,7 @@ ROLE_PERMISSIONS: dict[OrgRole, frozenset[str]] = {
     OrgRole.ADMIN: ALL_PERMISSIONS - {BILLING_MANAGE},
     OrgRole.SOC_MANAGER: frozenset(
         _READ_ALL
-        | {AUDIT_READ, ASSETS_MANAGE, SCANS_RUN, VULNS_MANAGE, SIEM_TRIAGE, SIEM_MANAGE, ENDPOINTS_MANAGE, INTEL_QUERY, INTEL_MANAGE, FORENSICS_WRITE, PHISHING_ANALYZE, NETWORK_SCAN,
+        | {AUDIT_READ, ASSETS_MANAGE, SCANS_RUN, VULNS_MANAGE, SIEM_TRIAGE, SIEM_MANAGE, ENDPOINTS_MANAGE, INTEL_QUERY, INTEL_MANAGE, FORENSICS_WRITE, FORENSICS_MANAGE, PHISHING_ANALYZE, NETWORK_SCAN,
            NETWORK_MANAGE,
            INCIDENTS_CREATE, INCIDENTS_MANAGE, REPORTS_EXPORT, AI_USE}
     ),
