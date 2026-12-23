@@ -17,15 +17,15 @@ import uuid
 from datetime import datetime, timedelta, timezone
 
 from fastapi import HTTPException, status
-from sqlalchemy import func
+from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
 from app.core import permissions as P
 from app.core.tenancy import TenantContext, get_owned_or_404
 from app.models.endpoint import Device
 from app.models.forensics import ForensicCase
-from app.models.incident import (Incident, IncidentEvent, IncidentLink, IncidentNote, IncidentPlaybook,
-                                 IncidentSeverity, IncidentStatus, IncidentTask, TaskStatus)
+from app.models.incident import (ActionStatus, Incident, IncidentAction, IncidentEvent, IncidentLink, IncidentNote,
+                                 IncidentPlaybook, IncidentSeverity, IncidentStatus, IncidentTask, TaskStatus)
 from app.models.phishing import PhishingAnalysis
 from app.models.siem import SiemAlert
 from app.models.user import User
@@ -37,6 +37,7 @@ from app.services.organization_service import members_with, people
 
 DUE_DAYS = {IncidentSeverity.CRITICAL: 1, IncidentSeverity.HIGH: 3, IncidentSeverity.MEDIUM: 7,
             IncidentSeverity.LOW: 30}
+OPEN_ACTIONS = (ActionStatus.PENDING, ActionStatus.APPROVED)
 FINISHED = (IncidentStatus.RESOLVED, IncidentStatus.CLOSED)
 MAX_TASKS = 200
 MAX_LINKS = 100
@@ -193,6 +194,10 @@ def _assert_ready_to_close(db: Session, incident: Incident) -> None:
                                             IncidentTask.status == TaskStatus.OPEN).count()
     if left:
         raise _conflict(f"Finish or skip the {left} open task(s) first.")
+    waiting = db.query(IncidentAction.id).filter(IncidentAction.incident_id == incident.id,
+                                                 IncidentAction.status.in_(OPEN_ACTIONS)).count()
+    if waiting:
+        raise _conflict(f"{waiting} response action(s) still wait for a decision or a result.")
 
 
 def _close(db: Session, ctx: TenantContext, incident: Incident, note: str = "") -> None:
@@ -264,7 +269,7 @@ def _add_tasks(db: Session, ctx: TenantContext, incident: Incident, steps: list[
 def _withdraw_for_new_work(db: Session, ctx: TenantContext, incident: Incident) -> None:
     if incident.close_requested_by:
         _clear_request(incident)
-        _log(db, ctx, incident, "close_withdrawn", "The tasks were changed.")
+        _log(db, ctx, incident, "close_withdrawn", "Work was added.")
 
 
 def add_task(db: Session, ctx: TenantContext, incident_id, payload) -> Incident:
@@ -498,26 +503,34 @@ def list_incidents(db: Session, ctx: TenantContext, *, status_filter=None, activ
     if overdue:
         query = query.filter(Incident.due_at < _now(), Incident.status.not_in(FINISHED))
     if awaiting:
-        query = query.filter(Incident.close_requested_by.is_not(None))
+        query = query.filter(or_(Incident.close_requested_by.is_not(None), Incident.id.in_(
+            db.query(IncidentAction.incident_id).filter(IncidentAction.organization_id == ctx.org_id,
+                                                        IncidentAction.status == ActionStatus.PENDING))))
     if q.strip():
         query = query.filter(Incident.title.icontains(q.strip(), autoescape=True))
     rows = query.order_by(Incident.created_at.desc(), Incident.id).offset(offset).limit(limit).all()
     open_tasks = dict(db.query(IncidentTask.incident_id, func.count(IncidentTask.id)).filter(
         IncidentTask.incident_id.in_([i.id for i in rows]), IncidentTask.status == TaskStatus.OPEN
     ).group_by(IncidentTask.incident_id).all())
+    waiting = {i for (i,) in db.query(IncidentAction.incident_id).filter(
+        IncidentAction.incident_id.in_([i.id for i in rows]), IncidentAction.status == ActionStatus.PENDING)}
     who = people(db, (i.assigned_to for i in rows))
-    return [_summary(i, who, open_tasks.get(i.id, 0)) for i in rows]
+    return [_summary(i, who, open_tasks.get(i.id, 0), i.id in waiting) for i in rows]
 
 
-def _summary(i: Incident, who: dict, open_tasks: int) -> dict:
+def _summary(i: Incident, who: dict, open_tasks: int, action_waits: bool) -> dict:
     due = _utc(i.due_at)
     return {"id": i.id, "title": i.title, "status": i.status, "severity": i.severity, "assigned_to": i.assigned_to,
             "assignee": who.get(i.assigned_to), "created_at": i.created_at, "due_at": due,
             "overdue": bool(due and due < _now() and i.status not in FINISHED), "open_tasks": open_tasks,
-            "awaiting_approval": i.close_requested_by is not None}
+            "awaiting_approval": i.close_requested_by is not None or action_waits}
 
 
 def detail(db: Session, ctx: TenantContext, incident: Incident) -> dict:
+    from app.services import incident_actions
+
+    actions = db.query(IncidentAction).filter(IncidentAction.incident_id == incident.id).order_by(
+        IncidentAction.requested_at.desc()).all()
     tasks = db.query(IncidentTask).filter(IncidentTask.incident_id == incident.id).order_by(IncidentTask.position).all()
     notes = db.query(IncidentNote).filter(IncidentNote.incident_id == incident.id).order_by(
         IncidentNote.created_at).all()
@@ -525,7 +538,8 @@ def detail(db: Session, ctx: TenantContext, incident: Incident) -> dict:
         IncidentEvent.created_at.desc()).limit(TIMELINE_LIMIT).all()
     who = people(db, [incident.created_by, incident.assigned_to, incident.close_requested_by,
                       *(n.author_id for n in notes), *(e.actor_id for e in events),
-                      *(t.assigned_to for t in tasks), *(t.finished_by for t in tasks)])
+                      *(t.assigned_to for t in tasks), *(t.finished_by for t in tasks),
+                      *(p for a in actions for p in (a.requested_by, a.decided_by, a.finished_by))])
     items = [{"time": _utc(e.created_at), "kind": "event", "actor": who[e.actor_id], "action": e.action,
               "text": e.details} for e in events]
     items += [{"time": _utc(n.created_at), "kind": "note", "actor": who[n.author_id], "action": "note",
@@ -540,7 +554,8 @@ def detail(db: Session, ctx: TenantContext, incident: Incident) -> dict:
         pending = {"requested_by": who[incident.close_requested_by], "requested_at": incident.close_requested_at,
                    "can_decide": ctx.has(P.INCIDENTS_APPROVE) and incident.close_requested_by != ctx.user_id}
     return {
-        **_summary(incident, who, sum(t.status == TaskStatus.OPEN for t in tasks)),
+        **_summary(incident, who, sum(t.status == TaskStatus.OPEN for t in tasks),
+                   any(a.status == ActionStatus.PENDING for a in actions)),
         "created_by": incident.created_by, "reporter": who[incident.created_by], "description": incident.description,
         "source_type": incident.source_type, "source_id": incident.source_id, "updated_at": incident.updated_at,
         "closed_at": incident.closed_at, "root_cause": incident.root_cause,
@@ -551,15 +566,19 @@ def detail(db: Session, ctx: TenantContext, incident: Incident) -> dict:
         "tasks": [{"id": t.id, "title": t.title, "details": t.details, "playbook": t.playbook, "status": t.status,
                    "skip_reason": t.skip_reason, "assignee": who.get(t.assigned_to),
                    "finished_by": who.get(t.finished_by), "finished_at": t.finished_at} for t in tasks],
+        "actions": [incident_actions.view(ctx, a, who) for a in actions],
+        "two_person_actions": ctx.organization.two_person_actions,
         "links": links, "hidden_links": hidden, "notes": notes, "timeline": items,
     }
 
 
 def export_report(db: Session, ctx: TenantContext, incident_id) -> bytes:
+    from app.services.incident_actions import KINDS as ACTION_KINDS
     from app.services.incident_report import build_incident_report
 
     incident = get_owned_or_404(db, Incident, incident_id, ctx, "Incident")
     record_audit_log(db, ctx.user_id, "incident.report_exported", details=str(incident.id),
                      organization_id=ctx.org_id)
     kinds = {kind: spec[3] for kind, spec in _KINDS.items()}
-    return build_incident_report(ctx.organization.name, ctx.user.email, detail(db, ctx, incident), kinds)
+    return build_incident_report(ctx.organization.name, ctx.user.email, detail(db, ctx, incident), kinds,
+                                 {kind: spec[0] for kind, spec in ACTION_KINDS.items()})

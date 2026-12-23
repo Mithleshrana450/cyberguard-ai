@@ -315,6 +315,33 @@ Permissions: `incidents:read`, `incidents:create`, `incidents:comment` (roles th
 
 **Links** a reader may not open are only counted (`hidden_links`), never named.
 
+### Response actions (Phase 4.9b)
+
+Nothing runs until a person approves it. AI features cannot create or approve actions.
+
+| Method | Path | Permission | Notes |
+|---|---|---|---|
+| POST | `/incidents/{id}/actions` | manage | `{kind, target_id?, target?, reason}`. Withdraws a waiting request to close. |
+| POST | `/incidents/{id}/actions/{action_id}/approve` | approve, plus the one below | Runs the change at once, in the approver's name. |
+| POST | `/incidents/{id}/actions/{action_id}/reject` | approve | `{reason}`. |
+| POST | `/incidents/{id}/actions/{action_id}/withdraw` | manage | Only the person who asked. |
+| POST | `/incidents/{id}/actions/{action_id}/finish` | manage | `{done, note}`: the result of an approved manual action. |
+| GET | `/incidents/action-options?kind=&q=` | manage | Devices, keys or members to choose from. |
+
+| `kind` | Target | Needed to ask and to see the target | Also needed to approve |
+|---|---|---|---|
+| `revoke_device` | `target_id`: device | `endpoints:read` | `endpoints:manage` |
+| `revoke_key` | `target_id`: log source key | `siem:manage` | `siem:manage` |
+| `suspend_member` | `target_id`: membership | `members:read` | `members:manage` |
+| `add_indicator` | `target`: IP, domain, URL or hash | `intel:read` | `intel:manage` |
+| `firewall_block`, `isolate_device`, `reset_password`, `other` | `target`: what to do | | |
+
+The last row is **manual**: CyberGuard AI does not do it. After approval a person does it elsewhere and records the result.
+
+Statuses: `pending`, `approved` (manual, still to be done), `done`, `rejected`, `cancelled`. If a change fails, nothing is changed, the request stays `pending` and the timeline records the failure. Pending and approved actions block closing the incident.
+
+**Two-person rule:** the person who asked cannot approve (403). Only an owner can turn this off, with `PATCH /organizations/current {"two_person_actions": false}`; the audit log records it.
+
 ## Reports
 
 | Method | Path | Access | Notes |

@@ -107,6 +107,12 @@ def list_memberships(db: Session, user: User) -> list[tuple[Organization, Organi
 def update_organization(db: Session, ctx: TenantContext, changes: dict) -> Organization:
     org = db.query(Organization).filter(Organization.id == ctx.org_id).first()
     applied = []
+    two_person = changes.get("two_person_actions")
+    if two_person is not None and two_person != org.two_person_actions:
+        if ctx.role != OrgRole.OWNER:
+            raise HTTPException(status.HTTP_403_FORBIDDEN, "Only an owner can change the two-person rule.")
+        org.two_person_actions = two_person
+        applied.append(f"two-person rule for response actions turned {'on' if two_person else 'off'}")
     for field in ("name", "industry", "company_size", "country", "website", "onboarding_completed"):
         if field in changes and changes[field] is not None and getattr(org, field) != changes[field]:
             setattr(org, field, changes[field])

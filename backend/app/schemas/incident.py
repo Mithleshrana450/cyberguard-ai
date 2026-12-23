@@ -3,7 +3,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-from app.models.incident import IncidentSeverity, IncidentStatus, TaskStatus
+from app.models.incident import ActionStatus, IncidentSeverity, IncidentStatus, TaskStatus
 from app.schemas.forensic_cases import Moment, Person, _text
 
 LinkKind = Literal["alert", "device", "vulnerability", "phishing", "case"]
@@ -83,6 +83,46 @@ class PlaybookOut(BaseModel):
     steps: list[PlaybookStep]
 
 
+ActionKind = Literal["revoke_device", "revoke_key", "suspend_member", "add_indicator",
+                     "firewall_block", "isolate_device", "reset_password", "other"]
+
+
+class ActionCreate(BaseModel):
+    kind: ActionKind
+    target_id: uuid.UUID | None = None  # device, ingest key or member
+    target: str = Field(default="", max_length=2048)  # indicator value, or what to do for manual actions
+    reason: _text(1000)
+
+
+class ActionReject(BaseModel):
+    reason: _text(1000)
+
+
+class ActionFinish(BaseModel):
+    done: bool
+    note: _text(1000)
+
+
+class ActionOut(BaseModel):
+    id: uuid.UUID
+    kind: ActionKind
+    manual: bool
+    target: str | None  # null when the reader's role cannot see such records
+    reason: str
+    status: ActionStatus
+    result: str
+    requested_by: Person
+    requested_at: Moment
+    decided_by: Person | None
+    decided_at: Moment | None
+    finished_by: Person | None
+    finished_at: Moment | None
+    can_approve: bool
+    can_reject: bool
+    can_withdraw: bool
+    can_finish: bool
+
+
 class LinkCreate(BaseModel):
     kind: LinkKind
     target_id: uuid.UUID
@@ -157,6 +197,8 @@ class IncidentResponse(IncidentListItem):
     next_statuses: list[IncidentStatus]
     tasks: list[TaskOut]
     links: list[LinkOut]
+    actions: list[ActionOut]
+    two_person_actions: bool
     hidden_links: int
     notes: list[NoteResponse]
     timeline: list[TimelineEntry]

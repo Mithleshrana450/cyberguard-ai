@@ -172,6 +172,17 @@ def create(db: Session, ctx: TenantContext, raw_value: str, ioc_type: str | None
     return ioc
 
 
+def mark_malicious(db: Session, ctx: TenantContext, value: str, description: str) -> Ioc:
+    """Add the indicator, or make an existing one malicious and unexpired."""
+    t, value = detect(value)
+    ioc = _get(db, ctx.org_id, t, value)
+    if ioc is None:
+        return create(db, ctx, value, t.value, Verdict.MALICIOUS, description=description)
+    if ioc.expires_at is not None:
+        ioc.expires_at = default_expiry(t)
+    return update(db, ctx, ioc.id, {"verdict": Verdict.MALICIOUS})
+
+
 def update(db: Session, ctx: TenantContext, ioc_id, changes: dict) -> Ioc:
     ioc = get_owned_or_404(db, Ioc, ioc_id, ctx, "Indicator")
     notes = []

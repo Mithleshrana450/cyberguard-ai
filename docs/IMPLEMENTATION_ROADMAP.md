@@ -178,12 +178,14 @@ Not built (yet): syslog relay (needs a public TCP/UDP host), table partitioning 
 
 **Phase 4.8a ✅** live (PR #12): investigations, evidence records, hash-chained custody log, case access rules, timeline, PDF case report.
 
-**Phase 4.9a ✅** on branch `phase4/incidents`: eight stages, due dates, tasks, playbooks, timeline, links, closing with approval, PDF incident report.
-1. Merge `phase4/incidents` (migration `t5a1c7e4f9b2`; take a Neon snapshot first).
-2. **Phase 4.9b:** response actions that run only after a second person approves them.
-3. **Phase 4.8b:** keep the original evidence files in a private S3-compatible bucket (needs the owner's bucket and keys).
+**Phase 4.9a ✅** live (PR #14): eight stages, due dates, tasks, playbooks, timeline, links, closing with approval, PDF incident report.
 
-**Not in 4.9a:** response actions (4.9b) and email or chat notifications (Phase 5).
+**Phase 4.9b ✅** on branch `phase4/response-actions`: response actions that run only after approval, with a two-person rule.
+1. Merge `phase4/response-actions` (migration `u6b2d8f5a3c1`; take a Neon snapshot first).
+2. **Phase 4.8b:** keep the original evidence files in a private S3-compatible bucket (needs the owner's bucket and keys).
+3. **Phase 5.**
+
+**Not in 4.9b:** blocking on firewalls, isolating devices and resetting passwords are recorded as manual work, not carried out. Email or chat notifications are Phase 5.
 
 **Not in 4.8a:** storage of the original files, recording the log's last hash with an outside party, and metadata extraction beyond images.
 

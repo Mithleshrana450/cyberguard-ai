@@ -7,6 +7,7 @@ import {
 } from '../../api';
 import { Notice, btn, card, fmtTime, ghost, input } from '../network/ui';
 import { Field, ReasonButton, area } from '../forensics/shared';
+import ResponseActions from './ResponseActions';
 import { Overdue, SEVERITIES, STAGES, Severity, Stage, Waiting, cap } from './shared';
 
 const ACTIONS = {
@@ -15,7 +16,9 @@ const ACTIONS = {
     task_done: 'Task done', task_skipped: 'Task skipped', task_reopened: 'Task reopened', task_assigned: 'Task assigned',
     playbook_added: 'Playbook added', link_added: 'Link added', link_removed: 'Link removed',
     close_requested: 'Asked to close', close_rejected: 'Closing rejected', close_withdrawn: 'Closing request withdrawn',
-    closed: 'Closed', reopened: 'Reopened',
+    closed: 'Closed', reopened: 'Reopened', action_requested: 'Response action requested',
+    action_approved: 'Response action approved', action_done: 'Response action done', action_failed: 'Response action failed',
+    action_rejected: 'Response action rejected', action_withdrawn: 'Response action withdrawn', action_not_done: 'Response action not done',
 };
 const KINDS = [
     ['alert', 'SIEM alert', 'siem:read'], ['device', 'Device', 'endpoints:read'], ['vulnerability', 'Vulnerability', 'vulns:read'],
@@ -208,6 +211,7 @@ export default function IncidentView({ incidentId, can, onBack, showToast }) {
             return true;
         } catch (err) {
             setError(err.message);
+            window.scrollTo({ top: 0, behavior: 'smooth' });
             return false;
         } finally {
             setBusy(false);
@@ -243,7 +247,7 @@ export default function IncidentView({ incidentId, can, onBack, showToast }) {
             <div className={`${card} p-4 space-y-3`}>
                 <div className="flex flex-wrap items-center gap-2">
                     <h2 className="text-base font-semibold text-white break-words min-w-0">{inc.title}</h2>
-                    <Severity level={inc.severity} /><Stage status={inc.status} />{inc.overdue && <Overdue />}{pending && <Waiting />}
+                    <Severity level={inc.severity} /><Stage status={inc.status} />{inc.overdue && <Overdue />}{inc.awaiting_approval && <Waiting />}
                 </div>
                 <Stepper status={inc.status} />
                 <p className="text-xs text-slate-300 whitespace-pre-wrap break-words">{inc.description}</p>
@@ -294,7 +298,10 @@ export default function IncidentView({ incidentId, can, onBack, showToast }) {
             )}
 
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
-                <Tasks inc={inc} editable={editable} people={people} act={act} busy={busy} onError={setError} />
+                <div className="space-y-4 min-w-0">
+                    <ResponseActions inc={inc} editable={editable} can={can} act={act} busy={busy} onError={setError} />
+                    <Tasks inc={inc} editable={editable} people={people} act={act} busy={busy} onError={setError} />
+                </div>
                 <div className="space-y-4 min-w-0">
                     <Links inc={inc} editable={editable} can={can} act={act} busy={busy} onError={setError} />
                     <Panel icon={History} title="Timeline">

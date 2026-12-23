@@ -23,6 +23,7 @@ class OrganizationUpdate(BaseModel):
     country: str | None = Field(default=None, max_length=64)
     website: str | None = Field(default=None, max_length=255)
     onboarding_completed: bool | None = None
+    two_person_actions: bool | None = None  # owner only
 
     @field_validator("name", "industry", "country", "website")
     @classmethod
@@ -56,6 +57,7 @@ class OrganizationResponse(BaseModel):
     website: str | None
     plan: str
     onboarding_completed: bool
+    two_person_actions: bool
     created_at: datetime
 
 

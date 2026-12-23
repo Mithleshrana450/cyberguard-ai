@@ -566,6 +566,12 @@ export const removeIncidentLink = (id, kind, targetId) => incidentSend(`/${id}/l
 export const listPlaybooks = () => apiRequest('/api/v1/incidents/playbooks');
 export const savePlaybook = (payload, id) => incidentSend(id ? `/playbooks/${id}` : '/playbooks', id ? 'PUT' : 'POST', payload);
 export const deletePlaybook = (id) => incidentSend(`/playbooks/${id}`, 'DELETE');
+export const listActionOptions = (kind, q) => apiRequest(`/api/v1/incidents/action-options?${new URLSearchParams({ kind, q })}`);
+export const requestAction = (id, payload) => incidentSend(`/${id}/actions`, 'POST', payload);
+export const approveAction = (id, actionId) => incidentSend(`/${id}/actions/${actionId}/approve`, 'POST');
+export const rejectAction = (id, actionId, reason) => incidentSend(`/${id}/actions/${actionId}/reject`, 'POST', { reason });
+export const withdrawAction = (id, actionId) => incidentSend(`/${id}/actions/${actionId}/withdraw`, 'POST');
+export const finishAction = (id, actionId, done, note) => incidentSend(`/${id}/actions/${actionId}/finish`, 'POST', { done, note });
 export const downloadIncidentReport = (id) => apiDownload(`/api/v1/incidents/${id}/report.pdf`, `incident-${id.slice(0, 8)}.pdf`);
 
 export const getReportSummary = () => apiRequest('/api/v1/reports/summary');

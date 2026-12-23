@@ -13,6 +13,7 @@ from app.db.session import get_db
 from app.models.incident import Incident, IncidentSeverity, IncidentStatus
 from app.schemas import incident as s
 from app.schemas.forensic_cases import Assignee
+from app.services import incident_actions as actions
 from app.services import incident_service as svc
 
 router = APIRouter(prefix="/incidents", tags=["Incident Management"])
@@ -51,6 +52,12 @@ def assignees(db: Session = Depends(get_db), ctx: TenantContext = _manage):
 def link_options(kind: s.LinkKind, q: str = Query("", max_length=100), db: Session = Depends(get_db),
                  ctx: TenantContext = _manage):
     return svc.link_options(db, ctx, kind, q)
+
+
+@router.get("/action-options", response_model=list[s.LinkOption])
+def action_options(kind: Literal["revoke_device", "revoke_key", "suspend_member"], q: str = Query("", max_length=100),
+                   db: Session = Depends(get_db), ctx: TenantContext = _manage):
+    return actions.options(db, ctx, kind, q)
 
 
 @router.get("/playbooks", response_model=list[s.PlaybookOut])
@@ -139,6 +146,42 @@ def add_link(incident_id: str, payload: s.LinkCreate, db: Session = Depends(get_
 def remove_link(incident_id: str, kind: s.LinkKind, target_id: uuid.UUID, db: Session = Depends(get_db),
                 ctx: TenantContext = _manage):
     return svc.detail(db, ctx, svc.remove_link(db, ctx, incident_id, kind, target_id))
+
+
+@router.post("/{incident_id}/actions", response_model=s.IncidentResponse, status_code=status.HTTP_201_CREATED,
+             dependencies=_write_limit)
+def request_action(incident_id: str, payload: s.ActionCreate, db: Session = Depends(get_db),
+                   ctx: TenantContext = _manage):
+    """Ask for a response action. Nothing happens until someone approves it."""
+    return svc.detail(db, ctx, actions.request(db, ctx, incident_id, payload))
+
+
+@router.post("/{incident_id}/actions/{action_id}/approve", response_model=s.IncidentResponse,
+             dependencies=_write_limit)
+def approve_action(incident_id: str, action_id: str, db: Session = Depends(get_db), ctx: TenantContext = _approve):
+    """Approve the action. Everything except manual actions runs at once."""
+    return svc.detail(db, ctx, actions.approve(db, ctx, incident_id, action_id))
+
+
+@router.post("/{incident_id}/actions/{action_id}/reject", response_model=s.IncidentResponse,
+             dependencies=_write_limit)
+def reject_action(incident_id: str, action_id: str, payload: s.ActionReject, db: Session = Depends(get_db),
+                  ctx: TenantContext = _approve):
+    return svc.detail(db, ctx, actions.reject(db, ctx, incident_id, action_id, payload.reason))
+
+
+@router.post("/{incident_id}/actions/{action_id}/withdraw", response_model=s.IncidentResponse,
+             dependencies=_write_limit)
+def withdraw_action(incident_id: str, action_id: str, db: Session = Depends(get_db), ctx: TenantContext = _manage):
+    return svc.detail(db, ctx, actions.withdraw(db, ctx, incident_id, action_id))
+
+
+@router.post("/{incident_id}/actions/{action_id}/finish", response_model=s.IncidentResponse,
+             dependencies=_write_limit)
+def finish_action(incident_id: str, action_id: str, payload: s.ActionFinish, db: Session = Depends(get_db),
+                  ctx: TenantContext = _manage):
+    """Record the result of an approved manual action."""
+    return svc.detail(db, ctx, actions.finish(db, ctx, incident_id, action_id, payload.done, payload.note))
 
 
 @router.get("/{incident_id}/report.pdf", dependencies=[Depends(rate_limit("incident_report", 20, 600))])
