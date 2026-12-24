@@ -94,7 +94,7 @@ def _send_via_brevo(to_email: str, full_name: str, subject: str, plain_body: str
         logger.exception("Brevo email delivery failed for %s: %s", to_email, exc)
         raise HTTPException(
             status.HTTP_502_BAD_GATEWAY,
-            "Failed to send verification email via Brevo API.",
+            "The email provider (Brevo) did not accept the email.",
         )
 
 
@@ -121,7 +121,7 @@ def _send_via_resend(to_email: str, subject: str, plain_body: str, html_body: st
         logger.exception("Resend email delivery failed for %s: %s", to_email, exc)
         raise HTTPException(
             status.HTTP_502_BAD_GATEWAY,
-            "Failed to send verification email via Resend API.",
+            "The email provider (Resend) did not accept the email.",
         )
 
 
@@ -286,6 +286,27 @@ def is_email_configured() -> bool:
     )
 
 
+def _send(to_email: str, subject: str, plain_body: str, html_body: str) -> None:
+    """Send through the configured provider. Raises HTTPException when that fails."""
+    if settings.BREVO_API_KEY.strip():
+        _send_via_brevo(to_email, "", subject, plain_body, html_body)
+    elif settings.RESEND_API_KEY.strip():
+        _send_via_resend(to_email, subject, plain_body, html_body)
+    else:
+        _send_via_smtp(to_email, subject, plain_body, html_body)
+
+
+def send_notification_email(to_email: str, subject: str, organization: str, lines: list[str], link: str) -> None:
+    """Phase 5.1. `lines` are fixed texts from the application. Raises when the email cannot be sent."""
+    footer = ("You get this email because of your notification settings in CyberGuard AI. "
+              "Change them under Settings.")
+    plain = f"{organization}\n\n" + "\n".join(f"- {line}" for line in lines) + f"\n\nOpen: {link}\n\n{footer}"
+    items = "".join(f"<li>{html.escape(line)}</li>" for line in lines)
+    body = (f"<p><strong>{html.escape(organization)}</strong></p><ul>{items}</ul>"
+            f'<p><a href="{html.escape(link)}">Open CyberGuard AI</a></p><p style="color:#666">{footer}</p>')
+    _send(to_email, f"{settings.APP_NAME}: {subject}", plain, body)
+
+
 def send_invitation_email(to_email: str, org_name: str, inviter_name: str, role: str, invite_url: str) -> bool:
     """Send an organization invitation. Returns False (never raises) when email
     is not configured, so the inviter can share the link manually instead."""
@@ -307,12 +328,7 @@ def send_invitation_email(to_email: str, org_name: str, inviter_name: str, role:
         "<p>If you did not expect this invitation, you can ignore this email.</p>"
     )
     try:
-        if settings.BREVO_API_KEY.strip():
-            _send_via_brevo(to_email, "", subject, plain_body, html_body)
-        elif settings.RESEND_API_KEY.strip():
-            _send_via_resend(to_email, subject, plain_body, html_body)
-        else:
-            _send_via_smtp(to_email, subject, plain_body, html_body)
+        _send(to_email, subject, plain_body, html_body)
         return True
     except Exception as exc:  # noqa: BLE001 - delivery failure must not lose the invitation
         logger.warning("Invitation email to %s failed: %s", to_email, type(exc).__name__)

@@ -21,7 +21,7 @@ from fastapi.responses import JSONResponse
 from app.core.config import settings, validate_production_settings
 from app.core.middleware import BodySizeLimitMiddleware, SecurityHeadersMiddleware
 from app.api.v1 import health, auth, dashboard, scanner, siem, threat_intel, forensics, forensic_cases, phishing, network, assistant, incidents, reports, admin, analytics, organizations, assets
-from app.api.v1 import endpoints, internal, vulnerabilities
+from app.api.v1 import endpoints, internal, notifications, vulnerabilities
 
 logger = logging.getLogger(__name__)
 
@@ -110,6 +110,9 @@ async def lifespan(_app: FastAPI):
             recovered = job_runner.recover(db, stale_only=False)
             if recovered["failed"] or recovered["redispatched"]:
                 logger.info("Background jobs recovered at startup: %s", recovered)
+            from app.services import notifications as notification_service
+
+            notification_service.kick()  # emails a previous process did not finish
         finally:
             db.close()
     except Exception as exc:  # noqa: BLE001
@@ -190,6 +193,7 @@ app.include_router(assets.router, prefix="/api/v1")
 app.include_router(scanner.jobs_router, prefix="/api/v1")
 app.include_router(vulnerabilities.router, prefix="/api/v1")
 app.include_router(endpoints.router, prefix="/api/v1")
+app.include_router(notifications.router, prefix="/api/v1")
 app.include_router(internal.router, prefix="/api/v1")
 
 

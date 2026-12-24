@@ -62,6 +62,8 @@ class Incident(Base):
     closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     # Null for incidents created before Phase 4.9a.
     due_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # The due date people were already told about, so each one is announced once (Phase 5.1).
+    overdue_notified_for: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     root_cause: Mapped[str] = mapped_column(Text, nullable=False, default="")
     closing_summary: Mapped[str] = mapped_column(Text, nullable=False, default="")
     lessons_learned: Mapped[str] = mapped_column(Text, nullable=False, default="")

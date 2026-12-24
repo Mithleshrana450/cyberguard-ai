@@ -48,6 +48,13 @@ alembic upgrade head       # applies h2a7c1e9d4b3 (idempotent column adds)
 - **Everyone is signed out once**, because old tokens in localStorage are discarded. Users sign in again.
 - Local development: `npm run dev` proxies `/api` to the backend. It uses `VITE_PROXY_TARGET`, or else your existing `VITE_API_URL`, or else `http://127.0.0.1:8000`. Open the app at `http://localhost:5173`.
 
+**Phase 5.1 migration `v7c3e9a6b4d2` (notifications):**
+- Creates `notifications` and `notification_settings`; adds `organizations.notify_min_severity` ("high") and `incidents.overdue_notified_for`. Take a Neon snapshot first.
+- No new environment variables. Emails use the existing sender (`BREVO_API_KEY`, `RESEND_API_KEY` or `SMTP_*`, with `SMTP_SENDER`). The link in them uses `FRONTEND_URL`, which must be the public website address.
+- Emails are on for everyone from the start. The first maintenance tick tells people about incidents that are already overdue, as one notification each.
+- Overdue incidents, offline devices, retries and emails over the hourly limit depend on the maintenance tick (`/internal/cron/tick`). Run it every 10 to 15 minutes; GitHub's schedule can be hours late.
+- Check it with **Settings > Notifications > Send me a test email**.
+
 **Phase 4.9b migration `u6b2d8f5a3c1` (response actions):**
 - Creates `incident_actions` and adds `organizations.two_person_actions`, on for every organization. Existing rows are otherwise unchanged. Take a Neon snapshot first.
 - Downgrading deletes the record of response actions. Changes they made, such as revoked devices, stay.

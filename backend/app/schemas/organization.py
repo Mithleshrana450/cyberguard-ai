@@ -24,6 +24,7 @@ class OrganizationUpdate(BaseModel):
     website: str | None = Field(default=None, max_length=255)
     onboarding_completed: bool | None = None
     two_person_actions: bool | None = None  # owner only
+    notify_min_severity: Literal["low", "medium", "high", "critical"] | None = None
 
     @field_validator("name", "industry", "country", "website")
     @classmethod
@@ -58,6 +59,7 @@ class OrganizationResponse(BaseModel):
     plan: str
     onboarding_completed: bool
     two_person_actions: bool
+    notify_min_severity: str
     created_at: datetime
 
 

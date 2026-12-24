@@ -113,7 +113,8 @@ def update_organization(db: Session, ctx: TenantContext, changes: dict) -> Organ
             raise HTTPException(status.HTTP_403_FORBIDDEN, "Only an owner can change the two-person rule.")
         org.two_person_actions = two_person
         applied.append(f"two-person rule for response actions turned {'on' if two_person else 'off'}")
-    for field in ("name", "industry", "company_size", "country", "website", "onboarding_completed"):
+    for field in ("name", "industry", "company_size", "country", "website", "onboarding_completed",
+                  "notify_min_severity"):
         if field in changes and changes[field] is not None and getattr(org, field) != changes[field]:
             setattr(org, field, changes[field])
             applied.append(field)

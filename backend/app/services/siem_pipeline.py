@@ -30,6 +30,7 @@ from app.models.siem import SiemAlert, SiemAlertStatus, SiemEvent, SiemIngestKey
 from app.models.threat_intel import Verdict
 from app.services import siem_normalize
 from app.services.audit_log import record_audit_log
+from app.services.notifications import alert_raised
 from app.services.siem_rules import RULES, RULES_BY_ID, matches
 
 KEY_PREFIX = "cgk_"
@@ -211,16 +212,19 @@ def _raise(db: Session, org_id, rule: dict, group: tuple, events: list[SiemEvent
         existing.event_count = max(existing.event_count + len(events), count or 0)
         existing.last_seen_at = max(_aware(existing.last_seen_at), newest)
         if severity and SEV_RANK[severity] > SEV_RANK.get(existing.severity, 0):
-            existing.severity = severity
+            previous, existing.severity = existing.severity, severity
+            alert_raised(db, existing, rule["name"], previous)
         return "updated"
-    db.add(SiemAlert(
+    alert = SiemAlert(
         organization_id=org_id, rule_id=rule["id"], title=f"{rule['name']}: {group_label}"[:255],
         description=(rule["description"] + (f" {detail}" if detail else ""))[:4000],
         severity=severity or rule["severity"], status=SiemAlertStatus.NEW, dedup_key=dedup,
         group_label=group_label[:500], event_count=count or len(events), src_ip=sample.src_ip,
         user_name=sample.user_name, host=sample.host, sample_event_ids=json.dumps(ids[-MAX_SAMPLES:]),
         first_seen_at=first, last_seen_at=newest, is_demo=is_demo,
-    ))
+    )
+    db.add(alert)
+    alert_raised(db, alert, rule["name"])
     return "created"
 
 

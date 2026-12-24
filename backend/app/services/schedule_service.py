@@ -139,6 +139,8 @@ def run_due(db: Session) -> dict:
         if org is None or asset is None:
             schedule.enabled = False
             schedule.last_error = "Asset no longer exists."
+            if org is not None:
+                job_runner.notify_schedule_failed(db, schedule)
             db.commit()
             skipped += 1
             continue
@@ -151,6 +153,7 @@ def run_due(db: Session) -> dict:
             )
         except HTTPException as exc:
             schedule.last_error = str(exc.detail)[:500]
+            job_runner.notify_schedule_failed(db, schedule)
             db.commit()
             skipped += 1
             continue
