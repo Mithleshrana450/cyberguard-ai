@@ -3,7 +3,7 @@ import React, { useEffect } from 'react';
 // Who runs this site. Set these where the site is built (Vercel → Settings → Environment Variables).
 // They are public: everyone who opens the pages can read them.
 const OPERATOR = (import.meta.env.VITE_LEGAL_OPERATOR || '').trim();
-const EMAIL = (import.meta.env.VITE_LEGAL_EMAIL || '').trim();
+const EMAIL = (import.meta.env.VITE_LEGAL_EMAIL || 'techmr236@gmail.com').trim();
 const COUNTRY = (import.meta.env.VITE_LEGAL_COUNTRY || '').trim();
 const UPDATED = '24 December 2026';
 
