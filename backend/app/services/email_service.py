@@ -64,6 +64,37 @@ def _build_verification_html(full_name: str, code: str) -> str:
 """
 
 
+class EmailDeliveryError(HTTPException):
+    """`temporary`: the provider did not answer or had an error of its own, so trying again later can work.
+    Otherwise it refused the email: a wrong key, sender or recipient."""
+
+    def __init__(self, temporary: bool):
+        self.temporary = temporary
+        if temporary:
+            super().__init__(status.HTTP_503_SERVICE_UNAVAILABLE,
+                             "The email service is not answering right now. Please try again in a few minutes.")
+        else:
+            super().__init__(status.HTTP_502_BAD_GATEWAY,
+                             "The email service refused the email. The reason is in the server log.")
+
+
+def _delivery_error(provider: str, exc: Exception) -> EmailDeliveryError:
+    """Log what the provider said (one line, without the key or the recipient) and classify it."""
+    response = getattr(exc, "response", None)
+    if response is not None:
+        temporary = response.status_code >= 500 or response.status_code == 429
+        reason = f"HTTP {response.status_code} {response.text[:300]}"
+    elif isinstance(exc, smtplib.SMTPRecipientsRefused):
+        temporary, reason = False, "recipient refused"
+    elif isinstance(exc, smtplib.SMTPResponseException):
+        temporary, reason = exc.smtp_code < 500, f"SMTP {exc.smtp_code}"
+    else:
+        temporary, reason = True, type(exc).__name__
+    logger.error("%s email delivery failed (%s): %s", provider, "temporary" if temporary else "refused",
+                 " ".join(reason.split()))
+    return EmailDeliveryError(temporary)
+
+
 def _send_via_brevo(to_email: str, full_name: str, subject: str, plain_body: str, html_body: str) -> None:
     sender = settings.SMTP_SENDER.strip()
     if not sender:
@@ -91,11 +122,7 @@ def _send_via_brevo(to_email: str, full_name: str, subject: str, plain_body: str
         )
         resp.raise_for_status()
     except requests.RequestException as exc:
-        logger.exception("Brevo email delivery failed for %s: %s", to_email, exc)
-        raise HTTPException(
-            status.HTTP_502_BAD_GATEWAY,
-            "The email provider (Brevo) did not accept the email.",
-        )
+        raise _delivery_error("Brevo", exc) from exc
 
 
 def _send_via_resend(to_email: str, subject: str, plain_body: str, html_body: str) -> None:
@@ -118,11 +145,7 @@ def _send_via_resend(to_email: str, subject: str, plain_body: str, html_body: st
         )
         resp.raise_for_status()
     except requests.RequestException as exc:
-        logger.exception("Resend email delivery failed for %s: %s", to_email, exc)
-        raise HTTPException(
-            status.HTTP_502_BAD_GATEWAY,
-            "The email provider (Resend) did not accept the email.",
-        )
+        raise _delivery_error("Resend", exc) from exc
 
 
 def _send_via_smtp(to_email: str, subject: str, plain_body: str, html_body: str) -> None:
@@ -152,11 +175,7 @@ def _send_via_smtp(to_email: str, subject: str, plain_body: str, html_body: str)
                 smtp.login(sender, password)
                 smtp.sendmail(sender, [to_email], msg.as_string())
     except (smtplib.SMTPException, OSError) as exc:
-        logger.exception("Failed to send verification email via SMTP to %s: %s", to_email, exc)
-        raise HTTPException(
-            status.HTTP_502_BAD_GATEWAY,
-            "Failed to send verification email. Please check email provider configuration.",
-        )
+        raise _delivery_error("SMTP", exc) from exc
 
 
 def send_verification_email(to_email: str, full_name: str, code: str) -> None:
