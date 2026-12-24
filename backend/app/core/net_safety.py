@@ -13,11 +13,8 @@ module. It enforces:
     IPv4-mapped IPv6)
   * manual redirect following with re-validation of every hop
 
-Residual risk (documented): DNS rebinding between our resolution and the
-HTTP library's own resolution. Mitigated by short timeouts and by the
-fact that only response headers/status are reflected to users; the full
-fix is pinning the connection to the validated IP (Phase 4 worker
-fetcher).
+The connection itself goes to an address checked at that moment (see `fetch`),
+so a DNS answer that changes after the check cannot lead to an internal host.
 """
 
 from __future__ import annotations
@@ -27,6 +24,9 @@ import socket
 from urllib.parse import urljoin, urlparse
 
 import requests
+from requests.adapters import HTTPAdapter
+from urllib3.connection import HTTPConnection, HTTPSConnection
+from urllib3.connectionpool import HTTPConnectionPool, HTTPSConnectionPool
 
 ALLOWED_SCHEMES = {"http", "https"}
 ALLOWED_PORTS = {80, 443, 8080, 8443}
@@ -68,7 +68,8 @@ def _resolve(hostname: str) -> list[str]:
         infos = socket.getaddrinfo(hostname, None, proto=socket.IPPROTO_TCP)
     except socket.gaierror as exc:
         raise UnsafeDestinationError(f"Could not resolve host '{hostname}'.") from exc
-    return sorted({info[4][0] for info in infos})
+    # IPv4 first: callers connect to the first address, and many hosts have no IPv6 route.
+    return sorted({info[4][0] for info in infos}, key=lambda ip: (":" in ip, ip))
 
 
 def assert_public_host(hostname: str) -> list[str]:
@@ -113,6 +114,49 @@ def validate_outbound_url(url: str) -> str:
     return url
 
 
+class _CheckedAddress:
+    """Resolve, check and connect in one step. TLS still verifies the host name."""
+
+    def _new_conn(self):
+        name = self._dns_host  # urllib3 also takes the name for TLS from here, so it is put back
+        self._dns_host = assert_public_host(self.host)[0]
+        try:
+            return super()._new_conn()
+        finally:
+            self._dns_host = name
+
+
+class _CheckedHTTP(_CheckedAddress, HTTPConnection):
+    pass
+
+
+class _CheckedHTTPS(_CheckedAddress, HTTPSConnection):
+    pass
+
+
+class _HTTPPool(HTTPConnectionPool):
+    ConnectionCls = _CheckedHTTP
+
+
+class _HTTPSPool(HTTPSConnectionPool):
+    ConnectionCls = _CheckedHTTPS
+
+
+class _CheckedAdapter(HTTPAdapter):
+    def init_poolmanager(self, *args, **kwargs):
+        super().init_poolmanager(*args, **kwargs)
+        self.poolmanager.pool_classes_by_scheme = {"http": _HTTPPool, "https": _HTTPSPool}
+
+
+def fetch(url: str, *, timeout: float, headers: dict):
+    """One GET without following redirects. The body is only read when asked for."""
+    session = requests.Session()
+    session.trust_env = False  # no proxy (it would do its own DNS lookup) and no .netrc passwords
+    session.mount("http://", _CheckedAdapter())
+    session.mount("https://", _CheckedAdapter())
+    return session.get(url, timeout=timeout, headers=headers, allow_redirects=False, stream=True)
+
+
 def safe_get(
     url: str,
     *,
@@ -140,7 +184,7 @@ def safe_get(
                 raise UnsafeDestinationError(
                     f"Redirect to '{hop_host}' was not followed: it is outside the authorized asset."
                 )
-        response = requests.get(current, timeout=timeout, headers=headers or {}, allow_redirects=False, stream=True)
+        response = fetch(current, timeout=timeout, headers=headers or {})
         status_code = getattr(response, "status_code", 200)
         location = None
         try:

@@ -315,7 +315,7 @@ def _scan(client, h, body):
     return client.post("/api/v1/scanner/scans", json=body, headers=h)
 
 
-@patch("app.services.scanner_service.requests.get")
+@patch("app.core.net_safety.fetch")
 def test_scanner_gate_refusals(mock_get, client, owner):
     unverified = _create(client, owner, identifier="unverified.example.com").json()["id"]
     verified = make_verified_asset(client, owner, host="example.com", method="http_file")
@@ -333,7 +333,7 @@ def test_scanner_gate_refusals(mock_get, client, owner):
     mock_get.assert_not_called()
 
 
-@patch("app.services.scanner_service.requests.get")
+@patch("app.core.net_safety.fetch")
 def test_scanner_refuses_stale_or_inactive_assets(mock_get, client, owner):
     asset_id = make_verified_asset(client, owner)
     db = TestingSessionLocal()
@@ -350,7 +350,7 @@ def test_scanner_refuses_stale_or_inactive_assets(mock_get, client, owner):
 
 
 @patch("app.services.scanner_service.check_tls_certificate", return_value=[])
-@patch("app.services.scanner_service.requests.get")
+@patch("app.core.net_safety.fetch")
 def test_dns_verified_domain_covers_subdomains_and_updates_risk(mock_get, _tls, client, owner):
     mock_get.return_value = _resp(200, {})  # no security headers -> findings
     asset_id = make_verified_asset(client, owner, host="example.com", method="dns_txt", criticality=5)
@@ -368,7 +368,7 @@ def test_dns_verified_domain_covers_subdomains_and_updates_risk(mock_get, _tls, 
 
 
 @patch("app.services.scanner_service.check_tls_certificate", return_value=[])
-@patch("app.services.scanner_service.requests.get")
+@patch("app.core.net_safety.fetch")
 def test_scan_does_not_follow_redirect_off_the_asset(mock_get, _tls, client, owner):
     mock_get.return_value = _resp(302, {"Location": "https://third-party.example.net/"})
     asset_id = make_verified_asset(client, owner, host="example.com", method="http_file")

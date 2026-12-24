@@ -171,3 +171,9 @@ Then in the browser: sign in, open each module, and check the console for CSP vi
 ## 6. Backups
 
 Neon provides point-in-time restore on paid plans (check the retention for your plan). Before applying any migration in production, take a branch or snapshot in the Neon console, or run `pg_dump "$DATABASE_URL" -Fc -f pre-migration.dump`. Restore with `pg_restore --clean --if-exists -d "$DATABASE_URL" pre-migration.dump`.
+
+## Privacy policy and terms
+
+The pages are at `/privacy` and `/terms` and can be read without signing in. In Vercel, set `VITE_LEGAL_OPERATOR` (your name or company), `VITE_LEGAL_EMAIL` (contact address for privacy requests) and `VITE_LEGAL_COUNTRY` (whose law applies), then redeploy. They are public. Until the email is set, the pages say that no contact address has been published.
+
+The texts describe what the code does. Update `frontend/src/components/legal/LegalPage.jsx` when a feature stores new data, a retention time changes or a new outside service is added, and have a lawyer check them before you take customers.

@@ -46,7 +46,7 @@ def test_create_scan_rejects_invalid_url(client):
     assert response.status_code == 422
 
 
-@patch("app.services.scanner_service.requests.get")
+@patch("app.core.net_safety.fetch")
 @patch("app.services.scanner_service.check_tls_certificate")
 def test_create_scan_returns_findings_for_missing_headers(mock_tls, mock_get, client):
     mock_tls.return_value = []  # skip real TLS handshake in tests
@@ -71,7 +71,7 @@ def test_create_scan_returns_findings_for_missing_headers(mock_tls, mock_get, cl
     assert len(data["findings"]) > 0
 
 
-@patch("app.services.scanner_service.requests.get")
+@patch("app.core.net_safety.fetch")
 @patch("app.services.scanner_service.check_tls_certificate")
 def test_create_scan_perfect_score_with_all_headers_present(mock_tls, mock_get, client):
     mock_tls.return_value = []

@@ -79,7 +79,7 @@ def _mock_response(status_code=200, headers=None, text=""):
         "file:///etc/passwd",
     ],
 )
-@patch("app.services.scanner_service.requests.get")
+@patch("app.core.net_safety.fetch")
 def test_scanner_blocks_internal_and_unsafe_targets(mock_get, client, target):
     tokens = _user("ssrf@example.com", client=client)
     res = client.post("/api/v1/scanner/scans", json={"target_url": target}, headers=_auth(tokens))
@@ -87,7 +87,7 @@ def test_scanner_blocks_internal_and_unsafe_targets(mock_get, client, target):
     mock_get.assert_not_called()
 
 
-@patch("app.services.scanner_service.requests.get")
+@patch("app.core.net_safety.fetch")
 def test_scanner_blocks_hostname_resolving_to_private_ip(mock_get, client, monkeypatch):
     from app.core import net_safety
 
@@ -101,7 +101,7 @@ def test_scanner_blocks_hostname_resolving_to_private_ip(mock_get, client, monke
 
 
 @patch("app.services.scanner_service.check_tls_certificate", return_value=[])
-@patch("app.services.scanner_service.requests.get")
+@patch("app.core.net_safety.fetch")
 def test_scanner_does_not_follow_redirect_to_internal_address(mock_get, _tls, client):
     mock_get.return_value = _mock_response(302, {"Location": "http://169.254.169.254/latest/meta-data/"})
     tokens = _user("ssrf3@example.com", client=client)

@@ -67,6 +67,7 @@ import OnboardingWizard from './components/onboarding/OnboardingWizard';
 import AdminPlansPanel from './components/org/AdminPlansPanel';
 import NotificationBell from './components/notifications/NotificationBell';
 import NotificationSettings from './components/notifications/NotificationSettings';
+import { LegalLinks } from './components/legal/LegalPage';
 
 // Invitation links look like https://app/?invite=<token>. The token is moved
 // to sessionStorage and removed from the address bar immediately so it does
@@ -622,7 +623,7 @@ function AuthView({ onLoginSuccess }) {
         try {
             await resendVerification(trimmedEmail);
             setResendCooldown(60);
-            setMsg(`A new 6-digit verification code has been sent to ${trimmedEmail}.`);
+            setMsg(`If ${trimmedEmail} is waiting to be verified, a new 6-digit code has been sent.`);
         } catch (error) {
             setErr(error?.message || 'Unable to resend verification code.');
         } finally {
@@ -946,6 +947,10 @@ function AuthView({ onLoginSuccess }) {
                                 <button type="button" onClick={() => switchMode('login')} className="text-cyan-400 hover:text-cyan-300 font-medium cursor-pointer">← Back to Sign in</button>
                             )}
                         </div>
+                        <p className="mt-4 text-[11px] text-slate-400">
+                            {mode === 'register' && 'By creating an account you accept the terms and confirm that you have read the privacy policy. '}
+                            <LegalLinks />
+                        </p>
                     </div>
                 </div>
             </div>
@@ -2672,6 +2677,8 @@ export default function App() {
                             <AppearanceSettings />
 
                             {orgCtx && <NotificationSettings key={orgCtx.organization.id} canManageOrg={can('org:manage')} showToast={showToast} />}
+
+                            <LegalLinks className="block text-xs text-slate-400" />
 
                             {isAdmin && <PanelNotice message={adminError} />}
 

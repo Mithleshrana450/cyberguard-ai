@@ -51,7 +51,7 @@ def test_days_parameter_is_clamped_to_sane_bounds(client):
     assert len(response.json()["alert_trend"]) == 90
 
 
-@patch("app.services.scanner_service.requests.get")
+@patch("app.core.net_safety.fetch")
 @patch("app.services.scanner_service.check_tls_certificate")
 def test_analytics_reflects_real_scan_data_end_to_end(mock_tls, mock_get, client):
     mock_tls.return_value = []
