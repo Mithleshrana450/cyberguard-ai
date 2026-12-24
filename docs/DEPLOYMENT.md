@@ -174,6 +174,6 @@ Neon provides point-in-time restore on paid plans (check the retention for your 
 
 ## Privacy policy and terms
 
-The pages are at `/privacy` and `/terms` and can be read without signing in. In Vercel, set `VITE_LEGAL_OPERATOR` (your name or company), `VITE_LEGAL_EMAIL` (contact address for privacy requests) and `VITE_LEGAL_COUNTRY` (whose law applies), then redeploy. They are public. Until the email is set, the pages say that no contact address has been published.
+The pages are at `/privacy` and `/terms` and can be read without signing in. In Vercel, set `VITE_LEGAL_OPERATOR` (your name or company), `VITE_LEGAL_EMAIL` (contact address for privacy requests) and `VITE_LEGAL_COUNTRY` (whose law applies), then redeploy. They are public. Without `VITE_LEGAL_EMAIL`, the default address in `LegalPage.jsx` is shown.
 
 The texts describe what the code does. Update `frontend/src/components/legal/LegalPage.jsx` when a feature stores new data, a retention time changes or a new outside service is added, and have a lawyer check them before you take customers.
