@@ -11,7 +11,7 @@ lives in app/services/auth_service.py. This is the "thin routes, fat
 services" pattern mentioned in the architecture doc.
 """
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, Response, status
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
@@ -81,8 +81,10 @@ def resend_verification(
 
 
 @router.post("/forgot-password", response_model=MessageResponse, dependencies=[_RL_EMAIL])
-def forgot_password(payload: ForgotPasswordRequest, db: Session = Depends(get_db)):
-    auth_service.request_password_reset(db, payload.email)
+def forgot_password(payload: ForgotPasswordRequest, background: BackgroundTasks, db: Session = Depends(get_db)):
+    send = auth_service.request_password_reset(db, payload.email)
+    if send:
+        background.add_task(send)
     return MessageResponse(message="If an account exists for that email, a reset code has been sent.")
 
 

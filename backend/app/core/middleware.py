@@ -46,22 +46,51 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
         return response
 
 
-class BodySizeLimitMiddleware(BaseHTTPMiddleware):
-    """Reject requests whose declared Content-Length exceeds the route's limit.
+class _TooLarge(Exception):
+    pass
 
-    Chunked requests without Content-Length still pass here; upload handlers
-    stream with their own hard cap and Pydantic models bound field sizes.
-    """
 
-    async def dispatch(self, request: Request, call_next) -> Response:
-        limit = (
-            UPLOAD_MAX_BODY_BYTES if request.url.path.startswith(_UPLOAD_PATH_PREFIXES) else DEFAULT_MAX_BODY_BYTES
-        )
-        declared = request.headers.get("content-length")
-        if declared:
-            try:
-                if int(declared) > limit:
-                    return JSONResponse(status_code=413, content={"detail": "Request body too large."})
-            except ValueError:
-                return JSONResponse(status_code=400, content={"detail": "Invalid Content-Length header."})
-        return await call_next(request)
+class BodySizeLimitMiddleware:
+    """Refuse bodies over the route's limit: by the declared size when there is one, and by counting what
+    arrives, so a request that leaves out Content-Length (chunked) cannot fill the memory."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            return await self.app(scope, receive, send)
+        limit = UPLOAD_MAX_BODY_BYTES if scope["path"].startswith(_UPLOAD_PATH_PREFIXES) else DEFAULT_MAX_BODY_BYTES
+        too_large = JSONResponse(status_code=413, content={"detail": "Request body too large."})
+        declared = dict(scope["headers"]).get(b"content-length")
+        if declared is not None:
+            if not declared.isdigit():
+                return await JSONResponse(status_code=400, content={"detail": "Invalid Content-Length header."})(
+                    scope, receive, send)
+            if int(declared) > limit:
+                return await too_large(scope, receive, send)
+        received, started, over = 0, False, False
+
+        async def counted():
+            nonlocal received, over
+            message = await receive()
+            if message["type"] == "http.request":
+                received += len(message.get("body", b""))
+                if received > limit:
+                    over = True
+                    raise _TooLarge
+            return message
+
+        async def tracked(message):
+            nonlocal started
+            if over and not started:
+                return  # the framework's own answer to the interrupted read; replaced below
+            started = True
+            await send(message)
+
+        try:
+            await self.app(scope, counted, tracked)
+        except _TooLarge:
+            pass
+        if over and not started:
+            await too_large(scope, receive, send)

@@ -27,7 +27,7 @@ Severity uses impact × exploitability for **any self-registered user**. Registr
 | CG-19 | Low | Deactivation/role change does not revoke refresh tokens | Fixed in Phase 2 |
 | CG-20 | Low | AI provider error bodies passed through to clients | Fixed in Phase 2 |
 | CG-21 | Info | Audit log covers only 2 action types; no tenant scope | ✅ Tenant-scoped audit log for org, member, invitation, department and report-export events (Phase 3.1); module-level events in Phase 4 |
-| CG-22 | Info | No dependency scanning / CI | CI added in Phase 2 (pytest, Postgres migration check, bandit, pip-audit, npm audit); audits are report-only until pinned deps are upgraded |
+| CG-22 | Info | No dependency scanning / CI | CI added in Phase 2 (pytest, Postgres migration check, bandit, pip-audit, npm audit); audits are report-only. Backend pins upgraded on 2026-12-24 (see the review below) |
 | CG-23 | Medium | `users.reset_code`/`reset_expires_at` existed only via a startup `ALTER TABLE`, never via a migration, so an Alembic-only Postgres would break password reset | Fixed in Phase 2 (migration `h2a7c1e9d4b3`) |
 | CG-24 | High | Any member with `scans:run` could scan **any public host** (SSRF was blocked, but third-party targets were not), so the platform could be used to probe sites the organization does not own | ✅ Fixed in Phase 3.4: a scan needs a **verified, active asset** of the caller's organization (DNS TXT or HTTP-file proof, < 90 days old), the target host must be covered by it, and the user must tick an explicit authorization confirmation. Redirects to hosts outside the asset are not followed. Every scan start is audit-logged with the asset and confirmation. |
 
@@ -176,3 +176,27 @@ Render/Cloudflare terminate TLS, so `request.client.host` is the proxy. **Fix:**
 - `bandit -r app -lll`: clean (MD5/SHA-1 forensic identifiers marked `usedforsecurity=False`).
 - Browser smoke test (production build served with the `vercel.json` CSP against a local backend): login works with no CSP violations. The scanner shows the SSRF block message for `169.254.169.254`. The network page shows the disabled-collector message. With an expired access token, two parallel 401s produced **exactly one** refresh call and the session survived (rotation-race fix verified).
 - **Not verified:** live Vercel/Render deployment (nothing was deployed), Turnstile under the new CSP (no site key in local dev), email delivery.
+
+---
+
+# Review of 24 December 2026
+
+**Method:** source review of sign-in, sessions, tenant checks, the permission on every route, uploads, outbound requests, the AI assistant and exports; `pip-audit`, `npm audit`, bandit (medium and up), and a search of the git history for secrets. Tests ran on local copies only; nothing was tested against production. **This is an internal review, not an independent penetration test.**
+
+| ID | Severity | Finding | Status |
+|---|---|---|---|
+| CG-25 | High | Outdated backend libraries with published vulnerabilities (Starlette, python-multipart, python-jose, requests, Pillow, dnspython, python-dotenv) | Fixed: upgraded; python-jose replaced by PyJWT |
+| CG-26 | High | The request size limit relied on `Content-Length`; a chunked request without it was read into memory without a limit, also without signing in | Fixed: the bytes that arrive are counted |
+| CG-27 | Medium | Website scanner and ownership check: DNS could change between the address check and the connection (DNS rebinding), leading to an internal host | Fixed: resolve, check and connect are one step |
+| CG-28 | Medium | The same email in different capitals could be registered as a second account, which made verification and password reset pick the wrong one | Fixed: new addresses are stored in lower case and compared without regard to capitals |
+| CG-29 | Low | Response time of sign-in and "Forgot password", and the answer of "Resend code", showed whether an email has an account | Fixed. Sign-up still says that an address is taken; it is behind the CAPTCHA and a rate limit |
+| CG-30 | Low | `docker build` on a developer's computer copied `backend/.env` into the image | Fixed: `backend/.dockerignore` |
+
+**Checked, no problem found:** every route needs a permission, a signed-in user or its own credential, except health, sign-in and the root page; tenant filters; CSRF on the session cookie; CSV formula escaping; no shell, `eval` or HTML injection in the app code; no secrets matching known key formats in the searched commits.
+
+**Accepted or open:**
+- Pillow 13.0.0 has one published vulnerability without a fixed version (CVE-2026-137940). Upgrade when one appears. Pillow reads image details in Digital Forensics.
+- `react-router-dom` has published vulnerabilities, but only unused pages import it and it is not in the built site. The remaining `npm audit` findings are in development tools (Vitest and its parts).
+- Members cannot delete their own account in the app; requests are handled by the operator.
+- Sign-in records and the audit log have no automatic time limit.
+- Accounts have no two-factor sign-in.

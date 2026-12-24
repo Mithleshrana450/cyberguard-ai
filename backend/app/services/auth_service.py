@@ -13,6 +13,7 @@ import logging
 import secrets
 import uuid
 from datetime import datetime, timedelta, timezone
+from functools import lru_cache
 
 from fastapi import HTTPException, status
 from sqlalchemy import func
@@ -41,6 +42,11 @@ def _hash_code(code: str) -> str:
     return hashlib.sha256(code.encode("utf-8")).hexdigest()
 
 
+@lru_cache
+def _dummy_hash() -> str:
+    return hash_password(secrets.token_urlsafe(16))
+
+
 def _normalize_utc(dt: datetime) -> datetime:
     return dt.replace(tzinfo=timezone.utc) if dt.tzinfo is None else dt
 
@@ -50,10 +56,18 @@ def _is_configured_admin_email(email: str) -> bool:
     return email.strip().lower() in configured
 
 
+def find_user(db: Session, email: str) -> User | None:
+    """Capitals do not matter. If older accounts differ only in capitals, the exact spelling wins."""
+    email = email.strip()
+    rows = db.query(User).filter(func.lower(User.email) == email.lower()).order_by(User.created_at).all()
+    return next((u for u in rows if u.email == email), rows[0] if rows else None)
+
+
 def register_user(
     db: Session, email: str, password: str, full_name: str, organization_name: str | None = None
 ) -> User:
-    existing = db.query(User).filter(User.email == email).first()
+    email = email.strip().lower()
+    existing = find_user(db, email)
     if existing:
         # 409 Conflict is the correct status code for "resource already
         # exists" - not 400, which is for malformed requests.
@@ -122,14 +136,16 @@ def authenticate_and_issue_tokens(
 ) -> dict:
     from app.services import siem_service  # local import avoids a circular import with siem_service
 
-    user = db.query(User).filter(User.email == email).first()
+    user = find_user(db, email)
+    # Checked against a dummy without an account, so the answer takes equally long either way.
+    password_ok = verify_password(password, user.hashed_password if user else _dummy_hash())
 
     # Deliberately vague error message: "Incorrect email or password" for
     # BOTH "email doesn't exist" and "password is wrong" cases. Returning a
     # different message for each (e.g. "no account with that email") lets
     # an attacker enumerate which emails are registered - a real OWASP
     # concern (user enumeration).
-    if not user or not verify_password(password, user.hashed_password):
+    if not user or not password_ok:
         siem_service.record_login_attempt(
             db, redis_client, email, ip_address, success=False, user_id=user.id if user else None
         )
@@ -236,7 +252,7 @@ def get_user_by_id(db: Session, user_id: str) -> User | None:
 
 
 def verify_email_code(db: Session, email: str, code: str) -> User:
-    user = db.query(User).filter(func.lower(User.email) == email.strip().lower()).first()
+    user = find_user(db, email)
     if not user:
         # Same response as a wrong code - don't reveal whether the account exists.
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Invalid verification code.")
@@ -299,11 +315,9 @@ def resend_verification_code(db: Session, redis_client, email: str) -> None:
 
     redis_client.setex(cooldown_key, RESEND_COOLDOWN_SECONDS, "1")
 
-    user = db.query(User).filter(User.email == email.strip()).first()
-    if not user:
-        return
-    if user.is_verified:
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Email is already verified.")
+    user = find_user(db, email)
+    if not user or user.is_verified:
+        return  # the caller gets the same answer, so it does not show which addresses have accounts
 
     code = _generate_verification_code()
     user.verification_code = _hash_code(code)
@@ -313,15 +327,14 @@ def resend_verification_code(db: Session, redis_client, email: str) -> None:
     send_verification_email(user.email, user.full_name, code)
 
 
-def request_password_reset(db: Session, email: str) -> None:
+def request_password_reset(db: Session, email: str):
     """
-    Generate and email a 6-digit password reset code if the account exists.
-    Never raises for missing accounts so callers cannot enumerate users.
+    Create a 6-digit password reset code if the account exists. Returns a function that emails it, or None.
+    The route calls it after answering, so the time taken does not show whether the account exists.
     """
-    normalized = email.strip().lower()
-    user = db.query(User).filter(func.lower(User.email) == normalized).first()
+    user = find_user(db, email)
     if not user or not user.is_active:
-        return
+        return None
 
     code = _generate_verification_code()
     user.reset_code = _hash_code(code)
@@ -329,16 +342,20 @@ def request_password_reset(db: Session, email: str) -> None:
     user.reset_attempts = 0
     db.commit()
 
+    address, name = user.email, user.full_name
+    return lambda: _email_reset_code(address, name, code)
+
+
+def _email_reset_code(address: str, name: str, code: str) -> None:
     try:
-        send_password_reset_email(user.email, user.full_name, code)
-    except Exception as exc:
+        send_password_reset_email(address, name, code)
+    except Exception as exc:  # noqa: BLE001 - nobody is waiting for this answer
         logger.warning("Failed to deliver password reset email: %s", getattr(exc, "detail", None) or type(exc).__name__)
 
 
 def reset_password_with_code(db: Session, email: str, code: str, new_password: str) -> None:
     """Verify the 6-digit reset code, update the password, and revoke existing sessions."""
-    normalized = email.strip().lower()
-    user = db.query(User).filter(func.lower(User.email) == normalized).first()
+    user = find_user(db, email)
     if not user or not user.is_active:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Invalid or expired reset code.")
 

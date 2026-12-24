@@ -85,7 +85,7 @@ def test_asset_limit_enforced_including_csv(client):
 
 
 @patch("app.services.scanner_service.check_tls_certificate", return_value=[])
-@patch("app.services.scanner_service.requests.get")
+@patch("app.core.net_safety.fetch")
 def test_monthly_scan_limit(mock_get, _tls, client):
     from unittest.mock import MagicMock
 
