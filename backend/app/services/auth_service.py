@@ -22,7 +22,7 @@ from app.core.config import settings
 from app.core.security import create_access_token, hash_password, verify_password
 from app.models.refresh_token import RefreshToken
 from app.models.user import User, UserRole
-from app.services.email_service import send_password_reset_email, send_verification_email
+from app.services.email_service import EmailDeliveryError, send_password_reset_email, send_verification_email
 
 logger = logging.getLogger(__name__)
 
@@ -87,6 +87,13 @@ def register_user(
     )
     try:
         send_verification_email(user.email, user.full_name, code)
+    except EmailDeliveryError as exc:
+        db.rollback()
+        raise HTTPException(exc.status_code, (
+            "We couldn't send your code right now. Your account was not created. Please try again in a few minutes."
+            if exc.temporary else
+            "We couldn't send a code to this address. Your account was not created. Check the address, or contact "
+            "the site's administrator if it is correct.")) from exc
     except Exception:
         db.rollback()
         raise
@@ -325,7 +332,7 @@ def request_password_reset(db: Session, email: str) -> None:
     try:
         send_password_reset_email(user.email, user.full_name, code)
     except Exception as exc:
-        logger.warning("Failed to deliver password reset email to %s: %s", user.email, exc)
+        logger.warning("Failed to deliver password reset email: %s", getattr(exc, "detail", None) or type(exc).__name__)
 
 
 def reset_password_with_code(db: Session, email: str, code: str, new_password: str) -> None:
