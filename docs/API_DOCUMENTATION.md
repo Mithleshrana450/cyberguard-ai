@@ -342,6 +342,34 @@ Statuses: `pending`, `approved` (manual, still to be done), `done`, `rejected`, 
 
 **Two-person rule:** the person who asked cannot approve (403). Only an owner can turn this off, with `PATCH /organizations/current {"two_person_actions": false}`; the audit log records it.
 
+## Notifications
+
+Phase 5.1. Everyone sees only their own notifications, in the current organization, and only kinds their role works with.
+
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/notifications?unread=&limit=&offset=` | `{unread, more, items}`. `page` and `target_id` say what to open. |
+| GET | `/notifications/unread-count` | The website asks every minute while it is visible. |
+| POST | `/notifications/read` | `{ids}`, or no ids for all. |
+| GET, PUT | `/notifications/settings` | PUT `{email: {kind: true or false}}`: which kinds to get by email. All are on by default. |
+| POST | `/notifications/test-email` | To the caller's own address. 3 per 10 minutes. |
+
+| `kind` | Who is told |
+|---|---|
+| `siem_alert` | Roles with `siem:triage`. New alerts at or above the organization's level, or alerts that rise to it. |
+| `incident_assigned` | The person an incident or task is assigned to. |
+| `incident_overdue` | The assignee; without one, everyone with `incidents:approve`. Once per due date. |
+| `approval_needed` | People who may approve the request, except the person who asked. Marked as read once it is decided. |
+| `approval_result` | The person who asked. |
+| `device_offline` | Roles with `endpoints:manage`. |
+| `scan_failed` | The person who made the schedule; if they can no longer scan, owners and admins. |
+
+- The lowest severity for SIEM alerts is `notify_min_severity` in `PATCH /organizations/current` (`org:manage`): `low`, `medium`, `high` (default) or `critical`.
+- Repeats of the same unread thing within 24 hours are counted on one row. Demo data never notifies.
+- **Email:** sent about 20 seconds after the event, so things that happen together arrive as one message. At most 10 an hour per person; the rest wait. Emails contain fixed texts and a link: no addresses, user names or incident titles. The organization's name is included.
+- A failed email is tried 5 times over about 9 hours, then shown as `failed`. `email_status`: `none`, `pending`, `sent`, `failed`, `skipped` (already read, turned off or no longer allowed).
+- Read notifications are deleted after 30 days, unread ones after 90.
+
 ## Reports
 
 | Method | Path | Access | Notes |

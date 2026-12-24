@@ -402,6 +402,7 @@ def overview(db: Session, ctx: TenantContext) -> dict:
 
 def check_offline(db: Session) -> int:
     """Raise one 'Endpoint stopped reporting' SIEM alert per offline period per device."""
+    from app.services import notifications
     from app.services.siem_pipeline import enabled_rules
     from app.services.siem_rules import RULES_BY_ID
 
@@ -409,6 +410,7 @@ def check_offline(db: Session) -> int:
     now = _now()
     raised = 0
     enabled_cache: dict = {}
+    silent: dict = {}
     candidates = db.query(Device).filter(Device.revoked_at.is_(None), Device.offline_alerted_at.is_(None)).all()
     for device in candidates:
         if device_status(device, now) != "offline":
@@ -430,6 +432,13 @@ def check_offline(db: Session) -> int:
             dedup_key=_hash(f"{rule['id']}|{device.id}|{seen.isoformat()}"), group_label=f"host={name}"[:500],
             event_count=1, host=device.hostname, sample_event_ids="[]", first_seen_at=seen, last_seen_at=now,
         ))
+        silent.setdefault(org, []).append((device.id, name))
         raised += 1
+    for org, devices in silent.items():
+        # Its own kind of notification, so the alert above does not go through alert_raised.
+        notifications.notify(
+            db, org, notifications.eligible(db, org, "device_offline"), "device_offline",
+            f"Device stopped reporting: {devices[0][1]}", "A device stopped reporting", group="offline",
+            target_id=devices[0][0], severity=rule["severity"], n=len(devices), many="{n} devices stopped reporting")
     db.commit()
     return raised

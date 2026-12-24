@@ -37,6 +37,7 @@ from app.models.organization import Organization
 from app.models.siem import SiemAlert, SiemAlertStatus
 from app.services.audit_log import record_audit_log
 from app.services.network_analysis import COMMON_PORTS, check_target_authorized
+from app.services.notifications import alert_raised
 
 CHECK_TYPES = ("icmp", "tcp", "snmp")
 MIN_INTERVAL = {"icmp": 30, "tcp": 30, "snmp": 60}
@@ -472,12 +473,14 @@ def _alert(db: Session, org_id, rule_id: str, label: str, description: str, host
     if rule_id not in enabled_cache[org_id]:
         return False
     rule = RULES_BY_ID[rule_id]
-    db.add(SiemAlert(
+    alert = SiemAlert(
         organization_id=org_id, rule_id=rule_id, title=f"{rule['name']}: {label}"[:255],
         description=f"{rule['description']} {description}"[:4000], severity=rule["severity"],
         status=SiemAlertStatus.NEW, dedup_key=hashlib.sha256(key.encode()).hexdigest(), group_label=label[:500],
         event_count=1, host=host[:255], sample_event_ids="[]", first_seen_at=first_seen, last_seen_at=_now(),
-    ))
+    )
+    db.add(alert)
+    alert_raised(db, alert, rule["name"])
     return True
 
 

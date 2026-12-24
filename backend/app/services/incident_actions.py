@@ -29,7 +29,9 @@ from app.models.threat_intel import Verdict
 from app.models.user import User
 from app.services import endpoint_service, ioc_service, organization_service, siem_pipeline
 from app.services import threat_intel_analysis as tia
-from app.services.incident_service import _conflict, _locked, _log, _now, _withdraw_for_new_work
+from app.services.incident_service import (_conflict, _locked, _log, _now, _withdraw_for_new_work, settle_approvals,
+                                           tell_requester)
+from app.services.notifications import eligible, notify
 
 MAX_ACTIONS = 100
 
@@ -115,6 +117,11 @@ def request(db: Session, ctx: TenantContext, incident_id, payload) -> Incident:
     # The target is not named: not everyone who reads the incident may see it.
     _log(db, ctx, incident, "action_requested", f"{KINDS[kind][0]}. Reason: {payload.reason}")
     _withdraw_for_new_work(db, ctx, incident)
+    # Only people who may really approve this action, never the person who asked.
+    notify(db, ctx.org_id, eligible(db, ctx.org_id, "approval_needed", exclude=ctx.user_id, also=KINDS[kind][2]),
+           "approval_needed", f"{KINDS[kind][0]} waits for your approval: {incident.title}",
+           "A response action waits for approval", group=str(incident.id), target_id=incident.id,
+           severity=incident.severity.value, many="{n} requests wait for your approval")
     db.commit()
     return incident
 
@@ -132,6 +139,11 @@ def _load(db: Session, ctx: TenantContext, incident_id, action_id, expected: Act
     if action.status != expected:
         raise _conflict(f"This action is already {action.status.value}.")
     return incident, action
+
+
+def _decided(db: Session, ctx: TenantContext, incident: Incident, action: IncidentAction, outcome: str) -> None:
+    tell_requester(db, ctx, incident, action.requested_by, f"{outcome}: {KINDS[action.kind][0]}")
+    settle_approvals(db, incident)
 
 
 def _run(db: Session, ctx: TenantContext, action: IncidentAction) -> str:
@@ -165,11 +177,13 @@ def approve(db: Session, ctx: TenantContext, incident_id, action_id) -> Incident
     if action.kind in MANUAL:
         action.status = ActionStatus.APPROVED
         _log(db, ctx, incident, "action_approved", f"{label}. {asked}")
+        _decided(db, ctx, incident, action, "Approved, to be done")
         db.commit()
         return incident
 
     action.status, action.finished_by, action.finished_at = ActionStatus.DONE, ctx.user_id, _now()
     _log(db, ctx, incident, "action_done", f"{label}. {asked}")
+    _decided(db, ctx, incident, action, "Approved and done")
     try:
         result = _run(db, ctx, action)
     except HTTPException as exc:
@@ -188,6 +202,7 @@ def reject(db: Session, ctx: TenantContext, incident_id, action_id, reason: str)
     action.status, action.result = ActionStatus.REJECTED, reason
     action.decided_by, action.decided_at = ctx.user_id, _now()
     _log(db, ctx, incident, "action_rejected", f"{KINDS[action.kind][0]}. {reason}")
+    _decided(db, ctx, incident, action, "Rejected")
     db.commit()
     return incident
 
@@ -198,6 +213,7 @@ def withdraw(db: Session, ctx: TenantContext, incident_id, action_id) -> Inciden
         raise _forbidden("Only the person who asked can withdraw a request.")
     action.status, action.finished_by, action.finished_at = ActionStatus.CANCELLED, ctx.user_id, _now()
     _log(db, ctx, incident, "action_withdrawn", KINDS[action.kind][0])
+    settle_approvals(db, incident)
     db.commit()
     return incident
 
@@ -208,6 +224,7 @@ def finish(db: Session, ctx: TenantContext, incident_id, action_id, done: bool, 
     action.status = ActionStatus.DONE if done else ActionStatus.CANCELLED
     action.result, action.finished_by, action.finished_at = note, ctx.user_id, _now()
     _log(db, ctx, incident, "action_done" if done else "action_not_done", f"{KINDS[action.kind][0]}. {note}")
+    tell_requester(db, ctx, incident, action.requested_by, f"{'Done' if done else 'Not done'}: {KINDS[action.kind][0]}")
     db.commit()
     return incident
 

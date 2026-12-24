@@ -29,7 +29,7 @@ from sqlalchemy import update
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
-from app.core.permissions import SCANS_RUN, permissions_for
+from app.core.permissions import ORG_MANAGE, SCANS_RUN, permissions_for
 from app.core.tenancy import TenantContext
 from app.db.session import SessionLocal
 from app.models.asset import Asset, AssetType
@@ -144,7 +144,21 @@ def _after_job(db: Session, job: Job) -> None:
     schedule.last_error = None if job.status == JobStatus.SUCCEEDED else (job.error or "Failed")[:500]
     if job.status == JobStatus.FAILED and job.error and job.error.startswith("Not authorized:"):
         schedule.enabled = False
+    if job.status == JobStatus.FAILED:
+        notify_schedule_failed(db, schedule)
     db.commit()
+
+
+def notify_schedule_failed(db: Session, schedule: ScanSchedule) -> None:
+    """Tell the person who made the schedule, or the owners and admins when that person cannot run scans any more."""
+    from app.services import notifications
+
+    org_id = schedule.organization_id
+    people = notifications.eligible(db, org_id, "scan_failed", only=[schedule.created_by]) or notifications.eligible(
+        db, org_id, "scan_failed", also=ORG_MANAGE)
+    notifications.notify(db, org_id, people, "scan_failed", f"Scheduled scan failed: {schedule.target_url}",
+                         "A scheduled scan failed", group=str(schedule.id), target_id=schedule.id,
+                         many="Scheduled scan failed {n} times")
 
 
 # --------------------------------------------------------------------------
@@ -157,19 +171,20 @@ def recover(db: Session, *, stale_only: bool) -> dict:
     q = db.query(Job).filter(Job.status == JobStatus.RUNNING)
     if stale_only:
         q = q.filter(Job.started_at < _now() - STALE_AFTER)
-    failed = 0
-    for job in q:
+    interrupted = q.all()
+    for job in interrupted:
         job.status = JobStatus.FAILED
         job.error = "Interrupted (the server restarted or the job timed out). Run it again."
         job.message = "Failed"
         job.finished_at = _now()
-        failed += 1
     db.commit()
+    for job in interrupted:
+        _after_job(db, job)
     queued = [j.id for j in db.query(Job.id).filter(Job.status == JobStatus.QUEUED)]
     if not stale_only:
         for job_id in queued:
             dispatch(job_id)
-    return {"failed": failed, "redispatched": len(queued) if not stale_only else 0}
+    return {"failed": len(interrupted), "redispatched": len(queued) if not stale_only else 0}
 
 
 def purge_finished(db: Session, days: int | None = None) -> int:

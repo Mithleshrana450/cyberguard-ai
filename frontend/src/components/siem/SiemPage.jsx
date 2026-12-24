@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { showOnce } from '../network/ui';
 import {
     Activity, AlertTriangle, CheckCircle2, Copy, Database, KeyRound, ListChecks, Pause, Play, RefreshCw, Search,
     ShieldAlert, Trash2, X,
@@ -187,7 +188,7 @@ function DetectionDetail({ id, can, onChanged, onClose, showToast }) {
     );
 }
 
-function DetectionsTab({ can, showToast, refreshKey, onChanged }) {
+function DetectionsTab({ initialId, can, showToast, refreshKey, onChanged }) {
     const [view, setView] = useState('open');
     const [severity, setSeverity] = useState('');
     const [q, setQ] = useState('');
@@ -195,7 +196,7 @@ function DetectionsTab({ can, showToast, refreshKey, onChanged }) {
     const [data, setData] = useState({ items: [], total: 0 });
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState('');
-    const [selected, setSelected] = useState(null);
+    const [selected, setSelected] = useState(initialId);
 
     const load = useCallback(async () => {
         setLoading(true);
@@ -256,7 +257,7 @@ function DetectionsTab({ can, showToast, refreshKey, onChanged }) {
                 {data.total > data.items.length && <div className="text-[11px] text-slate-500">Showing {data.items.length} of {data.total}. Narrow the filters to see more.</div>}
             </div>
             {selected && (
-                <div className="xl:col-span-2">
+                <div ref={showOnce} key={`at-${selected}`} className="xl:col-span-2">
                     <DetectionDetail key={selected} id={selected} can={can} showToast={showToast}
                         onChanged={() => { load(); onChanged(); }} onClose={() => setSelected(null)} />
                 </div>
@@ -502,7 +503,7 @@ function RulesTab({ can, showToast, refreshKey }) {
 
 // ------------------------------------------------------------------ page
 
-export default function SiemPage({ can, showToast, legacy }) {
+export default function SiemPage({ can, showToast, legacy, initialId = null }) {
     const [tab, setTab] = useState('detections');
     const [overview, setOverview] = useState(null);
     const [error, setError] = useState('');
@@ -595,7 +596,7 @@ export default function SiemPage({ can, showToast, legacy }) {
                 ))}
             </div>
 
-            {tab === 'detections' && <DetectionsTab can={can} showToast={showToast} refreshKey={refreshKey} onChanged={loadOverview} />}
+            {tab === 'detections' && <DetectionsTab initialId={initialId} can={can} showToast={showToast} refreshKey={refreshKey} onChanged={loadOverview} />}
             {tab === 'logs' && <LogsTab refreshKey={refreshKey} />}
             {tab === 'sources' && can('siem:manage') && <SourcesTab showToast={showToast} onChanged={loadOverview} />}
             {tab === 'rules' && <RulesTab can={can} showToast={showToast} refreshKey={refreshKey} />}

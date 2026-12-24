@@ -721,3 +721,11 @@ export const deleteDevice = (id) => apiRequest(`/api/v1/endpoints/devices/${id}`
 export const listEnrollmentTokens = () => apiRequest('/api/v1/endpoints/tokens');
 export const createEnrollmentToken = (data) => apiRequest('/api/v1/endpoints/tokens', { method: 'POST', body: JSON.stringify(data) });
 export const revokeEnrollmentToken = (id) => apiRequest(`/api/v1/endpoints/tokens/${id}`, { method: 'DELETE' });
+
+// --- Notifications (Phase 5.1) ---
+export const getUnreadCount = () => apiRequest('/api/v1/notifications/unread-count');
+export const listNotifications = ({ offset = 0 } = {}) => apiRequest(`/api/v1/notifications?limit=20&offset=${offset}`);
+export const markNotificationsRead = (ids) => apiRequest('/api/v1/notifications/read', { method: 'POST', body: JSON.stringify({ ids }) });
+export const getNotificationSettings = () => apiRequest('/api/v1/notifications/settings');
+export const saveNotificationSettings = (email) => apiRequest('/api/v1/notifications/settings', { method: 'PUT', body: JSON.stringify({ email }) });
+export const sendTestEmail = () => apiRequest('/api/v1/notifications/test-email', { method: 'POST' });

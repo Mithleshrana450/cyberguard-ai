@@ -33,6 +33,7 @@ from app.models.vulnerability import Vulnerability
 from app.services.audit_log import record_audit_log
 from app.services.incident_playbooks import BUILT_IN
 from app.services.incident_workflow import is_valid_transition
+from app.services.notifications import eligible, notify, settle
 from app.services.organization_service import members_with, people
 
 DUE_DAYS = {IncidentSeverity.CRITICAL: 1, IncidentSeverity.HIGH: 3, IncidentSeverity.MEDIUM: 7,
@@ -137,7 +138,7 @@ def update_incident(db: Session, ctx: TenantContext, incident_id, changes: dict)
         else:
             _log(db, ctx, incident, "status_changed", f"{old.value} to {new_status.value}")
         if incident.close_requested_by:
-            _clear_request(incident)
+            _clear_request(db, incident)
             _log(db, ctx, incident, "close_withdrawn", "The status was changed.")
 
     new_severity = changes.get("severity")
@@ -153,6 +154,8 @@ def update_incident(db: Session, ctx: TenantContext, incident_id, changes: dict)
         user = _assignee(db, ctx, changes["assigned_to"]) if changes["assigned_to"] else None
         incident.assigned_to = user.id if user else None
         _log(db, ctx, incident, "assigned" if user else "unassigned", f"{user.full_name} <{user.email}>" if user else "")
+        _tell_assignee(db, ctx, incident, user, f"Incident assigned to you: {incident.title}",
+                       "An incident was assigned to you")
 
     if "due_at" in changes and changes["due_at"] != _utc(incident.due_at):
         incident.due_at = changes["due_at"]
@@ -160,6 +163,35 @@ def update_incident(db: Session, ctx: TenantContext, incident_id, changes: dict)
 
     db.commit()
     return incident
+
+
+def notify_overdue(db: Session) -> int:
+    """Tell people once per due date (maintenance tick, all organizations). The assignee is told; when there is
+    none, or they can no longer work incidents, everyone who can approve is."""
+    now = _now()
+    rows = db.query(Incident).filter(
+        Incident.due_at < now, Incident.status.not_in(FINISHED), Incident.organization_id.is_not(None),
+        or_(Incident.overdue_notified_for.is_(None), Incident.overdue_notified_for != Incident.due_at),
+    ).order_by(Incident.due_at).limit(1000).with_for_update(skip_locked=True).all()
+    todo: dict = {}
+    managers: dict = {}
+    for incident in rows:
+        org_id = incident.organization_id
+        incident.overdue_notified_for = incident.due_at
+        users = eligible(db, org_id, "incident_overdue", only=[incident.assigned_to]) if incident.assigned_to else None
+        if not users:
+            if org_id not in managers:
+                managers[org_id] = eligible(db, org_id, "incident_overdue", also=P.INCIDENTS_APPROVE)
+            users = managers[org_id]
+        for user_id in users:
+            todo.setdefault((org_id, user_id), []).append(incident)
+    for (org_id, user_id), items in sorted(todo.items(), key=lambda entry: str(entry[0])):
+        worst = min(items, key=lambda i: DUE_DAYS[i.severity])
+        notify(db, org_id, [user_id], "incident_overdue", f"Overdue: {worst.title}", "An incident is overdue",
+               group="overdue", target_id=worst.id, severity=worst.severity.value, n=len(items),
+               many="{n} incidents are overdue")
+    db.commit()
+    return len(rows)
 
 
 def add_note(db: Session, ctx: TenantContext, incident_id, content: str) -> IncidentNote:
@@ -176,8 +208,33 @@ def add_note(db: Session, ctx: TenantContext, incident_id, content: str) -> Inci
 # closing
 # --------------------------------------------------------------------------
 
-def _clear_request(incident: Incident) -> None:
+def _clear_request(db: Session, incident: Incident) -> None:
     incident.close_requested_by = incident.close_requested_at = None
+    settle_approvals(db, incident)
+
+
+def settle_approvals(db: Session, incident: Incident) -> None:
+    """Take the approval notifications away once nothing on the incident waits for a decision."""
+    db.flush()
+    if incident.close_requested_by is None and db.query(IncidentAction.id).filter(
+            IncidentAction.incident_id == incident.id, IncidentAction.status == ActionStatus.PENDING).first() is None:
+        settle(db, incident.organization_id, "approval_needed", incident.id)
+
+
+def _tell_assignee(db: Session, ctx: TenantContext, incident: Incident, user: User | None, title: str,
+                   email_text: str) -> None:
+    if user and user.id != ctx.user_id:
+        notify(db, ctx.org_id, [user.id], "incident_assigned", title, email_text, group=str(incident.id),
+               target_id=incident.id, severity=incident.severity.value,
+               many="{n} assignments to you in: " + incident.title.replace("{", "(").replace("}", ")"))
+
+
+def tell_requester(db: Session, ctx: TenantContext, incident: Incident, user_id, text: str) -> None:
+    """The outcome of someone's request. Nobody is told about their own decisions."""
+    if user_id != ctx.user_id:
+        notify(db, ctx.org_id, eligible(db, ctx.org_id, "approval_result", only=[user_id]), "approval_result",
+               f"{text}: {incident.title}", "Someone decided on a request you made", group=f"{incident.id}:{text}",
+               target_id=incident.id, severity=incident.severity.value)
 
 
 def _needs_approval(db: Session, incident: Incident) -> bool:
@@ -202,7 +259,7 @@ def _assert_ready_to_close(db: Session, incident: Incident) -> None:
 
 def _close(db: Session, ctx: TenantContext, incident: Incident, note: str = "") -> None:
     incident.status, incident.closed_at = IncidentStatus.CLOSED, _now()
-    _clear_request(incident)
+    _clear_request(db, incident)
     # Reopening clears the fields, so the conclusion is also kept in the timeline.
     text = f"Root cause: {incident.root_cause}\nSummary: {incident.closing_summary}"
     if incident.lessons_learned:
@@ -229,6 +286,10 @@ def close_incident(db: Session, ctx: TenantContext, incident_id, payload) -> Inc
     else:
         incident.close_requested_by, incident.close_requested_at = ctx.user_id, _now()
         _log(db, ctx, incident, "close_requested")
+        notify(db, ctx.org_id, eligible(db, ctx.org_id, "approval_needed", exclude=ctx.user_id), "approval_needed",
+               f"Closing waits for your approval: {incident.title}", "A request to close an incident waits for approval",
+               group=str(incident.id), target_id=incident.id, severity=incident.severity.value,
+               many="{n} requests wait for your approval")
     db.commit()
     return incident
 
@@ -242,9 +303,11 @@ def decide_close(db: Session, ctx: TenantContext, incident_id, reject_reason: st
     if reject_reason is None:
         _assert_ready_to_close(db, incident)
         requester = db.get(User, incident.close_requested_by)
+        tell_requester(db, ctx, incident, requester.id, "Closing approved")
         _close(db, ctx, incident, f"Approved. Requested by {requester.full_name} <{requester.email}>.")
     else:
-        _clear_request(incident)
+        tell_requester(db, ctx, incident, incident.close_requested_by, "Closing rejected")
+        _clear_request(db, incident)
         _log(db, ctx, incident, "close_rejected", reject_reason)
     db.commit()
     return incident
@@ -268,7 +331,7 @@ def _add_tasks(db: Session, ctx: TenantContext, incident: Incident, steps: list[
 
 def _withdraw_for_new_work(db: Session, ctx: TenantContext, incident: Incident) -> None:
     if incident.close_requested_by:
-        _clear_request(incident)
+        _clear_request(db, incident)
         _log(db, ctx, incident, "close_withdrawn", "Work was added.")
 
 
@@ -278,6 +341,8 @@ def add_task(db: Session, ctx: TenantContext, incident_id, payload) -> Incident:
     _add_tasks(db, ctx, incident, [{"title": payload.title, "details": payload.details.strip()}],
                assigned_to=user.id if user else None)
     _log(db, ctx, incident, "task_added", payload.title)
+    _tell_assignee(db, ctx, incident, user, f"Task assigned to you in: {incident.title}",
+                   "A task in an incident was assigned to you")
     _withdraw_for_new_work(db, ctx, incident)
     db.commit()
     return incident
@@ -292,6 +357,8 @@ def update_task(db: Session, ctx: TenantContext, incident_id, task_id, changes: 
         user = _assignee(db, ctx, changes["assigned_to"]) if changes["assigned_to"] else None
         task.assigned_to = user.id if user else None
         _log(db, ctx, incident, "task_assigned", f"{task.title}: {user.full_name if user else 'nobody'}")
+        _tell_assignee(db, ctx, incident, user, f"Task assigned to you in: {incident.title}",
+                       "A task in an incident was assigned to you")
     new = changes.get("status")
     if new and new != task.status:
         reason = (changes.get("skip_reason") or "").strip()

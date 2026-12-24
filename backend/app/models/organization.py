@@ -62,6 +62,8 @@ class Organization(Base):
     )
     # Phase 4.9b: a response action needs the approval of someone other than the person who asked. Owner only.
     two_person_actions: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true(), nullable=False)
+    # Phase 5.1: the lowest severity of SIEM alerts people are notified about.
+    notify_min_severity: Mapped[str] = mapped_column(String(10), default="high", server_default="high", nullable=False)
     created_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
 

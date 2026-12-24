@@ -105,9 +105,9 @@ function IncidentList({ can, onOpen }) {
     );
 }
 
-export default function IncidentsPage({ can, showToast }) {
+export default function IncidentsPage({ can, showToast, initialId = null }) {
     const [tab, setTab] = useState('incidents');
-    const [openId, setOpenId] = useState(null);
+    const [openId, setOpenId] = useState(initialId);
     const go = (next) => { setTab(next); setOpenId(null); };
     return (
         <div className="space-y-4">

@@ -33,6 +33,13 @@ export const Badge = ({ s }) => {
     const [label, cls] = STATUS[s] || [s, STATUS.pending[1]];
     return <span title={STATUS_HELP[s] || ''} className={`px-2 py-0.5 rounded border text-[10px] font-semibold uppercase whitespace-nowrap ${cls}`}>{label}</span>;
 };
+// For the details of a chosen record: on small screens they are far below the list.
+export const showOnce = (el) => {
+    if (el && !el.dataset.shown) {
+        el.dataset.shown = '1';
+        if (el.getBoundingClientRect().top > window.innerHeight * 0.8) el.scrollIntoView({ block: 'center' });
+    }
+};
 export const fmtTime = (iso) => (iso ? new Date(iso).toLocaleString() : '—');
 export function ago(iso) {
     if (!iso) return 'never';

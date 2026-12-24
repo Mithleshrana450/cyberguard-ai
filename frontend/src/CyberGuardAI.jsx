@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react'
 import {
     Shield, LayoutDashboard, Radar, Activity, Globe, Fingerprint, MailWarning, Laptop,
     Network, Bot, AlertTriangle, FileText, BarChart3, Users, Settings,
-    Search, Bell, ChevronLeft, ChevronRight, Menu, X, Lock, Eye, EyeOff,
+    Search, ChevronLeft, ChevronRight, Menu, X, Lock, Eye, EyeOff,
     CheckCircle2, AlertCircle, Download, Copy, Check, Send, Trash2,
     Play, Pause, RefreshCw, ArrowUpRight, LogOut, Sparkles,
     ChevronDown, ChevronUp, ShieldAlert, Plus, ShieldCheck, Building2, Server, Bug, CalendarClock
@@ -65,17 +65,37 @@ import ForensicsPage from './components/forensics/ForensicsPage';
 import IncidentsPage from './components/incidents/IncidentsPage';
 import OnboardingWizard from './components/onboarding/OnboardingWizard';
 import AdminPlansPanel from './components/org/AdminPlansPanel';
+import NotificationBell from './components/notifications/NotificationBell';
+import NotificationSettings from './components/notifications/NotificationSettings';
 
 // Invitation links look like https://app/?invite=<token>. The token is moved
 // to sessionStorage and removed from the address bar immediately so it does
 // not linger in history or leak through the Referer header.
 const INVITE_KEY = 'cyberguard_pending_invite';
+// Links in notification emails look like https://app/?open=incidents:<id>&org=<id>.
+// They are kept until the person has signed in. Access is checked by the backend.
+const OPEN_KEY = 'cyberguard_pending_open';
+const OPEN_PAGES = ['siem', 'incidents', 'endpoints', 'scanner'];
+function takePendingOpen() {
+    try {
+        const { open, org } = JSON.parse(sessionStorage.getItem(OPEN_KEY)) || {};
+        const [page, id] = (open || '').split(':');
+        if (page !== 'notifications' && !OPEN_PAGES.includes(page)) return null;
+        return { page, id: /^[0-9a-f-]{36}$/i.test(id || '') ? id : null, org };
+    } catch {
+        return null;
+    } finally {
+        sessionStorage.removeItem(OPEN_KEY);
+    }
+}
 if (typeof window !== 'undefined') {
     const params = new URLSearchParams(window.location.search);
     const inviteToken = params.get('invite');
-    if (inviteToken) {
-        sessionStorage.setItem(INVITE_KEY, inviteToken);
-        params.delete('invite');
+    const open = params.get('open');
+    if (open) sessionStorage.setItem(OPEN_KEY, JSON.stringify({ open, org: params.get('org') }));
+    if (inviteToken) sessionStorage.setItem(INVITE_KEY, inviteToken);
+    if (inviteToken || open) {
+        ['invite', 'open', 'org'].forEach((name) => params.delete(name));
         const qs = params.toString();
         window.history.replaceState(null, '', window.location.pathname + (qs ? `?${qs}` : '') + window.location.hash);
     }
@@ -1047,6 +1067,7 @@ export default function App() {
 
 
     const [activeNav, setActiveNav] = useState('overview');
+    const [target, setTarget] = useState(null);
     const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
     const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
     const [searchOpen, setSearchOpen] = useState(false);
@@ -1054,7 +1075,6 @@ export default function App() {
     const [notifOpen, setNotifOpen] = useState(false);
     const [profileOpen, setProfileOpen] = useState(false);
     const [toast, setToast] = useState(null);
-    const notifMenuRef = useRef(null);
     const profileMenuRef = useRef(null);
 
     // Overview state
@@ -1184,6 +1204,16 @@ export default function App() {
         setScanAssets([]); setScanAssetId(''); setScanUrl(''); setScanAuthorized(false);
     }, []);
 
+    // Opens a page, and one record on it when the page can do that. `n` makes the page start afresh.
+    const openRecord = useCallback((page, id) => {
+        setTarget((old) => ({ page, id, n: (old?.n || 0) + 1 }));
+        setActiveNav(page);
+    }, []);
+    useEffect(() => {
+        setTarget((old) => (old && old.id && old.page !== activeNav ? { ...old, id: null } : old));
+    }, [activeNav]);
+    const pageKey = (page) => `${orgCtx.organization.id}:${target?.page === page ? target.n : 0}`;
+
     const loadOrganizations = useCallback(async (preferredOrgId = null) => {
         setOrgError('');
         try {
@@ -1202,6 +1232,10 @@ export default function App() {
 
             const orgs = await listMyOrganizations();
             setMyOrgs(orgs);
+            const link = takePendingOpen();
+            const linkOk = link && (!link.org || orgs.some((m) => m.organization.id === link.org));
+            if (linkOk && link.org) preferredOrgId = link.org;
+            if (link && !linkOk) showToast('That link belongs to an organization you are not a member of.', 'error');
             const stored = preferredOrgId || getActiveOrgId();
             const pick = orgs.find((m) => m.organization.id === stored) || orgs[0];
             if (!pick && !(isAdmin && stored)) {
@@ -1212,12 +1246,16 @@ export default function App() {
             }
             setActiveOrgId(pick ? pick.organization.id : stored);
             setOrgCtx(await getCurrentOrganization());
+            if (linkOk) {
+                if (link.page === 'notifications') setNotifOpen(true);
+                else openRecord(link.page, link.id);
+            }
         } catch (err) {
             if (err.status === 403) setActiveOrgId('');
             setOrgCtx(null);
             setOrgError(err.message);
         }
-    }, [isAdmin, showToast]);
+    }, [isAdmin, showToast, openRecord]);
 
     useEffect(() => {
         if (!isAuthenticated) {
@@ -1266,9 +1304,6 @@ export default function App() {
             }
         };
         const onOutsideMouseDown = (e) => {
-            if (notifMenuRef.current && !notifMenuRef.current.contains(e.target)) {
-                setNotifOpen(false);
-            }
             if (profileMenuRef.current && !profileMenuRef.current.contains(e.target)) {
                 setProfileOpen(false);
             }
@@ -1838,35 +1873,15 @@ export default function App() {
 
                     <div className="flex items-center gap-2 sm:gap-3 shrink-0">
                         <ThemeDropdown />
-                        <div ref={notifMenuRef} className="relative">
-                            <button onClick={() => { setNotifOpen(!notifOpen); setProfileOpen(false); }} className="relative p-2 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800/60 cursor-pointer">
-                                <Bell className="w-4 h-4" />
-                                {(dashboardSummary?.critical_alerts > 0 || siemAlerts.length > 0) && (
-                                    <span className="absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full bg-rose-500" />
-                                )}
-                            </button>
-                            {notifOpen && (
-                                <div className="absolute right-0 mt-2 w-80 bg-[#0B1120] border border-[#1E293B] rounded-xl shadow-2xl p-3 z-50">
-                                    <div className="text-xs font-semibold text-white mb-2">Platform Activity</div>
-                                    <div className="space-y-2 text-xs max-h-60 overflow-y-auto">
-                                        {siemAlerts.slice(0, 3).map((a) => (
-                                            <div key={a.id} className="p-2 rounded-lg bg-[#111827] border border-[#1E293B]">
-                                                <span className="text-rose-400 font-medium uppercase">{a.severity}: </span>
-                                                <span className="text-slate-200">{a.title}</span>
-                                            </div>
-                                        ))}
-                                        {(dashboardSummary?.recent_activity || []).slice(0, 3).map((act, idx) => (
-                                            <div key={idx} className="p-2 rounded-lg bg-[#111827] border border-[#1E293B] text-slate-300">
-                                                Scan <span className="font-mono text-cyan-400">{act.target_url}</span> ({act.status})
-                                            </div>
-                                        ))}
-                                        {siemAlerts.length === 0 && !(dashboardSummary?.recent_activity?.length) && (
-                                            <div className="text-slate-400 py-2">No recent alerts or scan activity.</div>
-                                        )}
-                                    </div>
-                                </div>
-                            )}
-                        </div>
+                        {orgCtx && (
+                            <NotificationBell
+                                key={orgCtx.organization.id}
+                                open={notifOpen}
+                                setOpen={setNotifOpen}
+                                onOpen={openRecord}
+                                onSettings={() => setActiveNav('settings')}
+                            />
+                        )}
 
                         <div ref={profileMenuRef} className="relative">
                             <button onClick={() => { setProfileOpen(!profileOpen); setNotifOpen(false); }} className="flex items-center gap-2 p-1 pr-2 rounded-lg hover:bg-slate-800/60 cursor-pointer">
@@ -2270,7 +2285,7 @@ export default function App() {
 
                     {/* MINI SIEM */}
                     {orgCtx && can(NAV_PERMS['siem']) && activeNav === 'siem' && (
-                        <SiemPage key={orgCtx.organization.id} can={can} showToast={showToast} legacy={(
+                        <SiemPage key={pageKey('siem')} initialId={target?.page === 'siem' ? target.id : null} can={can} showToast={showToast} legacy={(
                         <div className="space-y-5">
                             <div className="flex items-center justify-end gap-3">
                                 <div className="flex items-center gap-2">
@@ -2347,7 +2362,7 @@ export default function App() {
 
                     {/* ENDPOINTS */}
                     {orgCtx && can(NAV_PERMS['endpoints']) && activeNav === 'endpoints' && (
-                        <EndpointsPage key={orgCtx.organization.id} can={can} showToast={showToast} />
+                        <EndpointsPage key={pageKey('endpoints')} initialId={target?.page === 'endpoints' ? target.id : null} can={can} showToast={showToast} />
                     )}
 
                     {/* THREAT INTELLIGENCE */}
@@ -2425,7 +2440,7 @@ export default function App() {
 
                     {/* INCIDENTS */}
                     {orgCtx && can(NAV_PERMS['incidents']) && activeNav === 'incidents' && (
-                        <IncidentsPage key={orgCtx.organization.id} can={can} showToast={showToast} />
+                        <IncidentsPage key={pageKey('incidents')} initialId={target?.page === 'incidents' ? target.id : null} can={can} showToast={showToast} />
                     )}
 
                     {/* REPORTS */}
@@ -2656,7 +2671,9 @@ export default function App() {
 
                             <AppearanceSettings />
 
-                            <PanelNotice message={adminError} />
+                            {orgCtx && <NotificationSettings key={orgCtx.organization.id} canManageOrg={can('org:manage')} showToast={showToast} />}
+
+                            {isAdmin && <PanelNotice message={adminError} />}
 
                             {isAdmin && (
                                 <div className="bg-[#0B1120] border border-[#1E293B] rounded-xl p-5 space-y-4">

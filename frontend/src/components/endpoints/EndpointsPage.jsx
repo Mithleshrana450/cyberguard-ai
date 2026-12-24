@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { showOnce } from '../network/ui';
 import {
     AlertTriangle, Ban, Check, CheckCircle2, Copy, ExternalLink, KeyRound, Laptop, Plus, RefreshCw, Search, Server,
     Trash2, X,
@@ -235,14 +236,14 @@ function DeviceDetail({ id, can, showToast, onChanged, onClose }) {
 
 // ------------------------------------------------------------------ devices tab
 
-function DevicesTab({ can, showToast, onChanged, onEnrol }) {
+function DevicesTab({ initialId, can, showToast, onChanged, onEnrol }) {
     const [q, setQ] = useState('');
     const [state, setState] = useState('');
     const [platform, setPlatform] = useState('');
     const [data, setData] = useState({ items: [], total: 0 });
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState('');
-    const [selected, setSelected] = useState(null);
+    const [selected, setSelected] = useState(initialId);
 
     const load = useCallback(async () => {
         setLoading(true);
@@ -303,7 +304,7 @@ function DevicesTab({ can, showToast, onChanged, onEnrol }) {
                     )}
                 </div>
                 {selected && (
-                    <div className="xl:col-span-2">
+                    <div ref={showOnce} key={`at-${selected}`} className="xl:col-span-2">
                         <DeviceDetail key={selected} id={selected} can={can} showToast={showToast} onChanged={refresh} onClose={() => setSelected(null)} />
                     </div>
                 )}
@@ -401,7 +402,7 @@ function EnrolmentTab({ showToast, downloadUrl, onChanged }) {
 
 // ------------------------------------------------------------------ page
 
-export default function EndpointsPage({ can, showToast }) {
+export default function EndpointsPage({ can, showToast, initialId = null }) {
     const [tab, setTab] = useState('devices');
     const [overview, setOverview] = useState(null);
     const [error, setError] = useState('');
@@ -434,7 +435,7 @@ export default function EndpointsPage({ can, showToast }) {
                 <button onClick={() => setTab('devices')} className={chip(tab === 'devices')}><Laptop className="w-3.5 h-3.5" />Devices</button>
                 {can('endpoints:manage') && <button onClick={() => setTab('enrol')} className={chip(tab === 'enrol')}><KeyRound className="w-3.5 h-3.5" />Enrol devices</button>}
             </div>
-            {tab === 'devices' && <DevicesTab can={can} showToast={showToast} onChanged={loadOverview} onEnrol={() => setTab('enrol')} />}
+            {tab === 'devices' && <DevicesTab initialId={initialId} can={can} showToast={showToast} onChanged={loadOverview} onEnrol={() => setTab('enrol')} />}
             {tab === 'enrol' && can('endpoints:manage') && <EnrolmentTab showToast={showToast} downloadUrl={o?.download_url} onChanged={loadOverview} />}
             <p className="text-[11px] text-slate-500 flex items-center gap-1.5"><CheckCircle2 className="w-3.5 h-3.5" />Devices that stop checking in raise an "Endpoint stopped reporting" SIEM detection (checked by the hourly maintenance tick; can be turned off under SIEM → Rules).</p>
         </div>
