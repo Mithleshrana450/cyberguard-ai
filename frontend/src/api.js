@@ -604,7 +604,11 @@ export const withdrawAction = (id, actionId) => incidentSend(`/${id}/actions/${a
 export const finishAction = (id, actionId, done, note) => incidentSend(`/${id}/actions/${actionId}/finish`, 'POST', { done, note });
 export const downloadIncidentReport = (id) => apiDownload(`/api/v1/incidents/${id}/report.pdf`, `incident-${id.slice(0, 8)}.pdf`);
 
-export const getReportSummary = () => apiRequest('/api/v1/reports/summary');
+const reportQs = (options) => new URLSearchParams(Object.entries(options).filter(([, v]) => v)).toString();
+export const getReportKinds = () => apiRequest('/api/v1/reports/kinds');
+export const previewReport = (kind, options) => apiRequest(`/api/v1/reports/preview/${kind}?${reportQs(options)}`);
+export const downloadSecurityReport = (kind, format, options, filename) =>
+    apiDownload(`/api/v1/reports/export/${kind}/${format}?${reportQs(options)}`, `${filename}.${format}`);
 export const downloadReportPdf = () => apiDownload('/api/v1/reports/pdf', 'cyberguard_security_report.pdf');
 export const downloadReportCsv = (reportType) =>
     apiDownload(`/api/v1/reports/csv/${reportType}`, `cyberguard_${reportType}.csv`);

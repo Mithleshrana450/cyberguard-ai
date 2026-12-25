@@ -19,7 +19,8 @@ def dicts_to_csv(rows: list[dict]) -> str:
     output = io.StringIO()
     writer = csv.DictWriter(output, fieldnames=list(rows[0].keys()))
     writer.writeheader()
-    writer.writerows(rows)
+    # Titles and log text come from outside: a spreadsheet must not run them as formulas.
+    writer.writerows({k: csv_safe(v) for k, v in row.items()} for row in rows)
     return output.getvalue()
 
 

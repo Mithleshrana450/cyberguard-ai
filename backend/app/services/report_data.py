@@ -1,13 +1,4 @@
-"""
-Report data assembly.
-
-Every function here returns a list of plain dicts (or a summary dict) -
-that shape is deliberately generic because it feeds THREE different
-consumers: the JSON preview endpoint, the CSV export (csv_export.py), and
-the PDF report (pdf_report.py). Producing one normalized shape once,
-rather than three module-specific formats, is what keeps those three
-consumers simple.
-"""
+"""Rows for the older CSV exports and the short summary. The full reports are in security_report.py."""
 
 from sqlalchemy.orm import Session
 
@@ -143,17 +134,20 @@ _SECTIONS = {
 }
 
 
-def _section(db: Session, ctx, report_type: str) -> list[dict]:
+MAX_CSV_ROWS = 10_000
+
+
+def _section(db: Session, ctx, report_type: str, limit: int = 5) -> list[dict]:
     perm, loader = _SECTIONS[report_type]
     # A report never contains a module the caller's role cannot read
     # (e.g. viewers do not get SIEM alerts through an export).
-    return loader(db, ctx.org_id) if ctx.has(perm) else []
+    return loader(db, ctx.org_id, limit) if ctx.has(perm) else []
 
 
 def get_report_rows(db: Session, ctx, report_type: str) -> list[dict]:
     if report_type not in _SECTIONS:
         raise ValueError(f"Unknown report type: {report_type}")
-    return _section(db, ctx, report_type)
+    return _section(db, ctx, report_type, MAX_CSV_ROWS)
 
 
 def get_summary(db: Session, ctx) -> dict:
@@ -162,7 +156,7 @@ def get_summary(db: Session, ctx) -> dict:
     all_incidents = _section(db, ctx, "incidents")
 
     def total(permission: str, query) -> int | None:
-        # The lists above stop at 100 rows; the totals must not. None: the role may not see this.
+        # The lists above are short; the totals count everything. None: the role may not see this.
         return query.count() if ctx.has(permission) else None
 
     org_id = ctx.org_id
@@ -174,7 +168,7 @@ def get_summary(db: Session, ctx) -> dict:
         "unresolved_alerts": total(P.SIEM_READ, metrics.open_alerts(db, org_id)),
         "total_incidents": total(P.INCIDENTS_READ, metrics.incidents(db, org_id)),
         "open_incidents": total(P.INCIDENTS_READ, metrics.open_incidents(db, org_id)),
-        "recent_scans": all_scans[:5],
-        "recent_alerts": all_alerts[:5],
-        "recent_incidents": all_incidents[:5],
+        "recent_scans": all_scans,
+        "recent_alerts": all_alerts,
+        "recent_incidents": all_incidents,
     }

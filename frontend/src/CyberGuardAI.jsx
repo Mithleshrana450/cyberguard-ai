@@ -29,7 +29,6 @@ import {
     getScan,
     listSiemEvents,
     listSiemAlerts,
-    getReportSummary,
     downloadReportPdf,
     downloadReportCsv,
     getAnalyticsSummary,
@@ -55,6 +54,7 @@ import TeamPage from './components/org/TeamPage';
 import AssetsPage from './components/assets/AssetsPage';
 import TrendChart from './components/dashboard/TrendChart';
 import AssistantPage from './components/assistant/AssistantPage';
+import ReportsPage from './components/reports/ReportsPage';
 import SecurityOverview from './components/dashboard/SecurityOverview';
 import VulnerabilitiesPage from './components/vulns/VulnerabilitiesPage';
 import SiemPage from './components/siem/SiemPage';
@@ -109,15 +109,6 @@ if (typeof window !== 'undefined') {
 // ============================================================================
 // HELPERS & CONSTANTS
 // ============================================================================
-
-const REPORT_CSV_TYPES = [
-    { id: 'scans', label: 'Website Scans CSV' },
-    { id: 'alerts', label: 'SIEM Alerts CSV' },
-    { id: 'threat-intel', label: 'Threat Intel CSV' },
-    { id: 'phishing', label: 'Phishing Analyses CSV' },
-    { id: 'network', label: 'Network Scans CSV' },
-    { id: 'incidents', label: 'Incidents CSV' },
-];
 
 // Default scan URL for a verified asset.
 function assetUrl(asset) {
@@ -1093,9 +1084,6 @@ export default function App() {
     // AI Assistant state
 
     // Reports state
-    const [reportSummary, setReportSummary] = useState(null);
-    const [reportsLoading, setReportsLoading] = useState(false);
-    const [reportsError, setReportsError] = useState('');
     const [downloadingReport, setDownloadingReport] = useState('');
 
     // Analytics state
@@ -1170,7 +1158,7 @@ export default function App() {
         setTarget(null);
         setScans([]); setSelectedScan(null); setScanDiff(null); setSchedules([]); setScanJob(null);
         setSiemAlerts([]); setSiemEvents([]); setSelectedLog(null); setSiemLive(false);
-        setReportSummary(null); setAnalyticsData(null);
+        setAnalyticsData(null);
         setScanAssets([]); setScanAssetId(''); setScanUrl(''); setScanAuthorized(false);
     }, []);
 
@@ -1349,19 +1337,6 @@ export default function App() {
         }
     }, [canSiem]);
 
-    const loadReports = useCallback(async () => {
-        setReportsLoading(true);
-        setReportsError('');
-        try {
-            const data = await getReportSummary();
-            setReportSummary(data);
-        } catch (err) {
-            setReportsError(err.message);
-        } finally {
-            setReportsLoading(false);
-        }
-    }, []);
-
     const loadAnalytics = useCallback(async (days = analyticsDays) => {
         if (!canAnalytics) {
             setAnalyticsError('Your role in this organization cannot view Analytics (requires analytics:read).');
@@ -1418,7 +1393,6 @@ export default function App() {
             },
             scanner: loadScanner,
             siem: loadSiem,
-            reports: loadReports,
             analytics: () => loadAnalytics(analyticsDays),
             admin: loadAdmin,
             settings: loadAdmin,
@@ -1433,7 +1407,6 @@ export default function App() {
         loadOverview,
         loadScanner,
         loadSiem,
-        loadReports,
         loadAnalytics,
         analyticsDays,
         loadAdmin,
@@ -1552,6 +1525,10 @@ export default function App() {
         } catch (err) {
             setScannerError(err.message);
         }
+    };
+
+    const openAny = (page, id) => {
+        if (page === 'scanner' && id) { setActiveNav('scanner'); handleSelectScan(id); } else openRecord(page, id);
     };
 
     const handleExportReport = async (type) => {
@@ -1918,10 +1895,10 @@ export default function App() {
                                     <h1 className="text-xl font-semibold text-white">Website Vulnerability Scanner</h1>
                                     <p className="text-xs text-slate-400">Non-destructive checks of verified assets: security headers, TLS certificate and protocol versions, DNS email/CA records (SPF, DMARC, CAA, DNSSEC), technology fingerprint and robots.txt. Issues become tracked vulnerabilities.</p>
                                 </div>
-                                <div className="flex gap-2">
+                                {can('reports:export') && <div className="flex gap-2">
                                     <button onClick={() => handleExportReport('pdf')} className="px-3 py-1.5 rounded-lg bg-[#0B1120] border border-[#1E293B] text-xs text-slate-200 hover:border-cyan-500/50 cursor-pointer flex items-center gap-1.5"><Download className="w-3.5 h-3.5" />PDF</button>
                                     <button onClick={() => handleExportReport('scans')} className="px-3 py-1.5 rounded-lg bg-[#0B1120] border border-[#1E293B] text-xs text-slate-200 hover:border-cyan-500/50 cursor-pointer flex items-center gap-1.5"><Download className="w-3.5 h-3.5" />CSV</button>
-                                </div>
+                                </div>}
                             </div>
 
                             <PanelNotice message={scannerError} />
@@ -2220,9 +2197,7 @@ export default function App() {
                             key={`${orgCtx.organization.id}:${orgVersion}`}
                             isOwner={orgCtx.role === 'owner'}
                             canOpen={(page) => can(NAV_PERMS[page])}
-                            onOpen={(page, id) => {
-                                if (page === 'scanner' && id) { setActiveNav('scanner'); handleSelectScan(id); } else openRecord(page, id);
-                            }}
+                            onOpen={openAny}
                             onOpenSettings={() => setActiveNav('team')}
                             showToast={showToast}
                         />
@@ -2235,58 +2210,13 @@ export default function App() {
 
                     {/* REPORTS */}
                     {orgCtx && can(NAV_PERMS['reports']) && activeNav === 'reports' && (
-                        <div className="space-y-5">
-                            <div>
-                                <h1 className="text-xl font-semibold text-white">Security Reports</h1>
-                                <p className="text-xs text-slate-400">Generate executive PDF security summaries and CSV exports from live platform data.</p>
-                            </div>
-
-                            <PanelNotice message={reportsError} />
-
-                            {reportsLoading && !reportSummary ? (
-                                <EmptyPanel text="Loading report summary..." />
-                            ) : reportSummary && (
-                                <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
-                                    {[
-                                        { l: 'Avg Score', v: reportSummary.average_security_score ?? '—' },
-                                        { l: 'Total Scans', v: reportSummary.total_scans ?? '—' },
-                                        { l: 'Total Alerts', v: reportSummary.total_alerts ?? '—' },
-                                        { l: 'Unresolved Alerts', v: reportSummary.unresolved_alerts ?? '—' },
-                                        { l: 'Total Incidents', v: reportSummary.total_incidents ?? '—' },
-                                        { l: 'Open Incidents', v: reportSummary.open_incidents ?? '—' },
-                                    ].map((stat) => (
-                                        <div key={stat.l} className="bg-[#0B1120] border border-[#1E293B] rounded-xl p-4">
-                                            <div className="text-[11px] text-slate-400">{stat.l}</div>
-                                            <div className="text-xl font-bold font-mono text-white mt-1">{stat.v}</div>
-                                        </div>
-                                    ))}
-                                </div>
-                            )}
-
-                            <div className="bg-[#0B1120] border border-[#1E293B] rounded-xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                                <div>
-                                    <h3 className="text-sm font-semibold text-white">Executive Security Audit Report (PDF)</h3>
-                                    <p className="text-xs text-slate-400 mt-0.5">Comprehensive PDF summary across scans, SIEM alerts, and incidents.</p>
-                                </div>
-                                <button onClick={() => handleExportReport('pdf')} disabled={downloadingReport === 'pdf'} className="px-4 py-2 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-[#060A12] text-xs font-semibold flex items-center gap-2 cursor-pointer disabled:opacity-60">
-                                    <Download className="w-3.5 h-3.5" />{downloadingReport === 'pdf' ? 'Generating...' : 'Download PDF'}
-                                </button>
-                            </div>
-
-                            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-                                {REPORT_CSV_TYPES.map((rep) => (
-                                    <div key={rep.id} className="bg-[#0B1120] border border-[#1E293B] rounded-xl p-5 flex flex-col justify-between gap-4">
-                                        <div>
-                                            <FileText className="w-5 h-5 text-cyan-400 mb-2" />
-                                            <h3 className="text-sm font-semibold text-white">{rep.label}</h3>
-                                        </div>
-                                        <button onClick={() => handleExportReport(rep.id)} disabled={downloadingReport === rep.id} className="w-full py-2 rounded-lg bg-[#111827] border border-[#1E293B] hover:border-cyan-500/40 text-xs text-white cursor-pointer disabled:opacity-60">
-                                            {downloadingReport === rep.id ? 'Exporting...' : 'Download CSV'}
-                                        </button>
-                                    </div>
-                                ))}
-                            </div>
-                        </div>
+                        <ReportsPage
+                            key={`${orgCtx.organization.id}:${orgVersion}`}
+                            canExport={can('reports:export')}
+                            canOpen={(page) => can(NAV_PERMS[page])}
+                            onOpen={openAny}
+                            showToast={showToast}
+                        />
                     )}
 
                     {/* ANALYTICS */}

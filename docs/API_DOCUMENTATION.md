@@ -422,11 +422,30 @@ Phase 5.2. Channels belong to the organization. All routes need `org:manage` (ow
 
 ## Reports
 
-| Method | Path | Access | Notes |
-|---|---|---|---|
-| GET | `/reports/summary` | auth | **Viewers:** own scans and own reported incidents; `total_alerts=0`. **analyst+:** also platform alerts and incidents. |
-| GET | `/reports/csv/{scans\|alerts\|threat-intel\|phishing\|network\|incidents}` | auth | Same scoping. Viewers get an empty `alerts` CSV. |
-| GET | `/reports/pdf` | auth | Same scoping. |
+Phase 5.5. Reading needs `reports:read`, downloading `reports:export`, and every report also the permission of its module.
+
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/reports/kinds` | The reports this role may read. |
+| GET | `/reports/preview/{kind}` | The report as JSON, with at most 10 rows per list. |
+| GET | `/reports/export/{kind}/{pdf\|csv\|json}` | Download, 30 per 10 minutes. Up to 300 rows per list in a PDF, 10,000 in CSV and JSON. Writes `report.exported`. |
+| GET | `/reports/pdf` | Executive summary of the last 30 days as PDF. |
+| GET | `/reports/summary` | Short totals. A figure is `null` if the role may not read that module. |
+| GET | `/reports/csv/{scans\|alerts\|threat-intel\|phishing\|network\|incidents}` | The newest 10,000 records, without a period. |
+
+`kind`: `executive`, `vulnerabilities`, `incidents`, `alerts`, `websites`, `devices`, `threat-intel`, `phishing`, `network`.
+
+| Parameter | Values |
+|---|---|
+| `period` | `7d`, `30d` (default), `90d`, `custom` |
+| `first_day`, `last_day` | For `custom`: whole days in UTC, both included, at most 366 days |
+| `severity` | This level and above (vulnerabilities, incidents, alerts) |
+| `show` | `open` (default): the list has what is open now. `period`: what is new in the period |
+
+- Screen, PDF, CSV and JSON come from the same code, and the figures from the same definitions as the dashboard.
+- A list that was cut has `shown` smaller than `total`. `not_included` names modules the role cannot read.
+- Figures with "now" describe the moment the report was created, also for a past period: the platform does not keep daily copies of old states.
+- CSV holds the main list; for `executive` the figures. Text that a spreadsheet would run as a formula gets a leading `'`.
 
 ## Admin
 
