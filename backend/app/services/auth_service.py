@@ -20,6 +20,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
+from app.core.redis_client import count_hit
 from app.core.security import create_access_token, hash_password, verify_password
 from app.models.refresh_token import RefreshToken
 from app.models.user import User, UserRole
@@ -317,10 +318,7 @@ def resend_verification_code(db: Session, redis_client, email: str) -> None:
         )
 
     window_key = f"verify_resend_cnt:{normalized}"
-    count = redis_client.incr(window_key)
-    if count == 1:
-        redis_client.expire(window_key, RESEND_WINDOW_SECONDS)
-    if count > RESEND_MAX_PER_WINDOW:
+    if count_hit(redis_client, window_key, RESEND_WINDOW_SECONDS, RESEND_MAX_PER_WINDOW) > RESEND_MAX_PER_WINDOW:
         raise HTTPException(
             status.HTTP_429_TOO_MANY_REQUESTS,
             "Too many verification email requests. Please try again later.",

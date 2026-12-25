@@ -30,6 +30,7 @@ from reportlab.graphics.barcode.qrencoder import QRCode, QRErrorCorrectLevel
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
+from app.core.redis_client import count_hit
 from app.core.secret_box import secret_box
 from app.core.security import decode_token, verify_password
 from app.models.refresh_token import RefreshToken
@@ -104,10 +105,7 @@ def _use_code(db: Session, user: User, code: str) -> bool:
 def _check_code(db: Session, redis_client, user: User, code: str) -> None:
     """Raises unless the code is right. The attempt is counted before looking, so parallel guesses count too."""
     key = f"two_factor_wrong:{user.id}"
-    tries = redis_client.incr(key)
-    if tries == 1:
-        redis_client.expire(key, WRONG_WINDOW)
-    if tries > MAX_WRONG:
+    if count_hit(redis_client, key, WRONG_WINDOW, MAX_WRONG) > MAX_WRONG:
         raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS,
                             "Too many wrong codes. Please wait 15 minutes and try again.")
     if not _use_code(db, user, code):
@@ -119,10 +117,7 @@ def _check_code(db: Session, redis_client, user: User, code: str) -> None:
 
 def _check_password(redis_client, user: User, password: str) -> None:
     key = f"two_factor_password:{user.id}"
-    tries = redis_client.incr(key)
-    if tries == 1:
-        redis_client.expire(key, WRONG_WINDOW)
-    if tries > MAX_WRONG:
+    if count_hit(redis_client, key, WRONG_WINDOW, MAX_WRONG) > MAX_WRONG:
         raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS,
                             "Too many wrong passwords. Please wait 15 minutes and try again.")
     if not verify_password(password, user.hashed_password):

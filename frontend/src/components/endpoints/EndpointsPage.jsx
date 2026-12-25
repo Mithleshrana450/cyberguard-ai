@@ -150,7 +150,7 @@ function DeviceDetail({ id, can, showToast, onChanged, onClose }) {
                         <div><span className="text-slate-500">Agent</span><div className="text-slate-200">{d.agent_version || '—'} · every {d.heartbeat_interval}s</div></div>
                         <div><span className="text-slate-500">Enrolled</span><div className="text-slate-200">{fmtTime(d.enrolled_at)}</div></div>
                     </div>
-                    <div className="flex gap-2 border-b border-[#1E293B] pb-2">
+                    <div className="flex flex-wrap gap-2 border-b border-[#1E293B] pb-2">
                         {[['health', 'Health'], ['software', `Software (${d.software_count})`], ['events', `Events (${d.events_received})`]].map(([k, l]) => (
                             <button key={k} onClick={() => setSection(k)} className={chip(section === k)}>{l}</button>
                         ))}
@@ -211,7 +211,7 @@ function DeviceDetail({ id, can, showToast, onChanged, onClose }) {
                         <div className="space-y-2 border-t border-[#1E293B] pt-3">
                             <div className="flex gap-2">
                                 <input value={name} onChange={(e) => setName(e.target.value)} maxLength={120} placeholder="Display name (optional)" className={`${input} flex-1`} />
-                                <select value={interval} onChange={(e) => setIntervalSec(Number(e.target.value))} className={input}>
+                                <select value={interval} aria-label="Check-in interval" onChange={(e) => setIntervalSec(Number(e.target.value))} className={input}>
                                     {[30, 60, 120, 300, 600, 1800].map((s) => <option key={s} value={s}>Check-in every {s < 60 ? `${s}s` : `${s / 60} min`}</option>)}
                                 </select>
                             </div>
@@ -257,12 +257,12 @@ function DevicesTab({ initialId, can, showToast, onChanged, onEnrol }) {
             <div className="flex flex-wrap items-center gap-2">
                 <div className="relative">
                     <Search className="w-3.5 h-3.5 absolute left-2.5 top-2.5 text-slate-500" />
-                    <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search hostname, name, IP, OS…" className={`${input} pl-8 w-64`} />
+                    <input value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search devices" placeholder="Search hostname, name, IP, OS…" className={`${input} pl-8 w-64`} />
                 </div>
-                <select value={state} onChange={(e) => setState(e.target.value)} className={input}>
+                <select value={state} aria-label="Status" onChange={(e) => setState(e.target.value)} className={input}>
                     <option value="">All states</option><option value="online">Online</option><option value="offline">Offline</option><option value="revoked">Revoked</option>
                 </select>
-                <select value={platform} onChange={(e) => setPlatform(e.target.value)} className={input}>
+                <select value={platform} aria-label="Platform" onChange={(e) => setPlatform(e.target.value)} className={input}>
                     <option value="">All platforms</option><option value="windows">Windows</option><option value="linux">Linux</option><option value="macos">macOS</option>
                 </select>
                 <button onClick={refresh} className={`${ghost} ml-auto`}><RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />Refresh</button>
@@ -348,10 +348,10 @@ function EnrolmentTab({ showToast, downloadUrl, onChanged }) {
                 <div className="text-xs text-slate-300">Create an enrolment token, then run the install command on each machine you want to monitor. The agent trades the token for its own credential.</div>
                 <div className="flex flex-wrap gap-2">
                     <input value={name} onChange={(e) => setName(e.target.value)} maxLength={120} placeholder="Token name, e.g. Office laptops" className={`${input} flex-1 min-w-[12rem]`} />
-                    <select value={hours} onChange={(e) => setHours(e.target.value)} className={input}>
+                    <select value={hours} aria-label="Token validity" onChange={(e) => setHours(e.target.value)} className={input}>
                         {[[1, '1 hour'], [24, '1 day'], [168, '7 days'], [720, '30 days']].map(([v, l]) => <option key={v} value={v}>Valid for {l}</option>)}
                     </select>
-                    <select value={uses} onChange={(e) => setUses(e.target.value)} className={input}>
+                    <select value={uses} aria-label="Number of devices" onChange={(e) => setUses(e.target.value)} className={input}>
                         {[['1', '1 device'], ['10', '10 devices'], ['100', '100 devices'], ['', 'Unlimited devices']].map(([v, l]) => <option key={v} value={v}>{l}</option>)}
                     </select>
                     <button disabled={busy} className={btn}><KeyRound className="w-3.5 h-3.5" />Create token</button>

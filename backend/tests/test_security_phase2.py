@@ -439,3 +439,20 @@ def test_cors_rejects_lookalike_vercel_origin(client):
         headers={"Origin": "https://cyberguard-ai-evil.vercel.app", "Access-Control-Request-Method": "GET"},
     )
     assert r.headers.get("access-control-allow-origin") != "https://cyberguard-ai-evil.vercel.app"
+
+
+@pytest.mark.parametrize("store", ["test", "in_process"])
+def test_a_counter_without_an_end_repairs_itself(store):
+    """If the server stops between counting and setting the expiry, nobody stays blocked for good."""
+    from app.core.redis_client import _InMemoryRedis, count_hit
+    from tests.conftest import FakeRedis
+
+    client = FakeRedis() if store == "test" else _InMemoryRedis()
+    client.incr("k")  # the server stopped here: no expiry
+    assert client.ttl("k") == -1
+    assert [count_hit(client, "k", 60, 3) for _ in range(3)] == [2, 3, 4]
+    assert 0 < client.ttl("k") <= 60
+    client.expire("k", 5)
+    count_hit(client, "k", 60, 3)
+    assert client.ttl("k") <= 5  # a running window is not extended by further tries
+    assert client.ttl("other") == -2

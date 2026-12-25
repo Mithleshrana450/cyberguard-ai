@@ -9,7 +9,7 @@ means limits are per-instance if Redis is down - degraded, not disabled.
 from fastapi import Depends, HTTPException, Request, status
 
 from app.core.config import settings
-from app.core.redis_client import get_redis
+from app.core.redis_client import count_hit, get_redis
 
 
 def get_network_ip(request: Request) -> str:
@@ -47,13 +47,6 @@ def get_client_ip(request: Request) -> str:
     return get_network_ip(request)
 
 
-def _hit(redis_client, key: str, window_seconds: int) -> int:
-    count = redis_client.incr(key)
-    if count == 1:
-        redis_client.expire(key, window_seconds)
-    return count
-
-
 def rate_limit(scope: str, limit: int, window_seconds: int):
     """Dependency factory: at most `limit` requests per `window_seconds` per client IP."""
 
@@ -62,13 +55,13 @@ def rate_limit(scope: str, limit: int, window_seconds: int):
             return
         client_ip = get_client_ip(request)
         network_ip = get_network_ip(request)
-        over = _hit(redis_client, f"rl:{scope}:{client_ip}", window_seconds) > limit
+        over = count_hit(redis_client, f"rl:{scope}:{client_ip}", window_seconds, limit) > limit
         if network_ip != client_ip:
             # Client IP came from a forwarded header: also cap the real peer (looser,
             # since many users share a proxy egress IP) so a forged header cannot
             # be used to bypass limits entirely.
             net_limit = limit * max(1, settings.PROXY_NETWORK_LIMIT_MULTIPLIER)
-            over = _hit(redis_client, f"rl:{scope}:net:{network_ip}", window_seconds) > net_limit or over
+            over = count_hit(redis_client, f"rl:{scope}:net:{network_ip}", window_seconds, net_limit) > net_limit or over
         if over:
             raise HTTPException(
                 status.HTTP_429_TOO_MANY_REQUESTS,

@@ -204,3 +204,28 @@ Render/Cloudflare terminate TLS, so `request.client.host` is the proxy. **Fix:**
 - AI assistant (5.3): replacing personal data before it is sent is automatic and can miss something, for example a name inside free text. Instructions hidden in log text can still make an answer wrong, but the AI has no tools: it cannot open other records, change anything or add links, and invented sources are removed.
 - Fixed with 5.2: the shared request code downloaded the whole body of a redirect answer, of any size, although it did not need it (also in the website scanner).
 - Two-factor sign-in is optional; an organization cannot require it yet. After it is turned on, other devices are signed out at their next refresh (within 15 minutes).
+
+---
+
+# Review of 25 December 2026 (Phase 6)
+
+**Method:** a test that calls every route of the API, a speed test on a local PostgreSQL 16, a walk through every page in a browser (owner, viewer, new organization, phone, backend not reachable), bandit, `pip-audit`, `npm audit` and a search of the git history for secrets. On the live site only response headers and public pages were read. **This is an internal review, not an independent penetration test.**
+
+| ID | Severity | Finding | Status |
+|---|---|---|---|
+| CG-31 | Low | Counters for rate limits and wrong two-factor codes set their end in a second step. If the server stopped in between, the person stayed blocked for good | Fixed: a counter over its limit repairs a missing end |
+| CG-32 | Low | The sign-in page and README named "Zero-trust" and "SSO", which do not exist | Fixed: text now names what is there |
+| CG-33 | Info | An error in one page left the whole site white | Fixed: a message is shown and the menu keeps working |
+| CG-34 | Info | On phones the last tabs of Network Monitoring were cut off. Many fields and some buttons had no name for screen readers | Fixed |
+| CG-35 | Info | The tests ran on SQLite only, and known flaws in packages did not stop a pull request | Fixed: CI also runs all tests on PostgreSQL; bandit from medium severity and `pip-audit` now stop a pull request |
+
+**Access rules, no problem found.** `tests/test_access_matrix.py` finds the routes by itself, so new ones are covered too. It checks that:
+- without signing in, only the public routes answer;
+- each role gets 403 on every route it has no permission for;
+- ids of another organization are "not found" on every route, and nothing changes;
+- ids of another organization inside a request body are refused;
+- no list shows another organization's records, also when the request names that organization.
+
+**Speed, no problem found.** One organization with 150,000 log events, 15,000 alerts, 5,000 vulnerabilities, 3,000 incidents and 20,000 indicators: nearly every page's data came in under 0.13 seconds, a first search in vulnerabilities took 0.3 and the largest export 0.8. 30 people at once (120 requests) all got an answer, in 4.1 seconds together. Measured on a development computer; the free hosting is slower and needs time to wake up.
+
+**Still open:** the points under "Accepted or open" above. `npm audit` stays report-only until the unused pages and their packages are removed. There are no automatic tests of the website in a browser.

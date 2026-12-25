@@ -18,7 +18,7 @@ from sqlalchemy.orm import Session
 
 from app.core.permissions import SIEM_MANAGE, SIEM_READ, SIEM_TRIAGE
 from app.core.rate_limit import rate_limit
-from app.core.redis_client import get_redis
+from app.core.redis_client import count_hit, get_redis
 from app.core.tenancy import TenantContext, get_owned_or_404, require_perm
 from app.db.session import get_db
 from app.models.organization import OrganizationMember
@@ -114,10 +114,7 @@ async def ingest_events(request: Request, db: Session = Depends(get_db), redis_c
     """
     key = siem_pipeline.authenticate_key(db, _key_from_headers(request))
     bucket = f"rl:siem_ingest_key:{key.id}"
-    hits = redis_client.incr(bucket)
-    if hits == 1:
-        redis_client.expire(bucket, 60)
-    if hits > INGEST_PER_KEY_PER_MINUTE:
+    if count_hit(redis_client, bucket, 60, INGEST_PER_KEY_PER_MINUTE) > INGEST_PER_KEY_PER_MINUTE:
         raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, "Ingest rate limit for this key exceeded.",
                             headers={"Retry-After": "60"})
     body = await _read_capped(request)

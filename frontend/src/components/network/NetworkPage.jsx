@@ -66,7 +66,7 @@ function AddMonitor({ collectors, onCreated, onCancel }) {
                 <button type="button" onClick={onCancel} className="text-slate-400 hover:text-white cursor-pointer"><X className="w-4 h-4" /></button></div>
             <Notice message={error} />
             <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
-                <select value={f.check_type} onChange={set('check_type')} className={input}>
+                <select value={f.check_type} aria-label="Check type" onChange={set('check_type')} className={input}>
                     <option value="icmp">Ping (ICMP): reachability, latency, loss</option>
                     <option value="tcp">TCP port: service accepting connections</option>
                     <option value="snmp">SNMP v2c: interfaces and bandwidth</option>
@@ -76,7 +76,7 @@ function AddMonitor({ collectors, onCreated, onCancel }) {
                     <input value={f.port} onChange={set('port')} type="number" min="1" max="65535" required={f.check_type === 'tcp'} placeholder={f.check_type === 'snmp' ? 'Port (161)' : 'Port, e.g. 443'} className={input} />
                 ) : <div />}
                 <input value={f.name} onChange={set('name')} maxLength={120} placeholder="Name, e.g. Office router" className={input} />
-                <select value={f.collector_id} onChange={set('collector_id')} required className={input}>
+                <select value={f.collector_id} aria-label="Collector" onChange={set('collector_id')} required className={input}>
                     {collectors.map((c) => <option key={c.id} value={c.id}>Run from {c.display_name || c.hostname}</option>)}
                 </select>
                 <input value={f.interval_seconds} onChange={set('interval_seconds')} type="number" min={minInterval} max="3600" placeholder={`Every … s (default ${f.check_type === 'snmp' ? 300 : 60})`} className={input} />
@@ -273,11 +273,11 @@ function MonitorsTab({ collectors, canManage, showToast, onCount, goCollectors }
             <Notice message={error} onClose={() => setError('')} />
             <div className="flex flex-wrap items-center gap-2">
                 <div className="relative flex-1 min-w-[12rem]"><Search className="w-3.5 h-3.5 text-slate-500 absolute left-3 top-2.5" />
-                    <input value={filters.q} onChange={(e) => setFilters({ ...filters, q: e.target.value })} placeholder="Search name or target" className={`${input} pl-8 w-full`} /></div>
-                <select value={filters.check_type} onChange={(e) => setFilters({ ...filters, check_type: e.target.value })} className={input}>
+                    <input value={filters.q} aria-label="Search monitors" onChange={(e) => setFilters({ ...filters, q: e.target.value })} placeholder="Search name or target" className={`${input} pl-8 w-full`} /></div>
+                <select value={filters.check_type} aria-label="Check type" onChange={(e) => setFilters({ ...filters, check_type: e.target.value })} className={input}>
                     <option value="">All types</option><option value="icmp">Ping</option><option value="tcp">TCP port</option><option value="snmp">SNMP</option>
                 </select>
-                <select value={filters.state} onChange={(e) => setFilters({ ...filters, state: e.target.value })} className={input}>
+                <select value={filters.state} aria-label="State" onChange={(e) => setFilters({ ...filters, state: e.target.value })} className={input}>
                     <option value="">All states</option>{['up', 'degraded', 'down', 'stale', 'pending', 'paused', 'no_collector'].map((s) => <option key={s} value={s}>{STATUS[s][0]}</option>)}
                 </select>
                 <button onClick={load} className={ghost}><RefreshCw className="w-3.5 h-3.5" />Refresh</button>
@@ -390,7 +390,7 @@ function DiscoveryTab({ collectors, canScan, serverSide, showToast }) {
                         <>
                             <div className="flex flex-wrap gap-2">
                                 <input value={form.range} onChange={(e) => setForm({ ...form, range: e.target.value })} placeholder="192.168.1.0/24" className={`${input} font-mono flex-1 min-w-[10rem]`} />
-                                <select value={form.collector} onChange={(e) => setForm({ ...form, collector: e.target.value })} className={input}>
+                                <select value={form.collector} aria-label="Collector" onChange={(e) => setForm({ ...form, collector: e.target.value })} className={input}>
                                     {active.map((c) => <option key={c.id} value={c.id}>From {c.display_name || c.hostname}</option>)}
                                     {serverSide && <option value="server">From the CyberGuard server (self-hosted)</option>}
                                 </select>
@@ -572,7 +572,7 @@ export default function NetworkPage({ can, showToast }) {
                 <Tile label="Watched links down" value={overview?.interfaces_down ?? 0} tone={overview?.interfaces_down ? 'text-red-300' : 'text-white'}
                     sub={overview ? `${overview.monitors}${overview.limit != null ? ` of ${overview.limit}` : ''} monitors` : ''} />
             </div>
-            <div className="flex gap-2 border-b border-[#1E293B] pb-3">
+            <div className="flex flex-wrap gap-2 border-b border-[#1E293B] pb-3">
                 <button onClick={() => setTab('monitors')} className={chip(tab === 'monitors')}><Activity className="w-3.5 h-3.5" />Monitors</button>
                 <button onClick={() => setTab('discovery')} className={chip(tab === 'discovery')}><Radar className="w-3.5 h-3.5" />Discovery</button>
                 <button onClick={() => setTab('traffic')} className={chip(tab === 'traffic')}><ArrowLeftRight className="w-3.5 h-3.5" />Traffic</button>

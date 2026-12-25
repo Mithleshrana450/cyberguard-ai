@@ -33,7 +33,7 @@ from sqlalchemy.orm import Session
 from app.core.config import settings
 from app.core.permissions import ENDPOINTS_MANAGE, ENDPOINTS_READ
 from app.core.rate_limit import get_client_ip, rate_limit
-from app.core.redis_client import get_redis
+from app.core.redis_client import count_hit, get_redis
 from app.core.tenancy import TenantContext, require_perm
 from app.db.session import get_db
 from app.schemas.endpoint import (
@@ -91,10 +91,7 @@ def _bearer(request: Request) -> str | None:
 def _device_budget(redis_client, device_id, kind: str) -> None:
     limit, window = PER_DEVICE[kind]
     bucket = f"rl:endpoint_{kind}:{device_id}"
-    hits = redis_client.incr(bucket)
-    if hits == 1:
-        redis_client.expire(bucket, window)
-    if hits > limit:
+    if count_hit(redis_client, bucket, window, limit) > limit:
         raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, f"Too many {kind} requests from this device.",
                             headers={"Retry-After": str(window)})
 
