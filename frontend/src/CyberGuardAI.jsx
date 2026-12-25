@@ -2700,6 +2700,12 @@ export default function App() {
                                         )}
                                     </div>
 
+                                    <div className="bg-[#0B1120] border border-[#1E293B] rounded-xl p-5 space-y-3 text-xs">
+                                        <div className="font-semibold text-white">External Integrations (Configured via Server Environment)</div>
+                                        <div className="flex justify-between text-slate-400 font-mono"><span>VirusTotal API</span><span>VIRUSTOTAL_API_KEY</span></div>
+                                        <div className="flex justify-between text-slate-400 font-mono"><span>AI Provider (Groq / OpenAI-compatible)</span><span>AI_API_KEY</span></div>
+                                    </div>
+
                                     <div className="bg-[#0B1120] border border-[#1E293B] rounded-xl overflow-hidden">
                                         <div className="p-4 border-b border-[#1E293B] text-sm font-semibold text-white">Audit Log</div>
                                         {auditLogs.length === 0 ? (
@@ -2727,8 +2733,8 @@ export default function App() {
                     {activeNav === 'settings' && (
                         <div className="space-y-5 max-w-4xl">
                             <div>
-                                <h1 className="text-xl font-semibold text-white">Platform Settings</h1>
-                                <p className="text-xs text-slate-400">Personal appearance preferences, SIEM thresholds, and platform metadata.</p>
+                                <h1 className="text-xl font-semibold text-white">Settings</h1>
+                                <p className="text-xs text-slate-400">Appearance, sign-in security, notifications and your account.{isAdmin && ' Platform settings are at the end.'}</p>
                             </div>
 
                             <AppearanceSettings />
@@ -2767,12 +2773,6 @@ export default function App() {
                                     )}
                                 </div>
                             )}
-
-                            <div className="bg-[#0B1120] border border-[#1E293B] rounded-xl p-5 space-y-3 text-xs">
-                                <div className="font-semibold text-white">External Integrations (Configured via Server Environment)</div>
-                                <div className="flex justify-between text-slate-400 font-mono"><span>VirusTotal API</span><span>VIRUSTOTAL_API_KEY</span></div>
-                                <div className="flex justify-between text-slate-400 font-mono"><span>AI Provider (Groq / OpenAI-compatible)</span><span>AI_API_KEY</span></div>
-                            </div>
                         </div>
                     )}
                 </main>
