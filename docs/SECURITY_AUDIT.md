@@ -199,4 +199,4 @@ Render/Cloudflare terminate TLS, so `request.client.host` is the proxy. **Fix:**
 - `react-router-dom` has published vulnerabilities, but only unused pages import it and it is not in the built site. The remaining `npm audit` findings are in development tools (Vitest and its parts).
 - Members cannot delete their own account in the app; requests are handled by the operator.
 - Sign-in records and the audit log have no automatic time limit.
-- Accounts have no two-factor sign-in.
+- Two-factor sign-in is optional; an organization cannot require it yet. After it is turned on, other devices are signed out at their next refresh (within 15 minutes).

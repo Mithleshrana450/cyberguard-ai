@@ -29,17 +29,25 @@ from app.core.turnstile import verify_turnstile_token
 from app.db.session import get_db
 from app.models.user import User
 from app.schemas.auth import (
+    BackupCodes,
     ForgotPasswordRequest,
     MessageResponse,
     ResendVerificationRequest,
     ResetPasswordRequest,
     TokenResponse,
+    TwoFactorBegin,
+    TwoFactorChange,
+    TwoFactorConfirm,
+    TwoFactorNeeded,
+    TwoFactorSetup,
+    TwoFactorSignIn,
+    TwoFactorStatus,
     UserCreate,
     UserLogin,
     UserResponse,
     VerifyEmailRequest,
 )
-from app.services import auth_service
+from app.services import auth_service, two_factor
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
 
@@ -107,7 +115,7 @@ def _session_response(response: Response, tokens: dict) -> TokenResponse:
     )
 
 
-@router.post("/login", response_model=TokenResponse, dependencies=[_RL_LOGIN])
+@router.post("/login", response_model=TokenResponse | TwoFactorNeeded, dependencies=[_RL_LOGIN])
 def login(
     payload: UserLogin,
     request: Request,
@@ -122,6 +130,17 @@ def login(
     tokens = auth_service.authenticate_and_issue_tokens(
         db, payload.email, payload.password, ip_address, redis_client
     )
+    if "ticket" in tokens:
+        response.headers["Cache-Control"] = "no-store"
+        return TwoFactorNeeded(ticket=tokens["ticket"])
+    return _session_response(response, tokens)
+
+
+@router.post("/login/two-factor", response_model=TokenResponse, dependencies=[_RL_LOGIN])
+def login_second_step(payload: TwoFactorSignIn, request: Request, response: Response, db: Session = Depends(get_db),
+                      redis_client=Depends(get_redis)):
+    tokens = auth_service.finish_two_factor_sign_in(db, redis_client, payload.ticket, payload.code,
+                                                    get_client_ip(request))
     return _session_response(response, tokens)
 
 
@@ -158,3 +177,42 @@ def logout(request: Request, response: Response, db: Session = Depends(get_db)):
 @router.get("/me", response_model=UserResponse)
 def get_me(current_user: User = Depends(get_current_user)):
     return current_user
+
+
+# ----------------------------------------------- two-factor sign-in --------
+
+@router.get("/two-factor", response_model=TwoFactorStatus)
+def two_factor_status(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    return two_factor.get_status(db, user)
+
+
+@router.post("/two-factor/setup", response_model=TwoFactorSetup, dependencies=[_RL_OTP])
+def two_factor_setup(payload: TwoFactorBegin, user: User = Depends(get_current_user), db: Session = Depends(get_db),
+                     redis_client=Depends(get_redis)):
+    return two_factor.begin(db, redis_client, user, payload.password)
+
+
+@router.post("/two-factor/enable", response_model=BackupCodes, dependencies=[_RL_OTP])
+def two_factor_enable(payload: TwoFactorConfirm, request: Request, background: BackgroundTasks,
+                      user: User = Depends(get_current_user), db: Session = Depends(get_db),
+                      redis_client=Depends(get_redis)):
+    codes = two_factor.enable(db, redis_client, user, payload.code, read_refresh_cookie(request))
+    background.add_task(two_factor.tell_owner, user.email, "Two-factor sign-in was turned on for your account")
+    return {"backup_codes": codes}
+
+
+@router.post("/two-factor/backup-codes", response_model=BackupCodes, dependencies=[_RL_OTP])
+def two_factor_backup_codes(payload: TwoFactorChange, background: BackgroundTasks,
+                            user: User = Depends(get_current_user), db: Session = Depends(get_db),
+                            redis_client=Depends(get_redis)):
+    codes = two_factor.replace_backup_codes(db, redis_client, user, payload.password, payload.code)
+    background.add_task(two_factor.tell_owner, user.email, "New backup codes were created for your account")
+    return {"backup_codes": codes}
+
+
+@router.post("/two-factor/disable", status_code=status.HTTP_204_NO_CONTENT, dependencies=[_RL_OTP])
+def two_factor_disable(payload: TwoFactorChange, background: BackgroundTasks,
+                       user: User = Depends(get_current_user), db: Session = Depends(get_db),
+                       redis_client=Depends(get_redis)):
+    two_factor.disable(db, redis_client, user, payload.password, payload.code)
+    background.add_task(two_factor.tell_owner, user.email, "Two-factor sign-in was turned off for your account")

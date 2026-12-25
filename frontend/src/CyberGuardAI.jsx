@@ -39,6 +39,8 @@ import {
     getAnalyticsSummary,
     listAdminUsers,
     updateAdminUser,
+    finishTwoFactorLogin,
+    resetUserTwoFactor,
     listAdminAuditLogs,
     listAdminSettings,
     updateAdminSetting,
@@ -66,6 +68,7 @@ import IncidentsPage from './components/incidents/IncidentsPage';
 import OnboardingWizard from './components/onboarding/OnboardingWizard';
 import AdminPlansPanel from './components/org/AdminPlansPanel';
 import NotificationBell from './components/notifications/NotificationBell';
+import TwoFactorSettings from './components/account/TwoFactorSettings';
 import NotificationSettings from './components/notifications/NotificationSettings';
 import { LegalLinks } from './components/legal/LegalPage';
 
@@ -383,7 +386,7 @@ function TurnstileWidget({ siteKey, resetTrigger, onToken }) {
 
 function AuthView({ onLoginSuccess }) {
     const canvasRef = useRef(null);
-    const [mode, setMode] = useState('login'); // login | register | verify | forgot | reset
+    const [mode, setMode] = useState('login'); // login | twofactor | register | verify | forgot | reset
     const [showPass, setShowPass] = useState(false);
     const [loading, setLoading] = useState(false);
     const [resending, setResending] = useState(false);
@@ -396,6 +399,8 @@ function AuthView({ onLoginSuccess }) {
     const hasPendingInvite = typeof window !== 'undefined' && Boolean(sessionStorage.getItem(INVITE_KEY));
     const [verifyCode, setVerifyCode] = useState('');
     const [resetCode, setResetCode] = useState('');
+    const [ticket, setTicket] = useState('');
+    const [signInCode, setSignInCode] = useState('');
     const [turnstileToken, setTurnstileToken] = useState('');
     const [turnstileReset, setTurnstileReset] = useState(0);
     const [showVerifyLink, setShowVerifyLink] = useState(false);
@@ -546,6 +551,20 @@ function AuthView({ onLoginSuccess }) {
             return;
         }
 
+        if (mode === 'twofactor') {
+            setLoading(true);
+            try {
+                onLoginSuccess(await finishTwoFactorLogin(ticket, signInCode.trim()));
+            } catch (error) {
+                if (error?.status === 401) switchMode('login'); // the ticket ran out
+                setSignInCode('');
+                setErr(error?.message || 'The code could not be checked. Please try again.');
+            } finally {
+                setLoading(false);
+            }
+            return;
+        }
+
         if (mode === 'verify') {
             const cleanCode = verifyCode.trim();
             if (!/^\d{6}$/.test(cleanCode)) {
@@ -599,8 +618,16 @@ function AuthView({ onLoginSuccess }) {
                 setResendCooldown(60);
                 setMsg(`A 6-digit verification code has been sent to ${trimmedEmail}.`);
             } else {
-                const user = await loginUser(trimmedEmail, password, turnstileToken);
-                onLoginSuccess(user);
+                const result = await loginUser(trimmedEmail, password, turnstileToken);
+                if (result.ticket) {
+                    setTicket(result.ticket);
+                    setPassword('');
+                    setSignInCode('');
+                    resetCaptcha();
+                    setMode('twofactor');
+                } else {
+                    onLoginSuccess(result.user);
+                }
             }
         } catch (error) {
             const message = error?.message || 'Authentication failed. Please check your credentials.';
@@ -781,6 +808,7 @@ function AuthView({ onLoginSuccess }) {
 
                         <h3 className="text-xl font-semibold text-white mb-1">
                             {mode === 'login' && 'Sign in to SOC Workspace'}
+                            {mode === 'twofactor' && 'Enter your sign-in code'}
                             {mode === 'register' && 'Create Analyst Account'}
                             {mode === 'verify' && 'Verify Your Email'}
                             {mode === 'forgot' && 'Reset your password'}
@@ -788,6 +816,7 @@ function AuthView({ onLoginSuccess }) {
                         </h3>
                         <p className="text-xs text-slate-400 mb-6">
                             {mode === 'login' && 'Zero-trust SSO & JWT authentication protected.'}
+                            {mode === 'twofactor' && 'Open your authenticator app and enter the 6-digit code for CyberGuard AI.'}
                             {mode === 'register' && 'Request access to your organization security tenant.'}
                             {mode === 'verify' && 'Enter the 6-digit security code sent to your inbox.'}
                             {mode === 'forgot' && 'Enter your work email to receive a 6-digit recovery code.'}
@@ -825,10 +854,18 @@ function AuthView({ onLoginSuccess }) {
                                 </div>
                             )}
 
+                            {mode === 'twofactor' ? (
+                                <div key="code">
+                                    <label htmlFor="sign-in-code" className="block text-xs font-medium text-slate-300 mb-1.5">Code</label>
+                                    <input id="sign-in-code" autoFocus autoComplete="one-time-code" value={signInCode} onChange={(e) => setSignInCode(e.target.value)} required minLength={6} maxLength={20} className="w-full px-3.5 py-3 rounded-lg bg-[#060A12] border border-[#1E293B] text-lg text-center tracking-[0.2em] text-cyan-300 font-mono focus:outline-none focus:border-cyan-500 transition" />
+                                    <p className="mt-2 text-[11px] text-slate-400">No phone? Enter one of your backup codes instead. If you have none left, contact the site's administrator.</p>
+                                </div>
+                            ) : (
                             <div>
                                 <label className="block text-xs font-medium text-slate-300 mb-1.5">Work Email</label>
                                 <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} required placeholder="analyst@company.com" className="w-full px-3.5 py-2.5 rounded-lg bg-[#060A12] border border-[#1E293B] text-sm text-white font-mono placeholder-slate-500 focus:outline-none focus:border-cyan-500 transition" />
                             </div>
+                            )}
 
                             {mode === 'verify' && (
                                 <div>
@@ -918,6 +955,7 @@ function AuthView({ onLoginSuccess }) {
                             >
                                 {loading ? <RefreshCw className="w-4 h-4 animate-spin" /> : mode === 'verify' ? <ShieldCheck className="w-4 h-4" /> : <Lock className="w-4 h-4" />}
                                 {mode === 'login' && (loading ? 'Authenticating...' : 'Enter SOC Workspace')}
+                                {mode === 'twofactor' && (loading ? 'Checking...' : 'Sign in')}
                                 {mode === 'register' && (loading ? 'Provisioning...' : 'Create Account')}
                                 {mode === 'verify' && (loading ? 'Verifying...' : 'Verify Account')}
                                 {mode === 'forgot' && (loading ? 'Sending...' : 'Send Reset Code')}
@@ -1668,6 +1706,18 @@ export default function App() {
         }
     };
 
+    const handleResetTwoFactor = async (user) => {
+        if (!window.confirm(`Turn off two-factor sign-in for ${user.email}? Only do this if you are sure this person asked for it. They will be signed out everywhere and can sign in with only their password.`)) return;
+        setAdminError('');
+        try {
+            await resetUserTwoFactor(user.id);
+            setAdminUsers((prev) => prev.map((u) => (u.id === user.id ? { ...u, two_factor: false } : u)));
+            listAdminAuditLogs().then(setAuditLogs).catch(() => {});
+            showToast(`Two-factor sign-in is off for ${user.email}`);
+        } catch (err) {
+            setAdminError(err.message);
+        }
+    };
     const handleUpdateUser = async (userId, patch) => {
         setAdminError('');
         try {
@@ -2633,6 +2683,9 @@ export default function App() {
                                                                         >
                                                                             {isSelf ? 'Current Admin' : u.is_active ? 'Deactivate' : 'Activate'}
                                                                         </button>
+                                                                        {u.two_factor && !isSelf && (
+                                                                            <button onClick={() => handleResetTwoFactor(u)} className="ml-2 px-2.5 py-1 rounded bg-[#111827] border border-[#1E293B] hover:border-cyan-500/40 text-xs text-slate-200 cursor-pointer">Reset two-factor</button>
+                                                                        )}
                                                                     </td>
                                                                 </tr>
                                                             );
@@ -2676,6 +2729,7 @@ export default function App() {
 
                             <AppearanceSettings />
 
+                            <TwoFactorSettings showToast={showToast} />
                             {orgCtx && <NotificationSettings key={orgCtx.organization.id} canManageOrg={can('org:manage')} showToast={showToast} />}
 
                             <LegalLinks className="block text-xs text-slate-400" />

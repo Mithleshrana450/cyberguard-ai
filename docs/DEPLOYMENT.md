@@ -166,7 +166,7 @@ Then in the browser: sign in, open each module, and check the console for CSP vi
 ## 5. Rollback
 
 - **Frontend:** use "Promote previous deployment" in Vercel.
-- **Backend:** redeploy the previous commit in Render. The new columns are additive, so the old code runs against the migrated schema without a downgrade. If you must downgrade: `alembic downgrade g1b2c3d4e5f6` (it keeps the reset columns the old code needs).
+- **Backend:** redeploy the previous commit in Render. If the newer version added a migration, undo that migration first: the container runs `alembic upgrade head` when it starts, and stops when the database is at a revision the older code does not know. If you must downgrade: `alembic downgrade g1b2c3d4e5f6` (it keeps the reset columns the old code needs).
 
 ## 6. Backups
 
@@ -177,3 +177,20 @@ Neon provides point-in-time restore on paid plans (check the retention for your 
 The pages are at `/privacy` and `/terms` and can be read without signing in. In Vercel, set `VITE_LEGAL_OPERATOR` (your name or company), `VITE_LEGAL_EMAIL` (contact address for privacy requests) and `VITE_LEGAL_COUNTRY` (whose law applies), then redeploy. They are public. Without them, the defaults in `LegalPage.jsx` are shown.
 
 The texts describe what the code does. Update `frontend/src/components/legal/LegalPage.jsx` when a feature stores new data, a retention time changes or a new outside service is added, and have a lawyer check them before you take customers.
+
+## Two-factor sign-in
+
+Migration `w8d4f1b7c5e3` adds two tables; take a Neon snapshot first. No new variables. Turning it on is up to each person, under Settings.
+
+- **Do not change `SECRET_KEY` without need.** The authenticator secrets are encrypted with a key derived from it. After a change, people who use two-factor sign-in need a backup code, or an administrator must reset it for them.
+- **Lost phone and no backup codes:** a platform admin can use Platform Admin → Users → "Reset two-factor". Make sure the request really comes from that person. The reset is in the audit log and the person gets an email.
+- **The only admin is locked out:** in the Neon SQL editor, run `DELETE FROM two_factor WHERE user_id = (SELECT id FROM users WHERE email = '...');`.
+- **Rollback of the backend:** the container runs `alembic upgrade head` when it starts, and older code does not know this migration, so it would not start. First run this in the Neon SQL editor, then redeploy the previous commit in Render. It turns two-factor sign-in off for everyone; they set it up again later.
+
+  ```sql
+  BEGIN;
+  DROP TABLE two_factor_backup_codes;
+  DROP TABLE two_factor;
+  UPDATE alembic_version SET version_num = 'v7c3e9a6b4d2';
+  COMMIT;
+  ```

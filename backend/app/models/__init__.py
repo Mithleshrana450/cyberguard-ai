@@ -38,3 +38,4 @@ from app.models.vulnerability import KevEntry, Vulnerability, VulnerabilityEvent
 from app.models.siem import SiemAlert, SiemAlertStatus, SiemEvent, SiemIngestKey, SiemRuleSetting  # noqa: F401
 from app.models.endpoint import Device, DeviceSoftware, EnrollmentToken  # noqa: F401
 from app.models.notification import Notification, NotificationSetting  # noqa: F401
+from app.models.two_factor import BackupCode, TwoFactor  # noqa: F401

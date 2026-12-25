@@ -23,6 +23,7 @@ from app.core.config import settings
 from app.core.security import create_access_token, hash_password, verify_password
 from app.models.refresh_token import RefreshToken
 from app.models.user import User, UserRole
+from app.services import two_factor
 from app.services.email_service import EmailDeliveryError, send_password_reset_email, send_verification_email
 
 logger = logging.getLogger(__name__)
@@ -157,9 +158,21 @@ def authenticate_and_issue_tokens(
     if not user.is_verified:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Please verify your email first")
 
-    siem_service.record_login_attempt(db, redis_client, email, ip_address, success=True, user_id=user.id)
+    if two_factor.is_enabled(db, user.id):
+        return {"ticket": two_factor.issue_ticket(user)}  # recorded as a sign-in only after the second step
+    return _start_session(db, redis_client, user, ip_address)
 
+
+def _start_session(db: Session, redis_client, user: User, ip_address: str) -> dict:
+    from app.services import siem_service
+
+    siem_service.record_login_attempt(db, redis_client, user.email, ip_address, success=True, user_id=user.id)
     return _issue_token_pair(db, user, family_id=uuid.uuid4())
+
+
+def finish_two_factor_sign_in(db: Session, redis_client, ticket: str, code: str, ip_address: str) -> dict:
+    user = two_factor.finish_sign_in(db, redis_client, ticket, code, ip_address)
+    return _start_session(db, redis_client, user, ip_address)
 
 
 def _issue_token_pair(db: Session, user: User, family_id: uuid.UUID) -> dict:

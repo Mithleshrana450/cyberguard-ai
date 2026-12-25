@@ -1,11 +1,12 @@
 import uuid
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
 from app.core.deps import require_role
 from app.db.session import get_db
 from app.models.admin import PlatformSetting
+from app.models.two_factor import TwoFactor
 from app.models.user import User, UserRole
 from app.schemas.admin import (
     AdminUserResponse,
@@ -16,6 +17,7 @@ from app.schemas.admin import (
 )
 from app.models.organization import MemberStatus, Organization, OrganizationMember
 from app.schemas.organization import AdminOrganizationResponse, PlanAssign
+from app.services import two_factor
 from app.services.admin_service import list_audit_logs, list_users, update_user
 from app.services.audit_log import record_audit_log
 from app.services.platform_settings import set_setting
@@ -27,7 +29,16 @@ _ADMIN_ONLY = require_role(UserRole.ADMIN)
 
 @router.get("/users", response_model=list[AdminUserResponse])
 def get_users(db: Session = Depends(get_db), current_user: User = Depends(_ADMIN_ONLY)):
-    return list_users(db)
+    on = {i for (i,) in db.query(TwoFactor.user_id).filter(TwoFactor.enabled_at.is_not(None))}
+    return [AdminUserResponse.model_validate(u).model_copy(update={"two_factor": u.id in on}) for u in list_users(db)]
+
+
+@router.post("/users/{user_id}/two-factor/reset", status_code=status.HTTP_204_NO_CONTENT)
+def reset_two_factor(user_id: uuid.UUID, background: BackgroundTasks, db: Session = Depends(get_db),
+                     current_user: User = Depends(_ADMIN_ONLY)):
+    """For someone who lost the phone and the backup codes. Check who is asking before using this."""
+    target = two_factor.reset_by_admin(db, current_user, user_id)
+    background.add_task(two_factor.tell_owner, target.email, "An administrator turned off two-factor sign-in for your account")
 
 
 @router.patch("/users/{user_id}", response_model=AdminUserResponse)
@@ -42,7 +53,8 @@ def patch_user(
     except ValueError:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "User not found.")
 
-    return update_user(db, current_user.id, target_uuid, payload.role, payload.is_active)
+    user = update_user(db, current_user.id, target_uuid, payload.role, payload.is_active)
+    return AdminUserResponse.model_validate(user).model_copy(update={"two_factor": two_factor.is_enabled(db, user.id)})
 
 
 @router.get("/audit-logs", response_model=list[AuditLogResponse])

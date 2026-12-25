@@ -35,7 +35,7 @@ const Privacy = () => (
         </Section>
         <Section title="2. What we store">
             <Table head={['Data', 'Details']} rows={[
-                ['Your account', 'Name, email address, password (only as a one-way hash), role, and the organizations and teams you belong to.'],
+                ['Your account', 'Name, email address, password (only as a one-way hash), role, and the organizations and teams you belong to. If you turn on two-factor sign-in: the key for your authenticator app (encrypted) and your backup codes (only as one-way hashes).'],
                 ['Sign-ins', 'Time, email address, IP address and whether the sign-in worked. Used to notice attacks on accounts.'],
                 ['Activity log', 'Security-relevant actions such as invitations, role changes and approvals, with who did them and when.'],
                 ['Security data your organization adds', 'Assets, scans, vulnerabilities, incidents, cases, notes and indicators. Log events and network records can contain usernames, IP addresses and device names of other people.'],
@@ -79,7 +79,7 @@ const Privacy = () => (
             <p>We set one cookie, which keeps you signed in for up to 7 days. Your browser also stores your theme, your selected organization and a security token. All of this is needed for the site to work. Cloudflare may set its own cookie for its check.</p>
         </Section>
         <Section title="7. Security">
-            <p>We use encrypted connections, hashed passwords, access checks for every organization and activity logs. No online service is completely secure. If a breach affects your personal data, we will tell you and the authorities where the law requires it.</p>
+            <p>We use encrypted connections, hashed passwords, optional two-factor sign-in, access checks for every organization and activity logs. No online service is completely secure. If a breach affects your personal data, we will tell you and the authorities where the law requires it.</p>
         </Section>
         <Section title="8. Your rights">
             <p>Depending on where you live, you can ask for a copy of your data, a correction, deletion or a limit on its use, and you can complain to your data protection authority. You cannot delete your account yourself in the app yet: contact <Contact /> from the email address of your account. We may keep records that the law or an ongoing security investigation requires.</p>

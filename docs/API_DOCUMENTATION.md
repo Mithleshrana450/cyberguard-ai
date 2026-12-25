@@ -448,3 +448,18 @@ All scoped to the current organization (`X-Organization-Id`); other organization
 - **Body size:** JSON requests over 1 MB are rejected with 413. Forensics uploads may be up to 26 MB at the transport level and 25 MB at the application level.
 - **CORS:** explicit allow-list only (`CORS_ORIGINS`, `FRONTEND_URL`, the production Vercel origin; localhost only outside production). The wildcard `cyberguard-ai-*.vercel.app` regex was removed; use `CORS_ORIGIN_REGEX` if previews are needed.
 - **429** responses include `Retry-After`.
+
+### Two-factor sign-in
+
+| Method | Path | Body | Result |
+|---|---|---|---|
+| POST | `/api/v1/auth/login` | email, password | With two-factor on: `{two_factor_required, ticket}` and no session. The ticket is valid for 5 minutes. |
+| POST | `/api/v1/auth/login/two-factor` | `ticket`, `code` (app or backup code) | The normal session |
+| GET | `/api/v1/auth/two-factor` | – | `enabled`, `enabled_at`, `backup_codes_left` |
+| POST | `/api/v1/auth/two-factor/setup` | `password` | `secret`, `uri`, `qr` (rows of 0 and 1); not active yet |
+| POST | `/api/v1/auth/two-factor/enable` | `code` | `backup_codes`, shown once; other devices are signed out |
+| POST | `/api/v1/auth/two-factor/backup-codes` | `password`, `code` | New `backup_codes`; the old ones stop working |
+| POST | `/api/v1/auth/two-factor/disable` | `password`, `code` | 204 |
+| POST | `/api/v1/admin/users/{id}/two-factor/reset` | – | 204; platform admin only, not for yourself |
+
+Five wrong codes in 15 minutes block further tries for that account (429). Each code works once.
