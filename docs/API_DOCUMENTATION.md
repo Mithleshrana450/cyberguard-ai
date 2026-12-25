@@ -463,3 +463,12 @@ All scoped to the current organization (`X-Organization-Id`); other organization
 | POST | `/api/v1/admin/users/{id}/two-factor/reset` | – | 204; platform admin only, not for yourself |
 
 Five wrong codes in 15 minutes block further tries for that account (429). Each code works once.
+
+### Deleting your own account
+
+| Method | Path | Body | Result |
+|---|---|---|---|
+| GET | `/api/v1/auth/account/deletion` | – | `organizations_deleted`, `organizations_left`, `organizations_blocking`, `forensic_cases_deleted`, `last_platform_admin`, `two_factor` |
+| POST | `/api/v1/auth/account/delete` | `password`, `code` (with two-factor on), `organizations_deleted` (ids from the first call) | 204; ends every session |
+
+409 when the person is the only active owner of an organization with other members, is the only platform administrator, or when the list of organizations changed since the first call. Everything happens in one transaction.

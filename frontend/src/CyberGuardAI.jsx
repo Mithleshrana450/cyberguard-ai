@@ -68,6 +68,7 @@ import IncidentsPage from './components/incidents/IncidentsPage';
 import OnboardingWizard from './components/onboarding/OnboardingWizard';
 import AdminPlansPanel from './components/org/AdminPlansPanel';
 import NotificationBell from './components/notifications/NotificationBell';
+import DeleteAccount from './components/account/DeleteAccount';
 import TwoFactorSettings from './components/account/TwoFactorSettings';
 import NotificationSettings from './components/notifications/NotificationSettings';
 import { LegalLinks } from './components/legal/LegalPage';
@@ -384,7 +385,7 @@ function TurnstileWidget({ siteKey, resetTrigger, onToken }) {
     return <div ref={containerRef} className="flex justify-center pt-1 min-h-[65px]" />;
 }
 
-function AuthView({ onLoginSuccess }) {
+function AuthView({ onLoginSuccess, notice = '' }) {
     const canvasRef = useRef(null);
     const [mode, setMode] = useState('login'); // login | twofactor | register | verify | forgot | reset
     const [showPass, setShowPass] = useState(false);
@@ -404,7 +405,7 @@ function AuthView({ onLoginSuccess }) {
     const [turnstileToken, setTurnstileToken] = useState('');
     const [turnstileReset, setTurnstileReset] = useState(0);
     const [showVerifyLink, setShowVerifyLink] = useState(false);
-    const [msg, setMsg] = useState('');
+    const [msg, setMsg] = useState(notice);
     const [err, setErr] = useState('');
 
     useEffect(() => {
@@ -1091,6 +1092,7 @@ const NAV_PERMS = {
 
 export default function App() {
     const [currentUser, setCurrentUser] = useState(null);
+    const [signInNotice, setSignInNotice] = useState('');
     const [authChecking, setAuthChecking] = useState(true);
     const isAuthenticated = Boolean(currentUser);
     const userRole = currentUser?.role || 'viewer';
@@ -1829,7 +1831,9 @@ export default function App() {
     if (!isAuthenticated) {
         return (
             <AuthView
+                notice={signInNotice}
                 onLoginSuccess={(user) => {
+                    setSignInNotice('');
                     setCurrentUser(user);
                     showToast(`Authenticated as ${user?.full_name || user?.email || 'Analyst'}`);
                 }}
@@ -2731,6 +2735,8 @@ export default function App() {
 
                             <TwoFactorSettings showToast={showToast} />
                             {orgCtx && <NotificationSettings key={orgCtx.organization.id} canManageOrg={can('org:manage')} showToast={showToast} />}
+
+                            <DeleteAccount onDeleted={() => { setSignInNotice('Your account was deleted and you are signed out.'); setCurrentUser(null); window.scrollTo(0, 0); }} />
 
                             <LegalLinks className="block text-xs text-slate-400" />
 

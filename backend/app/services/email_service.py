@@ -326,9 +326,9 @@ def send_notification_email(to_email: str, subject: str, organization: str, line
     _send(to_email, f"{settings.APP_NAME}: {subject}", plain, body)
 
 
-def send_security_email(to_email: str, what: str) -> None:
-    """A change to someone's own account. `what` is a fixed text. Raises when the email cannot be sent."""
-    advice = ("If this was not you, reset your password with \"Forgot password\" on the sign-in page and contact "
+def send_security_email(to_email: str, what: str, advice: str | None = None) -> None:
+    """A change to someone's own account. The texts are fixed. Raises when the email cannot be sent."""
+    advice = advice or ("If this was not you, reset your password with \"Forgot password\" on the sign-in page and contact "
               "the site's administrator.")
     _send(to_email, f"{settings.APP_NAME}: {what}", f"{what}\n\n{advice}\n",
           f"<p><strong>{html.escape(what)}</strong></p><p>{html.escape(advice)}</p>")

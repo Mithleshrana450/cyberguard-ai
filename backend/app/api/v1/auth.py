@@ -29,6 +29,8 @@ from app.core.turnstile import verify_turnstile_token
 from app.db.session import get_db
 from app.models.user import User
 from app.schemas.auth import (
+    AccountDeletion,
+    AccountDeletionPreview,
     BackupCodes,
     ForgotPasswordRequest,
     MessageResponse,
@@ -47,7 +49,7 @@ from app.schemas.auth import (
     UserResponse,
     VerifyEmailRequest,
 )
-from app.services import auth_service, two_factor
+from app.services import account_deletion, auth_service, two_factor
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
 
@@ -216,3 +218,23 @@ def two_factor_disable(payload: TwoFactorChange, background: BackgroundTasks,
                        redis_client=Depends(get_redis)):
     two_factor.disable(db, redis_client, user, payload.password, payload.code)
     background.add_task(two_factor.tell_owner, user.email, "Two-factor sign-in was turned off for your account")
+
+
+# ------------------------------------------------- deleting your account --
+
+@router.get("/account/deletion", response_model=AccountDeletionPreview)
+def account_deletion_preview(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    return account_deletion.preview(db, user)
+
+
+@router.post("/account/delete", status_code=status.HTTP_204_NO_CONTENT, dependencies=[_RL_OTP])
+def account_delete(payload: AccountDeletion, response: Response, background: BackgroundTasks,
+                   user: User = Depends(get_current_user), db: Session = Depends(get_db),
+                   redis_client=Depends(get_redis)):
+    address = user.email
+    account_deletion.delete_account(db, redis_client, user, payload.password, payload.code,
+                                    payload.organizations_deleted)
+    clear_refresh_cookie(response)
+    background.add_task(two_factor.tell_owner, address, "Your account was deleted",
+                        "Your personal data was removed and you were signed out everywhere. This cannot be undone. "
+                        "If this was not you, contact the site's administrator.")

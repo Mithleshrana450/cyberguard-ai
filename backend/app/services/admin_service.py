@@ -18,7 +18,7 @@ from app.services.audit_log import record_audit_log
 
 
 def list_users(db: Session, limit: int = 500) -> list[User]:
-    return db.query(User).order_by(User.created_at.desc()).limit(limit).all()
+    return db.query(User).filter(User.deleted_at.is_(None)).order_by(User.created_at.desc()).limit(limit).all()
 
 
 def update_user(
@@ -28,7 +28,7 @@ def update_user(
     new_role: UserRole | None,
     new_is_active: bool | None,
 ) -> User:
-    target = db.query(User).filter(User.id == target_user_id).first()
+    target = db.query(User).filter(User.id == target_user_id, User.deleted_at.is_(None)).first()
     if not target:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "User not found.")
 
