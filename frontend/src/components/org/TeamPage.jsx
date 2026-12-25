@@ -405,6 +405,16 @@ export default function TeamPage({ org, currentUserId, can, onOrgChanged, onLeft
                         </label>
                         <p className="text-[11px] text-slate-500">When on, nobody can approve their own request, for example to suspend a member or revoke a device. Only an owner can change this, and the audit log records it.</p>
                     </div>
+                    <div className={`${card} p-4 space-y-2`}>
+                        <label className="flex items-center gap-2 text-xs text-white">
+                            <input type="checkbox" checked={org.organization.ai_enabled} disabled={myRole !== 'owner'} onChange={(e) => {
+                                const on = e.target.checked;
+                                run(async () => { await updateCurrentOrganization({ ai_enabled: on }); await onOrgChanged(); }, `AI turned ${on ? 'on' : 'off'}`);
+                            }} />
+                            AI assistant and AI explanations
+                        </label>
+                        <p className="text-[11px] text-slate-500">When on, questions and the records needed to answer them are sent to Groq, a company in the USA. IP addresses, email addresses, user names and device names are replaced first. When off, nothing is sent. Only an owner can change this, and the audit log records it.</p>
+                    </div>
                     {canManageOrg && org.organization.onboarding_completed && (
                         <button onClick={() => run(async () => { await updateCurrentOrganization({ onboarding_completed: false }); sessionStorage.removeItem('cg_onboarding_hidden'); await onOrgChanged(); }, 'Setup guide reopened on Overview')} className="px-3 py-2 rounded-lg border border-[#1E293B] text-xs text-slate-300 hover:text-white cursor-pointer">Reopen setup guide</button>
                     )}

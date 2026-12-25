@@ -1,15 +1,9 @@
 """
-Security context gathering for the AI assistant.
+The organization's main figures for the AI assistant.
 
-Split into two pieces, same principle as every other module's pure/impure
-separation:
-  - build_context_summary(): takes a plain dict of already-fetched numbers
-    and formats it into a text block for the LLM prompt. No DB access -
-    fully unit testable with synthetic data.
-  - gather_user_security_context(): the impure part, runs the actual
-    queries across several modules' tables. Not unit tested
-    directly (it's mostly "does SQLAlchemy work"), but its OUTPUT shape
-    is what feeds the tested pure function.
+- gather_user_security_context(): reads them, only from modules the person's role may open.
+- figures(): turns them into sentences, each with the page it belongs to. A missing figure is left out, so it can
+  never look like a zero.
 """
 
 from sqlalchemy.orm import Session
@@ -21,37 +15,24 @@ from app.models.vulnerability import Vulnerability
 from app.services import security_metrics as metrics
 
 
-def build_context_summary(context: dict) -> str:
-    org = context.get("organization")
-    lines = [
-        f"Current security context for the user's organization{f' ({org})' if org else ''} "
-        "(use this to ground your answers):"
-    ]
-
+def figures(context: dict) -> list[tuple[str, str]]:
+    out = []
     if context.get("score") is not None:
-        lines.append(f"- Website security score: {context['score']}/100, the average of the latest scan of "
-                     f"{context['scanned_sites']} site(s). Lowest: {context['lowest_site']} with "
-                     f"{context['lowest_score']}/100")
+        out.append((f"Website security score: {context['score']}/100, the average of the latest scan of "
+                    f"{context['scanned_sites']} site(s)", "scanner"))
     elif "score" in context:
-        lines.append("- No website scans have been run yet.")
-
-    # Only what the person's role may read. A missing figure must not look like a zero.
-    for key, label in (("critical_vulnerabilities", "Open critical vulnerabilities"),
-                       ("open_vulnerabilities", "Open vulnerabilities of any severity"),
-                       ("open_siem_alerts", "Open SIEM alerts"),
-                       ("open_incidents", "Open incidents"),
-                       ("malicious_threat_lookups", "Threat-intel lookups flagged malicious"),
-                       ("risky_phishing_checks", "Phishing checks flagged high/critical risk")):
+        out.append(("No website scans have been run yet", "scanner"))
+    for key, label, page in (
+            ("critical_vulnerabilities", "Open critical vulnerabilities", "vulnerabilities"),
+            ("open_vulnerabilities", "Open vulnerabilities of any severity", "vulnerabilities"),
+            ("open_siem_alerts", "Open SIEM alerts", "siem"),
+            ("open_incidents", "Open incidents", "incidents"),
+            ("malicious_threat_lookups", "Threat-intel lookups flagged malicious", "threat-intel"),
+            ("risky_phishing_checks", "Phishing checks flagged high/critical risk", "phishing"),
+            ("last_network_scan_hosts_up", "Devices found by the latest network scan", "network")):
         if key in context:
-            lines.append(f"- {label}: {context[key]}")
-
-    if context.get("last_network_scan_hosts_up") is not None:
-        lines.append(
-            f"- Most recent network scan found {context['last_network_scan_hosts_up']} host(s) up "
-            f"in range {context.get('last_network_scan_range', 'unknown')}"
-        )
-
-    return "\n".join(lines)
+            out.append((f"{label}: {context[key]}", page))
+    return out
 
 
 def gather_user_security_context(db: Session, ctx) -> dict:
@@ -61,14 +42,13 @@ def gather_user_security_context(db: Session, ctx) -> dict:
     from app.core import permissions as P
 
     org_id = ctx.org_id
-    context: dict = {"organization": ctx.organization.name}
+    context: dict = {}
 
     if ctx.has(P.SCANS_READ):
         score = metrics.score(db, org_id)
         context["score"] = score["value"]
         if score["lowest"]:
-            context.update(scanned_sites=score["sites"], lowest_site=score["lowest"]["target_url"],
-                           lowest_score=score["lowest"]["score"])
+            context["scanned_sites"] = score["sites"]
     if ctx.has(P.VULNS_READ):
         by_severity = metrics.by_severity(metrics.open_vulnerabilities(db, org_id), Vulnerability.severity)
         context["critical_vulnerabilities"] = by_severity["critical"]
@@ -104,6 +84,5 @@ def gather_user_security_context(db: Session, ctx) -> dict:
         )
         if latest_net_scan:
             context["last_network_scan_hosts_up"] = latest_net_scan.hosts_up
-            context["last_network_scan_range"] = latest_net_scan.target_range
 
     return context

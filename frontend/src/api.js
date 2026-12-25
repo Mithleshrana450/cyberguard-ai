@@ -552,6 +552,7 @@ export const sendAssistantChat = (message) =>
         method: 'POST',
         body: JSON.stringify({ message }),
     });
+export const getAssistantState = () => apiRequest('/api/v1/assistant/state');
 export const getAssistantHistory = () => apiRequest('/api/v1/assistant/history');
 export const clearAssistantHistory = () => apiRequest('/api/v1/assistant/history', { method: 'DELETE' });
 

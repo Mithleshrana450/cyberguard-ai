@@ -289,9 +289,20 @@ Firewalls send syslog, and routers/switches send NetFlow v5, v9 or IPFIX, to a *
 
 | Method | Path | Access | RL | Notes |
 |---|---|---|---|---|
-| POST | `/assistant/chat` | auth | 30/5 min | `{message ≤ 4000 chars}`. 503 if `AI_API_KEY` is unset. Provider errors return a **generic message** (502) and the details are logged server-side. |
+| POST | `/assistant/chat` | `ai:use` | 10/min per address, and `AI_DAILY_LIMIT` per organization and day | `{message ≤ 2000 chars}`. 503 if `AI_API_KEY` is unset, 403 if an owner turned AI off, 429 when the day's requests are used. Provider errors return a **generic message** (502) and the details are logged server-side. |
 | GET | `/assistant/history` | auth | — | **Latest 200** messages, oldest first. |
 | DELETE | `/assistant/history` | auth | — | 204. |
+
+`GET /assistant/state` (`ai:use`) returns `{enabled, configured, used_today, daily_limit}`. `PATCH /organizations/current` accepts `ai_enabled` from owners.
+
+Phase 5.3. How an answer is made:
+
+1. The server picks the records: only the current organization, only modules the person's role may read, no demo data, at most about 6,000 characters. Records named in the question and those of the last answer come first.
+2. IP, MAC and email addresses, member names, user names and device names are replaced by placeholders (`IP_1`). Passwords and keys that were typed are removed.
+3. The provider must answer in a fixed format. Its answer is untrusted: sources that were not given to it are dropped.
+4. The answer has `parts: [{text, sources: [{ref, page, id, title}]}]`. **A part without sources is general advice.** `parts` is `null` for questions and for answers from before 5.3.
+
+The assistant only reads. If a role loses access to a source, the old answer is hidden from that person. The audit log gets `assistant.asked` with the number of records, never the question. A request that got no usable answer does not count. AI texts in phishing checks use the same switch, limit and placeholders for addresses.
 
 ## Incidents
 
