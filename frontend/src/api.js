@@ -317,7 +317,7 @@ export async function logoutUser() {
 // PLATFORM MODULES
 // ============================================================================
 
-export const getDashboardSummary = () => apiRequest('/api/v1/dashboard/summary');
+export const getDashboardSummary = (range = '7d') => apiRequest(`/api/v1/dashboard/summary?range=${range}`);
 
 // Scans require a verified asset of the current organization and an explicit
 // authorization confirmation (both re-checked and audit-logged server-side).

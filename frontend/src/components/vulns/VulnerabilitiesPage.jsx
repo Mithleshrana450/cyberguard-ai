@@ -16,6 +16,7 @@ import {
     waitForJob,
     listMembers,
 } from '../../api';
+import { showOnce } from '../network/ui';
 
 const card = 'bg-[#0B1120] border border-[#1E293B] rounded-xl';
 const input = 'px-3 py-2 rounded-lg bg-[#060A12] border border-[#1E293B] text-xs text-white focus:outline-none focus:border-cyan-500';
@@ -321,7 +322,7 @@ function Detail({ vulnId, can, members, onChanged, onClose, showToast }) {
     );
 }
 
-export default function VulnerabilitiesPage({ can, showToast }) {
+export default function VulnerabilitiesPage({ can, showToast, initialId = null }) {
     const [summary, setSummary] = useState(null);
     const [rows, setRows] = useState([]);
     const [total, setTotal] = useState(0);
@@ -331,7 +332,7 @@ export default function VulnerabilitiesPage({ can, showToast }) {
     const [q, setQ] = useState('');
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState('');
-    const [selected, setSelected] = useState(null);
+    const [selected, setSelected] = useState(initialId);
     const [reporting, setReporting] = useState(false);
     const [members, setMembers] = useState([]);
 
@@ -451,7 +452,7 @@ export default function VulnerabilitiesPage({ can, showToast }) {
                     {total > rows.length && <div className="p-3 text-[11px] text-slate-500">Showing {rows.length} of {total}. Narrow the filters or export CSV for all.</div>}
                 </div>
                 {selected && (
-                    <div className="xl:col-span-5">
+                    <div className="xl:col-span-5" ref={showOnce}>
                         <Detail vulnId={selected} can={can} members={members} showToast={showToast} onChanged={load} onClose={() => setSelected(null)} />
                     </div>
                 )}

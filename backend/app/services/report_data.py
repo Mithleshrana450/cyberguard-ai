@@ -17,8 +17,10 @@ from app.models.incident import Incident
 from app.models.network import NetworkScan
 from app.models.phishing import PhishingAnalysis
 from app.models.scan import Scan
-from app.models.security_event import SecurityAlert
+from app.models.siem import SiemAlert
 from app.models.threat_intel import ThreatLookup
+from app.services import security_metrics as metrics
+from app.services.siem_pipeline import OPEN_STATUSES
 
 REPORT_TYPES = ("scans", "alerts", "threat-intel", "phishing", "network", "incidents")
 
@@ -40,20 +42,14 @@ def get_scans(db: Session, org_id, limit: int = 100) -> list[dict]:
 
 
 def get_alerts(db: Session, org_id, limit: int = 100) -> list[dict]:
-    alerts = (
-        db.query(SecurityAlert)
-        .filter(SecurityAlert.organization_id == org_id)
-        .order_by(SecurityAlert.created_at.desc())
-        .limit(limit)
-        .all()
-    )
+    alerts = metrics.alerts(db, org_id).order_by(SiemAlert.created_at.desc()).limit(limit).all()
     return [
         {
             "id": str(a.id),
             "title": a.title,
-            "severity": a.severity.value,
-            "source_ip": a.source_ip,
-            "is_resolved": a.is_resolved,
+            "severity": a.severity,
+            "source_ip": a.src_ip or "",
+            "is_resolved": a.status not in OPEN_STATUSES,
             "created_at": a.created_at.isoformat(),
         }
         for a in alerts
@@ -165,17 +161,19 @@ def get_summary(db: Session, ctx) -> dict:
     all_alerts = _section(db, ctx, "alerts")
     all_incidents = _section(db, ctx, "incidents")
 
-    completed_scores = [s["security_score"] for s in all_scans if s["security_score"] is not None]
-    avg_score = round(sum(completed_scores) / len(completed_scores)) if completed_scores else None
+    def total(permission: str, query) -> int | None:
+        # The lists above stop at 100 rows; the totals must not. None: the role may not see this.
+        return query.count() if ctx.has(permission) else None
 
+    org_id = ctx.org_id
     return {
         "organization": ctx.organization.name,
-        "average_security_score": avg_score,
-        "total_scans": len(all_scans),
-        "total_alerts": len(all_alerts),
-        "unresolved_alerts": len([a for a in all_alerts if not a["is_resolved"]]),
-        "total_incidents": len(all_incidents),
-        "open_incidents": len([i for i in all_incidents if i["status"] not in ("resolved", "closed")]),
+        "average_security_score": metrics.score(db, org_id)["value"] if ctx.has(P.SCANS_READ) else None,
+        "total_scans": total(P.SCANS_READ, db.query(Scan).filter(Scan.organization_id == org_id)),
+        "total_alerts": total(P.SIEM_READ, metrics.alerts(db, org_id)),
+        "unresolved_alerts": total(P.SIEM_READ, metrics.open_alerts(db, org_id)),
+        "total_incidents": total(P.INCIDENTS_READ, metrics.incidents(db, org_id)),
+        "open_incidents": total(P.INCIDENTS_READ, metrics.open_incidents(db, org_id)),
         "recent_scans": all_scans[:5],
         "recent_alerts": all_alerts[:5],
         "recent_incidents": all_incidents[:5],

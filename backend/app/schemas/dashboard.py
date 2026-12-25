@@ -1,20 +1,75 @@
-"""
-Dashboard schemas.
+"""The dashboard's figures (Phase 5.4). None means "your role may not see this", never zero."""
 
-Why security_score, active_alerts, etc. are all zero/empty right now:
-This module builds the DASHBOARD SHELL - the layout and data contract -
-before any scanner, SIEM, or threat-intel module exists to feed it real
-numbers. Returning honest zeros (not fake demo data) means the frontend
-component we build today is the SAME component that displays real numbers
-once Module 3+ start writing to the database - no rewrite needed later.
-"""
+import uuid
+from typing import Literal
 
 from pydantic import BaseModel
 
+from app.schemas.forensic_cases import Moment
+
+Range = Literal["24h", "7d", "30d", "90d"]
+
+
+class LowestSite(BaseModel):
+    id: uuid.UUID  # the scan
+    target_url: str
+    score: int
+
+
+class Score(BaseModel):
+    value: int | None  # None: no active asset was scanned yet
+    sites: int
+    change: int | None
+    lowest: LowestSite | None
+
+
+class Count(BaseModel):
+    now: int
+    before: int
+
+
+class Counts(BaseModel):
+    alerts: Count | None
+    incidents: Count | None
+    vulnerabilities: Count | None
+    fixed: Count | None
+    scans: Count | None
+
+
+class Step(BaseModel):
+    start: Moment
+    alerts: int | None
+    incidents: int | None
+    vulnerabilities: int | None
+
+
+class Open(BaseModel):
+    vulnerabilities: dict[str, int] | None
+    alerts: dict[str, int] | None
+    incidents: dict[str, int] | None
+
+
+class AttentionItem(BaseModel):
+    id: uuid.UUID
+    title: str
+    severity: str | None
+    time: Moment | None
+
+
+class AttentionGroup(BaseModel):
+    kind: str
+    page: str
+    count: int
+    items: list[AttentionItem]
+
 
 class DashboardSummary(BaseModel):
-    security_score: int  # 0-100, populated by future scanner/SIEM modules
-    active_alerts: int
-    critical_alerts: int
-    total_scans_run: int
-    recent_activity: list[dict]  # populated by audit logging in a later module
+    range: Range
+    start: Moment
+    end: Moment
+    step_hours: int
+    score: Score | None
+    counts: Counts
+    trend: list[Step]
+    open: Open
+    attention: list[AttentionGroup]

@@ -36,6 +36,10 @@ _TABLE_HEADER_FG = colors.white
 _TABLE_GRID = colors.HexColor("#CCCCCC")
 
 
+def _figure(value: int | None) -> str:
+    return "Not included (no access)" if value is None else str(value)
+
+
 def _table(headers: list[str], rows: list[list[str]]) -> Table:
     data = [headers] + rows if rows else [headers, ["No data available"] + [""] * (len(headers) - 1)]
     table = Table(data, hAlign="LEFT", repeatRows=1)
@@ -71,11 +75,11 @@ def generate_security_report_pdf(summary: dict, user_email: str) -> bytes:
     )
     summary_rows = [
         ["Average Security Score", score_display],
-        ["Total Website Scans", str(summary["total_scans"])],
-        ["Total Security Alerts", str(summary["total_alerts"])],
-        ["Unresolved Alerts", str(summary["unresolved_alerts"])],
-        ["Total Incidents", str(summary["total_incidents"])],
-        ["Unresolved Incidents", str(summary["open_incidents"])],
+        ["Total Website Scans", _figure(summary["total_scans"])],
+        ["Total Security Alerts", _figure(summary["total_alerts"])],
+        ["Unresolved Alerts", _figure(summary["unresolved_alerts"])],
+        ["Total Incidents", _figure(summary["total_incidents"])],
+        ["Unresolved Incidents", _figure(summary["open_incidents"])],
     ]
     elements.append(_table(["Metric", "Value"], summary_rows))
 

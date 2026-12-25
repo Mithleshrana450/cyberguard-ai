@@ -16,4 +16,4 @@ def get_analytics_summary(
     days: int = Query(30),
 ):
     days = max(1, min(days, 90))
-    return gather_analytics(db, ctx.org_id, days)
+    return gather_analytics(db, ctx, days)

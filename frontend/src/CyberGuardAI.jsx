@@ -5,7 +5,7 @@ import {
     Search, ChevronLeft, ChevronRight, Menu, X, Lock, Eye, EyeOff,
     CheckCircle2, AlertCircle, Download, Copy, Check, Send, Trash2,
     Play, Pause, RefreshCw, ArrowUpRight, LogOut, Sparkles,
-    ChevronDown, ChevronUp, ShieldAlert, Plus, ShieldCheck, Building2, Server, Bug, CalendarClock
+    ChevronDown, ChevronUp, Plus, ShieldCheck, Building2, Server, Bug, CalendarClock
 } from 'lucide-react';
 import {
     loginUser,
@@ -18,7 +18,6 @@ import {
     logoutUser,
     restoreSession,
     clearAuthTokens,
-    getDashboardSummary,
     createScanJob,
     waitForJob,
     getScanDiff,
@@ -57,6 +56,8 @@ import { ThemeDropdown, AppearanceSettings } from './components/ThemeSwitcher';
 import OrgSwitcher from './components/org/OrgSwitcher';
 import TeamPage from './components/org/TeamPage';
 import AssetsPage from './components/assets/AssetsPage';
+import TrendChart from './components/dashboard/TrendChart';
+import SecurityOverview from './components/dashboard/SecurityOverview';
 import VulnerabilitiesPage from './components/vulns/VulnerabilitiesPage';
 import SiemPage from './components/siem/SiemPage';
 import ThreatIntelPage from './components/intel/ThreatIntelPage';
@@ -81,7 +82,7 @@ const INVITE_KEY = 'cyberguard_pending_invite';
 // Links in notification emails look like https://app/?open=incidents:<id>&org=<id>.
 // They are kept until the person has signed in. Access is checked by the backend.
 const OPEN_KEY = 'cyberguard_pending_open';
-const OPEN_PAGES = ['siem', 'incidents', 'endpoints', 'scanner', 'settings'];
+const OPEN_PAGES = ['siem', 'incidents', 'vulnerabilities', 'endpoints', 'scanner', 'settings'];
 function takePendingOpen() {
     try {
         const { open, org } = JSON.parse(sessionStorage.getItem(OPEN_KEY)) || {};
@@ -240,67 +241,16 @@ function RadialGauge({ score = 0, label = 'Security Score', color = 'var(--accen
     );
 }
 
-function AreaLineChart({ labels = [], primary = [], secondary = [], height = 200 }) {
-    if (!labels.length || !primary.length) {
-        return <EmptyPanel text="No time-series data recorded yet." />;
-    }
-    const maxVal = Math.max(...primary, ...(secondary.length ? secondary : [0]), 5) * 1.15;
-    const w = 600;
-    const h = height;
-    const padX = 28;
-    const padY = 20;
-    const stepX = (w - padX * 2) / Math.max(labels.length - 1, 1);
+const SCORE_GROUPS = { critical_0_40: '0 to 40', needs_improvement_41_70: '41 to 70', good_71_100: '71 to 100' };
 
-    const toPoints = (arr) =>
-        arr.map((v, i) => ({
-            x: labels.length === 1 ? w / 2 : padX + i * stepX,
-            y: h - padY - (v / maxVal) * (h - padY * 2),
-        }));
-
-    const tPts = toPoints(primary);
-    const bPts = secondary.length === primary.length ? toPoints(secondary) : [];
-
-    const linePath = (pts) => pts.map((p, i) => `${i === 0 ? 'M' : 'L'} ${p.x} ${p.y}`).join(' ');
-    const areaPath = (pts) =>
-        pts.length > 1
-            ? `${linePath(pts)} L ${pts[pts.length - 1].x} ${h - padY} L ${pts[0].x} ${h - padY} Z`
-            : '';
-
-    const labelStep = Math.max(1, Math.ceil(labels.length / 7));
-
-    return (
-        <div className="w-full overflow-hidden">
-            <svg viewBox={`0 0 ${w} ${h}`} className="w-full h-auto">
-                <defs>
-                    <linearGradient id="cgThreatGrad" x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="0%" style={{ stopColor: 'var(--accent)', stopOpacity: 0.32 }} />
-                        <stop offset="100%" style={{ stopColor: 'var(--accent)', stopOpacity: 0 }} />
-                    </linearGradient>
-                    <linearGradient id="cgBlockGrad" x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="0%" style={{ stopColor: 'var(--status-safe)', stopOpacity: 0.22 }} />
-                        <stop offset="100%" style={{ stopColor: 'var(--status-safe)', stopOpacity: 0 }} />
-                    </linearGradient>
-                </defs>
-                {[0.25, 0.5, 0.75].map((pct) => (
-                    <line key={pct} x1={padX} x2={w - padX} y1={padY + (h - padY * 2) * pct} y2={padY + (h - padY * 2) * pct} style={{ stroke: 'var(--chart-grid)' }} strokeDasharray="4 4" />
-                ))}
-                {tPts.length > 1 && <path d={areaPath(tPts)} fill="url(#cgThreatGrad)" />}
-                {tPts.length > 1 && <path d={linePath(tPts)} fill="none" style={{ stroke: 'var(--accent)' }} strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />}
-                {bPts.length > 1 && <path d={areaPath(bPts)} fill="url(#cgBlockGrad)" />}
-                {bPts.length > 1 && <path d={linePath(bPts)} fill="none" style={{ stroke: 'var(--status-safe)' }} strokeWidth="2" strokeDasharray="5 3" strokeLinecap="round" strokeLinejoin="round" />}
-                {tPts.map((p, i) => (
-                    <g key={i}>
-                        <circle cx={p.x} cy={p.y} r="3.5" style={{ fill: 'var(--bg-base)', stroke: 'var(--accent)' }} strokeWidth="2" />
-                        {(i % labelStep === 0 || i === tPts.length - 1) && (
-                            <text x={p.x} y={h - 4} textAnchor="middle" style={{ fill: 'var(--chart-label)' }} fontSize="10" fontFamily="monospace">
-                                {labels[i]}
-                            </text>
-                        )}
-                    </g>
-                ))}
-            </svg>
-        </div>
-    );
+// The analytics answer as chart rows. A trend is null when the person's role may not see that module.
+function analyticsTrend(data) {
+    const shown = ['alerts', 'incidents'].filter((k) => data[`${k.slice(0, -1)}_trend`]);
+    const days = data.alert_trend || data.incident_trend || [];
+    const trend = days.map((d, i) => ({
+        start: `${d.date}T00:00:00Z`, alerts: data.alert_trend?.[i].count, incidents: data.incident_trend?.[i].count,
+    }));
+    return { trend, shown };
 }
 
 // ============================================================================
@@ -1124,10 +1074,7 @@ export default function App() {
     const profileMenuRef = useRef(null);
 
     // Overview state
-    const [overviewLoading, setOverviewLoading] = useState(false);
     const [overviewError, setOverviewError] = useState('');
-    const [dashboardSummary, setDashboardSummary] = useState(null);
-    const [overviewAnalytics, setOverviewAnalytics] = useState(null);
     const [scanSearch, setScanSearch] = useState('');
 
     // Scanner state
@@ -1233,6 +1180,11 @@ export default function App() {
         setProfileOpen(false);
         await logoutUser();
         setCurrentUser(null);
+        // Nothing of this person may still be there when someone else signs in on the same tab.
+        resetTenantState();
+        setOrgCtx(null);
+        setMyOrgs([]);
+        setActiveNav('overview');
         showToast('Signed out of CyberGuard AI SOC');
     };
 
@@ -1242,9 +1194,9 @@ export default function App() {
 
     // Clear module state so nothing from the previous organization stays on screen.
     const resetTenantState = useCallback(() => {
-        setDashboardSummary(null); setOverviewAnalytics(null); setScans([]); setSelectedScan(null); setScanDiff(null); setSchedules([]); setScanJob(null);
+        setTarget(null);
+        setScans([]); setSelectedScan(null); setScanDiff(null); setSchedules([]); setScanJob(null);
         setSiemAlerts([]); setSiemEvents([]); setSelectedLog(null); setSiemLive(false);
-        setIocResult(null); setIocHistory([]);
         setChatMessages([]);
         setReportSummary(null); setAnalyticsData(null);
         setScanAssets([]); setScanAssetId(''); setScanUrl(''); setScanAuthorized(false);
@@ -1367,26 +1319,13 @@ export default function App() {
     // ========================================================================
 
     const loadOverview = useCallback(async () => {
-        setOverviewLoading(true);
         setOverviewError('');
         try {
-            const [summary, scanList] = await Promise.all([
-                getDashboardSummary(),
-                listScans(),
-            ]);
-            setDashboardSummary(summary);
-            setScans(scanList);
-            if (canAnalytics) {
-                getAnalyticsSummary(30).then(setOverviewAnalytics).catch(() => {});
-            } else {
-                setOverviewAnalytics(null);
-            }
+            setScans(await listScans());
         } catch (err) {
             setOverviewError(err.message);
-        } finally {
-            setOverviewLoading(false);
         }
-    }, [canAnalytics]);
+    }, []);
 
     const loadScanner = useCallback(async () => {
         setScannerLoading(true);
@@ -1781,41 +1720,6 @@ export default function App() {
         [siemEvents, siemFilter, siemSearch]
     );
 
-    const overviewChart = useMemo(() => {
-        if (overviewAnalytics?.alert_trend?.length) {
-            const alertTrend = overviewAnalytics.alert_trend;
-            const incTrend = overviewAnalytics.incident_trend || [];
-            return {
-                labels: alertTrend.map((d) => d.date.slice(5)),
-                primary: alertTrend.map((d) => d.count),
-                secondary: incTrend.map((d) => d.count),
-                subtitle: 'Daily alerts vs incidents (last 30d)',
-            };
-        }
-        const recent = [...scans].slice(0, 10).reverse();
-        return {
-            labels: recent.map((s) => formatDate(s.started_at).split(',')[0]),
-            primary: recent.map((s) => s.security_score ?? 0),
-            secondary: [],
-            subtitle: 'Security score across recent scans',
-        };
-    }, [overviewAnalytics, scans]);
-
-    const overviewDistribution = useMemo(() => {
-        const dist = overviewAnalytics?.finding_severity_distribution;
-        if (dist && Object.keys(dist).length > 0) {
-            const total = Object.values(dist).reduce((a, b) => a + b, 0) || 1;
-            const colors = { critical: 'bg-rose-500', high: 'bg-orange-500', medium: 'bg-amber-500', low: 'bg-cyan-500', info: 'bg-slate-500' };
-            return Object.entries(dist).map(([label, count]) => ({
-                label: label.toUpperCase(),
-                pct: Math.round((count / total) * 100),
-                count,
-                color: colors[label.toLowerCase()] || 'bg-cyan-500',
-            }));
-        }
-        return [];
-    }, [overviewAnalytics]);
-
     // ========================================================================
     // RENDER GATES
     // ========================================================================
@@ -1994,7 +1898,7 @@ export default function App() {
 
                     {/* VULNERABILITIES (Phase 4.2) */}
                     {orgCtx && can(NAV_PERMS['vulnerabilities']) && activeNav === 'vulnerabilities' && (
-                        <VulnerabilitiesPage key={orgCtx.organization.id} can={can} showToast={showToast} />
+                        <VulnerabilitiesPage key={pageKey('vulnerabilities')} initialId={target?.page === 'vulnerabilities' ? target.id : null} can={can} showToast={showToast} />
                     )}
 
                     {/* ASSETS */}
@@ -2029,82 +1933,24 @@ export default function App() {
                             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                                 <div>
                                     <h1 className="text-xl font-semibold text-white tracking-tight">Security Operations Overview</h1>
-                                    <p className="text-xs text-slate-400 mt-0.5">Live security posture, vulnerability findings, and platform telemetry.</p>
+                                    <p className="text-xs text-slate-400 mt-0.5">What needs attention, and what changed.</p>
                                 </div>
                                 <div className="flex items-center gap-2">
-                                    <button onClick={() => setActiveNav('scanner')} className="px-3.5 py-2 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-[#060A12] text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition"><Radar className="w-3.5 h-3.5" />New Scan</button>
-                                    <button onClick={() => handleExportReport('pdf')} disabled={downloadingReport === 'pdf'} className="px-3.5 py-2 rounded-lg bg-[#0B1120] border border-[#1E293B] hover:border-slate-600 text-slate-200 text-xs font-medium flex items-center gap-1.5 cursor-pointer transition disabled:opacity-60"><Download className="w-3.5 h-3.5" />{downloadingReport === 'pdf' ? 'Exporting...' : 'Export PDF'}</button>
+                                    {can('scans:run') && <button onClick={() => setActiveNav('scanner')} className="px-3.5 py-2 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-[#060A12] text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition"><Radar className="w-3.5 h-3.5" />New Scan</button>}
+                                    {can('reports:export') && <button onClick={() => handleExportReport('pdf')} disabled={downloadingReport === 'pdf'} className="px-3.5 py-2 rounded-lg bg-[#0B1120] border border-[#1E293B] hover:border-slate-600 text-slate-200 text-xs font-medium flex items-center gap-1.5 cursor-pointer transition disabled:opacity-60"><Download className="w-3.5 h-3.5" />{downloadingReport === 'pdf' ? 'Exporting...' : 'Export PDF'}</button>}
                                 </div>
                             </div>
+
+                            <SecurityOverview
+                                key={`${orgCtx.organization.id}:${orgVersion}`}
+                                can={can}
+                                canOpen={(page) => can(NAV_PERMS[page])}
+                                onOpen={openRecord}
+                                onOpenScan={(id) => { setActiveNav('scanner'); handleSelectScan(id); }}
+                                Gauge={RadialGauge}
+                            />
 
                             <PanelNotice message={overviewError} />
-
-                            <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-                                <div className="lg:col-span-3 bg-[#0B1120] border border-[#1E293B] rounded-xl p-5 flex flex-col items-center justify-center">
-                                    <RadialGauge score={dashboardSummary?.security_score ?? 0} label="Posture" color="var(--accent)" />
-                                    <p className="text-xs text-slate-400 mt-3 flex items-center gap-1 font-mono">
-                                        {overviewLoading ? 'Refreshing...' : `${dashboardSummary?.total_scans_run ?? 0} scan(s) completed`}
-                                    </p>
-                                </div>
-                                <div className="lg:col-span-9 grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-                                    {[
-                                        { label: 'Total Security Scans', val: dashboardSummary?.total_scans_run ?? 0, sub: 'Your workspace', icon: Radar },
-                                        { label: 'Total Findings', val: dashboardSummary?.active_alerts ?? 0, sub: 'Across all scans', icon: ShieldAlert },
-                                        { label: 'Critical Findings', val: dashboardSummary?.critical_alerts ?? 0, sub: 'Immediate action', icon: AlertTriangle },
-                                        { label: 'Recent Activities', val: dashboardSummary?.recent_activity?.length ?? 0, sub: 'Latest events', icon: Activity },
-                                    ].map((kpi) => {
-                                        const Icon = kpi.icon;
-                                        return (
-                                            <div key={kpi.label} className="bg-[#0B1120] border border-[#1E293B] rounded-xl p-5 flex flex-col justify-between">
-                                                <div className="flex items-center justify-between text-slate-400">
-                                                    <span className="text-xs font-medium">{kpi.label}</span>
-                                                    <Icon className="w-4 h-4 text-cyan-400" />
-                                                </div>
-                                                <div className="mt-4">
-                                                    <div className="text-2xl font-bold text-white font-mono">{kpi.val}</div>
-                                                    <div className="text-[11px] font-mono mt-1 text-slate-400">{kpi.sub}</div>
-                                                </div>
-                                            </div>
-                                        );
-                                    })}
-                                </div>
-                            </div>
-
-                            <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-                                <div className="lg:col-span-8 bg-[#0B1120] border border-[#1E293B] rounded-xl p-5">
-                                    <div className="flex items-center justify-between mb-4">
-                                        <div>
-                                            <h2 className="text-sm font-semibold text-white">Security Trends & Activity</h2>
-                                            <p className="text-xs text-slate-400">{overviewChart.subtitle}</p>
-                                        </div>
-                                        <button onClick={loadOverview} className="px-2.5 py-1 rounded-lg bg-[#060A12] border border-[#1E293B] text-xs font-mono text-slate-300 hover:text-white cursor-pointer flex items-center gap-1.5">
-                                            <RefreshCw className={`w-3 h-3 ${overviewLoading ? 'animate-spin' : ''}`} />Refresh
-                                        </button>
-                                    </div>
-                                    <AreaLineChart labels={overviewChart.labels} primary={overviewChart.primary} secondary={overviewChart.secondary} />
-                                </div>
-
-                                <div className="lg:col-span-4 bg-[#0B1120] border border-[#1E293B] rounded-xl p-5">
-                                    <h2 className="text-sm font-semibold text-white mb-4">Finding Severity Distribution</h2>
-                                    {overviewDistribution.length > 0 ? (
-                                        <div className="space-y-3.5 text-xs">
-                                            {overviewDistribution.map((bar) => (
-                                                <div key={bar.label}>
-                                                    <div className="flex justify-between mb-1">
-                                                        <span className="text-slate-300">{bar.label} ({bar.count})</span>
-                                                        <span className="font-mono text-slate-400">{bar.pct}%</span>
-                                                    </div>
-                                                    <div className="h-2 rounded-full bg-[#111827] overflow-hidden">
-                                                        <div className={`h-full ${bar.color} rounded-full`} style={{ width: `${bar.pct}%` }} />
-                                                    </div>
-                                                </div>
-                                            ))}
-                                        </div>
-                                    ) : (
-                                        <EmptyPanel text={canAnalytics ? 'Run scans to populate distribution.' : 'Organization-wide breakdown requires the analytics:read permission.'} />
-                                    )}
-                                </div>
-                            </div>
 
                             <div className="bg-[#0B1120] border border-[#1E293B] rounded-xl overflow-hidden">
                                 <div className="p-4 border-b border-[#1E293B] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -2519,11 +2365,11 @@ export default function App() {
                                 <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
                                     {[
                                         { l: 'Avg Score', v: reportSummary.average_security_score ?? '—' },
-                                        { l: 'Total Scans', v: reportSummary.total_scans },
-                                        { l: 'Total Alerts', v: reportSummary.total_alerts },
-                                        { l: 'Unresolved Alerts', v: reportSummary.unresolved_alerts },
-                                        { l: 'Total Incidents', v: reportSummary.total_incidents },
-                                        { l: 'Open Incidents', v: reportSummary.open_incidents },
+                                        { l: 'Total Scans', v: reportSummary.total_scans ?? '—' },
+                                        { l: 'Total Alerts', v: reportSummary.total_alerts ?? '—' },
+                                        { l: 'Unresolved Alerts', v: reportSummary.unresolved_alerts ?? '—' },
+                                        { l: 'Total Incidents', v: reportSummary.total_incidents ?? '—' },
+                                        { l: 'Open Incidents', v: reportSummary.open_incidents ?? '—' },
                                     ].map((stat) => (
                                         <div key={stat.l} className="bg-[#0B1120] border border-[#1E293B] rounded-xl p-4">
                                             <div className="text-[11px] text-slate-400">{stat.l}</div>
@@ -2565,7 +2411,7 @@ export default function App() {
                             <div className="flex flex-wrap items-center justify-between gap-3">
                                 <div>
                                     <h1 className="text-xl font-semibold text-white">Security Analytics</h1>
-                                    <p className="text-xs text-slate-400">Platform-wide executive KPIs, alert/incident trends, and severity distributions.</p>
+                                    <p className="text-xs text-slate-400">What happened in your organization in the chosen number of days.</p>
                                 </div>
                                 {canAnalytics && (
                                     <div className="flex bg-[#0B1120] border border-[#1E293B] rounded-lg p-0.5 text-xs font-mono">
@@ -2584,11 +2430,11 @@ export default function App() {
                                 <>
                                     <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
                                         {[
-                                            { l: 'Total Users', v: analyticsData.executive_summary?.total_users ?? 0 },
-                                            { l: 'Completed Scans', v: analyticsData.executive_summary?.total_scans ?? 0 },
+                                            { l: 'Members', v: analyticsData.executive_summary?.total_users ?? '—' },
+                                            { l: 'Completed Scans', v: analyticsData.executive_summary?.total_scans ?? '—' },
                                             { l: 'Avg Score', v: analyticsData.executive_summary?.average_security_score ?? '—' },
-                                            { l: 'Total Alerts', v: analyticsData.executive_summary?.total_alerts ?? 0 },
-                                            { l: 'Total Incidents', v: analyticsData.executive_summary?.total_incidents ?? 0 },
+                                            { l: 'Total Alerts', v: analyticsData.executive_summary?.total_alerts ?? '—' },
+                                            { l: 'Total Incidents', v: analyticsData.executive_summary?.total_incidents ?? '—' },
                                             { l: 'Resolution Rate', v: analyticsData.executive_summary?.incident_resolution_rate_percent != null ? `${analyticsData.executive_summary.incident_resolution_rate_percent}%` : '—' },
                                         ].map((m) => (
                                             <div key={m.l} className="bg-[#0B1120] border border-[#1E293B] rounded-xl p-4">
@@ -2599,21 +2445,20 @@ export default function App() {
                                     </div>
 
                                     <div className="bg-[#0B1120] border border-[#1E293B] rounded-xl p-5">
-                                        <h2 className="text-sm font-semibold text-white mb-3">Alerts vs Incidents ({analyticsDays}d)</h2>
-                                        <AreaLineChart
-                                            labels={(analyticsData.alert_trend || []).map((d) => d.date.slice(5))}
-                                            primary={(analyticsData.alert_trend || []).map((d) => d.count)}
-                                            secondary={(analyticsData.incident_trend || []).map((d) => d.count)}
+                                        <h2 className="text-sm font-semibold text-white mb-3">New Alerts and Incidents ({analyticsDays} days)</h2>
+                                        <TrendChart
+                                            {...analyticsTrend(analyticsData)}
+                                            stepHours={24}
                                         />
                                     </div>
 
                                     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                                         {[
-                                            { title: 'Scan Score Distribution', data: analyticsData.scan_score_distribution },
-                                            { title: 'Finding Severities', data: analyticsData.finding_severity_distribution },
-                                            { title: 'Alert Severities', data: analyticsData.alert_severity_distribution },
+                                            { title: 'Site Scores (latest scan of each)', data: analyticsData.scan_score_distribution },
+                                            { title: 'Open Vulnerabilities', data: analyticsData.finding_severity_distribution },
+                                            { title: 'New Alerts by Severity', data: analyticsData.alert_severity_distribution },
                                             { title: 'Phishing Risk Levels', data: analyticsData.phishing_risk_distribution },
-                                        ].map((dist) => {
+                                        ].filter((dist) => dist.data).map((dist) => {
                                             const entries = Object.entries(dist.data || {});
                                             const total = entries.reduce((acc, [, v]) => acc + v, 0) || 1;
                                             return (
@@ -2624,7 +2469,7 @@ export default function App() {
                                                     ) : (
                                                         entries.map(([k, v]) => (
                                                             <div key={k} className="text-xs">
-                                                                <div className="flex justify-between mb-1"><span className="text-slate-300 capitalize">{k}</span><span className="font-mono text-slate-400">{v}</span></div>
+                                                                <div className="flex justify-between mb-1"><span className="text-slate-300 capitalize">{SCORE_GROUPS[k] || k}</span><span className="font-mono text-slate-400">{v}</span></div>
                                                                 <div className="h-2 rounded-full bg-[#111827] overflow-hidden"><div className="h-full bg-cyan-500 rounded-full" style={{ width: `${Math.round((v / total) * 100)}%` }} /></div>
                                                             </div>
                                                         ))
