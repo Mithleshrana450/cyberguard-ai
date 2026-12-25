@@ -37,5 +37,6 @@ from app.models.job import Job, JobKind, JobStatus, ScanSchedule, ScheduleFreque
 from app.models.vulnerability import KevEntry, Vulnerability, VulnerabilityEvent, VulnSource, VulnStatus  # noqa: F401
 from app.models.siem import SiemAlert, SiemAlertStatus, SiemEvent, SiemIngestKey, SiemRuleSetting  # noqa: F401
 from app.models.endpoint import Device, DeviceSoftware, EnrollmentToken  # noqa: F401
+from app.models.alert_channel import AlertChannel, AlertDelivery  # noqa: F401
 from app.models.notification import Notification, NotificationSetting  # noqa: F401
 from app.models.two_factor import BackupCode, TwoFactor  # noqa: F401

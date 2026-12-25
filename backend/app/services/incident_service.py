@@ -30,6 +30,7 @@ from app.models.phishing import PhishingAnalysis
 from app.models.siem import SiemAlert
 from app.models.user import User
 from app.models.vulnerability import Vulnerability
+from app.services import alert_channels
 from app.services.audit_log import record_audit_log
 from app.services.incident_playbooks import BUILT_IN
 from app.services.incident_workflow import is_valid_transition
@@ -174,10 +175,12 @@ def notify_overdue(db: Session) -> int:
         or_(Incident.overdue_notified_for.is_(None), Incident.overdue_notified_for != Incident.due_at),
     ).order_by(Incident.due_at).limit(1000).with_for_update(skip_locked=True).all()
     todo: dict = {}
+    by_org: dict = {}
     managers: dict = {}
     for incident in rows:
         org_id = incident.organization_id
         incident.overdue_notified_for = incident.due_at
+        by_org.setdefault(org_id, []).append(incident)
         users = eligible(db, org_id, "incident_overdue", only=[incident.assigned_to]) if incident.assigned_to else None
         if not users:
             if org_id not in managers:
@@ -190,6 +193,10 @@ def notify_overdue(db: Session) -> int:
         notify(db, org_id, [user_id], "incident_overdue", f"Overdue: {worst.title}", "An incident is overdue",
                group="overdue", target_id=worst.id, severity=worst.severity.value, n=len(items),
                many="{n} incidents are overdue")
+    for org_id, items in by_org.items():
+        worst = min(items, key=lambda i: DUE_DAYS[i.severity])
+        alert_channels.post(db, org_id, "incident_overdue", "An incident is overdue", group="overdue",
+                            target_id=worst.id, severity=worst.severity.value, n=len(items))
     db.commit()
     return len(rows)
 
@@ -290,6 +297,8 @@ def close_incident(db: Session, ctx: TenantContext, incident_id, payload) -> Inc
                f"Closing waits for your approval: {incident.title}", "A request to close an incident waits for approval",
                group=str(incident.id), target_id=incident.id, severity=incident.severity.value,
                many="{n} requests wait for your approval")
+        alert_channels.post(db, ctx.org_id, "approval_needed", "A request to close an incident waits for approval",
+                            group=str(incident.id), target_id=incident.id, severity=incident.severity.value)
     db.commit()
     return incident
 

@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import ipaddress
 import socket
+import threading
 from urllib.parse import urljoin, urlparse
 
 import requests
@@ -114,6 +115,17 @@ def validate_outbound_url(url: str) -> str:
     return url
 
 
+_limit = threading.local()
+
+
+def _hang_up(sock, too_slow: threading.Event) -> None:
+    too_slow.set()
+    try:
+        sock.shutdown(socket.SHUT_RDWR)
+    except OSError:
+        pass  # already closed
+
+
 class _CheckedAddress:
     """Resolve, check and connect in one step. TLS still verifies the host name."""
 
@@ -121,9 +133,17 @@ class _CheckedAddress:
         name = self._dns_host  # urllib3 also takes the name for TLS from here, so it is put back
         self._dns_host = assert_public_host(self.host)[0]
         try:
-            return super()._new_conn()
+            sock = super()._new_conn()
         finally:
             self._dns_host = name
+        if getattr(_limit, "seconds", None):
+            # Timeouts count from the last byte, so a server that answers one byte at a time could hold a
+            # request for hours. The copy still works after TLS has taken over the original.
+            _limit.sock = sock.dup()
+            _limit.timer = threading.Timer(_limit.seconds, _hang_up, (_limit.sock, _limit.too_slow))
+            _limit.timer.daemon = True
+            _limit.timer.start()
+        return sock
 
 
 class _CheckedHTTP(_CheckedAddress, HTTPConnection):
@@ -148,12 +168,47 @@ class _CheckedAdapter(HTTPAdapter):
         self.poolmanager.pool_classes_by_scheme = {"http": _HTTPPool, "https": _HTTPSPool}
 
 
-def fetch(url: str, *, timeout: float, headers: dict):
-    """One GET without following redirects. The body is only read when asked for."""
-    session = requests.Session()
+class _Session(requests.Session):
+    def get_redirect_target(self, resp):
+        # Otherwise requests downloads the whole body of a redirect, of any size, even when it does not follow it.
+        return None
+
+
+def _session() -> requests.Session:
+    session = _Session()
     session.trust_env = False  # no proxy (it would do its own DNS lookup) and no .netrc passwords
     session.mount("http://", _CheckedAdapter())
     session.mount("https://", _CheckedAdapter())
+    return session
+
+
+def post(url: str, *, body: bytes, headers: dict, timeout: float, total: float) -> tuple[int, str]:
+    """One POST without following redirects, over within about `total` seconds. Returns the status code and
+    the start of the answer."""
+    validate_outbound_url(url)
+    _limit.seconds, _limit.sock, _limit.timer, _limit.too_slow = total, None, None, threading.Event()
+    try:
+        with _session() as session, session.post(
+                url, data=body, headers={**headers, "Accept-Encoding": "identity"}, timeout=timeout,
+                allow_redirects=False, stream=True) as response:
+            if _limit.too_slow.is_set():
+                # On Linux the cut connection looks like the end of a complete answer.
+                raise requests.Timeout("The answer took too long.")
+            try:
+                answer = response.raw.read(200, decode_content=False)
+            except Exception:  # noqa: BLE001 - the status code already arrived; the text is only a hint
+                answer = b""
+            return response.status_code, answer.decode("utf-8", "replace")
+    finally:
+        _limit.seconds = None
+        if _limit.timer:
+            _limit.timer.cancel()
+            _limit.sock.close()
+
+
+def fetch(url: str, *, timeout: float, headers: dict):
+    """One GET without following redirects. The body is only read when asked for."""
+    session = _session()
     return session.get(url, timeout=timeout, headers=headers, allow_redirects=False, stream=True)
 
 

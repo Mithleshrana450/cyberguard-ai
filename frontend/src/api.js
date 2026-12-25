@@ -758,3 +758,11 @@ export const markNotificationsRead = (ids) => apiRequest('/api/v1/notifications/
 export const getNotificationSettings = () => apiRequest('/api/v1/notifications/settings');
 export const saveNotificationSettings = (email) => apiRequest('/api/v1/notifications/settings', { method: 'PUT', body: JSON.stringify({ email }) });
 export const sendTestEmail = () => apiRequest('/api/v1/notifications/test-email', { method: 'POST' });
+
+// Alerts in Slack, Teams and webhooks (Phase 5.2)
+export const listAlertChannels = () => apiRequest('/api/v1/alert-channels');
+export const createAlertChannel = (body) => apiRequest('/api/v1/alert-channels', { method: 'POST', body: JSON.stringify(body) });
+export const updateAlertChannel = (id, body) => apiRequest(`/api/v1/alert-channels/${id}`, { method: 'PATCH', body: JSON.stringify(body) });
+export const deleteAlertChannel = (id) => apiRequest(`/api/v1/alert-channels/${id}`, { method: 'DELETE' });
+export const newAlertChannelSecret = (id) => apiRequest(`/api/v1/alert-channels/${id}/secret`, { method: 'POST' });
+export const testAlertChannel = (id) => apiRequest(`/api/v1/alert-channels/${id}/test`, { method: 'POST' });

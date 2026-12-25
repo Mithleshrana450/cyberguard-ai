@@ -5,7 +5,7 @@ import React, { useEffect } from 'react';
 const OPERATOR = (import.meta.env.VITE_LEGAL_OPERATOR || 'Mithlesh Rana').trim();
 const EMAIL = (import.meta.env.VITE_LEGAL_EMAIL || 'techmr236@gmail.com').trim();
 const COUNTRY = (import.meta.env.VITE_LEGAL_COUNTRY || 'India').trim();
-const UPDATED = '24 December 2026';
+const UPDATED = '25 December 2026';
 
 const Contact = () => EMAIL
     ? <a href={`mailto:${EMAIL}`} className="text-cyan-400 hover:text-cyan-300 underline">{EMAIL}</a>
@@ -42,7 +42,7 @@ const Privacy = () => (
                 ['Device agent (only if installed)', 'Device name, IP addresses, operating system, installed software, CPU, memory and disk use, and sign-in and account events. The agent does not collect files, browsing history, keystrokes or screenshots.'],
                 ['Files and emails you check', 'The file or email itself is not kept. We keep the results, such as file name, size, fingerprints and photo details (these can include a location), and for phishing checks a short extract of the text.'],
                 ['AI assistant', 'Your questions and the answers. You can clear this history in the assistant.'],
-                ['Notifications', 'Your notifications and which emails you want.'],
+                ['Notifications', 'Your notifications and which emails you want. If your organization connects Slack, Microsoft Teams or another tool: the link to it (encrypted) and the messages sent there.'],
             ]} />
         </Section>
         <Section title="3. Why we use it">
@@ -59,6 +59,7 @@ const Privacy = () => (
                 ['Render', 'Runs the application and short-lived data such as request counters.'],
                 ['Neon', 'Stores the database.'],
                 ['Brevo', 'Sends emails: your email address, your name and the message.'],
+                ['Slack, Microsoft Teams or another tool', 'Only if an owner or admin of your organization connects it: what kind of alert happened, how serious it is, the organization’s name or number, and a link. No names of people, addresses or incident titles.'],
                 ['Cloudflare', 'Runs the “are you human” check when you sign in or sign up, using your IP address and browser details.'],
                 ['Google Fonts', 'Delivers the fonts of this website. It sees your IP address.'],
                 ['Groq (AI)', 'Your questions to the assistant, recent messages in that conversation, your organization’s name and summary figures (such as open alerts, the last scanned website and network range). For phishing checks: the findings, which can quote the message you checked.'],
@@ -69,7 +70,7 @@ const Privacy = () => (
         <Section title="5. How long we keep it">
             <List items={[
                 'Log events and network records: 7, 30 or 90 days, depending on the organization’s plan.',
-                'Notifications: 30 days after you read them, at most 90 days unread.',
+                'Notifications: 30 days after you read them, at most 90 days unread. Messages to Slack, Teams or other tools: 30 days here; what those services keep is up to them.',
                 'Background job records: 30 days after they finish.',
                 'Everything else, including accounts, sign-in records and the activity log: until you delete your account, someone deletes the entry, or it is no longer needed. There is no fixed automatic limit for these yet.',
             ]} />

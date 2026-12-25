@@ -27,7 +27,7 @@ from app.models.organization import MemberStatus, OrganizationMember
 from app.models.siem import SiemIngestKey
 from app.models.threat_intel import Verdict
 from app.models.user import User
-from app.services import endpoint_service, ioc_service, organization_service, siem_pipeline
+from app.services import alert_channels, endpoint_service, ioc_service, organization_service, siem_pipeline
 from app.services import threat_intel_analysis as tia
 from app.services.incident_service import (_conflict, _locked, _log, _now, _withdraw_for_new_work, settle_approvals,
                                            tell_requester)
@@ -122,6 +122,8 @@ def request(db: Session, ctx: TenantContext, incident_id, payload) -> Incident:
            "approval_needed", f"{KINDS[kind][0]} waits for your approval: {incident.title}",
            "A response action waits for approval", group=str(incident.id), target_id=incident.id,
            severity=incident.severity.value, many="{n} requests wait for your approval")
+    alert_channels.post(db, ctx.org_id, "approval_needed", "A response action waits for approval",
+                        group=str(incident.id), target_id=incident.id, severity=incident.severity.value)
     db.commit()
     return incident
 
