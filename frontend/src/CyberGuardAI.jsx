@@ -3,8 +3,8 @@ import {
     Shield, LayoutDashboard, Radar, Activity, Globe, Fingerprint, MailWarning, Laptop,
     Network, Bot, AlertTriangle, FileText, BarChart3, Users, Settings,
     Search, ChevronLeft, ChevronRight, Menu, X, Lock, Eye, EyeOff,
-    CheckCircle2, AlertCircle, Download, Copy, Check, Send, Trash2,
-    Play, Pause, RefreshCw, ArrowUpRight, LogOut, Sparkles,
+    CheckCircle2, AlertCircle, Download,
+    Play, Pause, RefreshCw, ArrowUpRight, LogOut,
     ChevronDown, ChevronUp, Plus, ShieldCheck, Building2, Server, Bug, CalendarClock
 } from 'lucide-react';
 import {
@@ -29,9 +29,6 @@ import {
     getScan,
     listSiemEvents,
     listSiemAlerts,
-    sendAssistantChat,
-    getAssistantHistory,
-    clearAssistantHistory,
     getReportSummary,
     downloadReportPdf,
     downloadReportCsv,
@@ -57,6 +54,7 @@ import OrgSwitcher from './components/org/OrgSwitcher';
 import TeamPage from './components/org/TeamPage';
 import AssetsPage from './components/assets/AssetsPage';
 import TrendChart from './components/dashboard/TrendChart';
+import AssistantPage from './components/assistant/AssistantPage';
 import SecurityOverview from './components/dashboard/SecurityOverview';
 import VulnerabilitiesPage from './components/vulns/VulnerabilitiesPage';
 import SiemPage from './components/siem/SiemPage';
@@ -138,25 +136,6 @@ function formatDate(iso) {
         hour: '2-digit',
         minute: '2-digit',
     });
-}
-
-function parseMessageBlocks(content = '') {
-    const parts = [];
-    const regex = /```(?:[a-zA-Z0-9_-]*)\n?([\s\S]*?)```/g;
-    let lastIndex = 0;
-    let match;
-    while ((match = regex.exec(content)) !== null) {
-        if (match.index > lastIndex) {
-            parts.push({ type: 'text', value: content.slice(lastIndex, match.index).trim() });
-        }
-        parts.push({ type: 'code', value: match[1].trim() });
-        lastIndex = regex.lastIndex;
-    }
-    if (lastIndex < content.length) {
-        const rest = content.slice(lastIndex).trim();
-        if (rest) parts.push({ type: 'text', value: rest });
-    }
-    return parts.length > 0 ? parts : [{ type: 'text', value: content }];
 }
 
 // ============================================================================
@@ -1112,12 +1091,6 @@ export default function App() {
 
 
     // AI Assistant state
-    const [chatInput, setChatInput] = useState('');
-    const [copiedIdx, setCopiedIdx] = useState(null);
-    const [chatMessages, setChatMessages] = useState([]);
-    const [chatLoading, setChatLoading] = useState(false);
-    const [chatSending, setChatSending] = useState(false);
-    const [chatError, setChatError] = useState('');
 
     // Reports state
     const [reportSummary, setReportSummary] = useState(null);
@@ -1197,7 +1170,6 @@ export default function App() {
         setTarget(null);
         setScans([]); setSelectedScan(null); setScanDiff(null); setSchedules([]); setScanJob(null);
         setSiemAlerts([]); setSiemEvents([]); setSelectedLog(null); setSiemLive(false);
-        setChatMessages([]);
         setReportSummary(null); setAnalyticsData(null);
         setScanAssets([]); setScanAssetId(''); setScanUrl(''); setScanAuthorized(false);
     }, []);
@@ -1377,19 +1349,6 @@ export default function App() {
         }
     }, [canSiem]);
 
-    const loadAssistant = useCallback(async () => {
-        setChatLoading(true);
-        setChatError('');
-        try {
-            const history = await getAssistantHistory();
-            setChatMessages(history);
-        } catch (err) {
-            setChatError(err.message);
-        } finally {
-            setChatLoading(false);
-        }
-    }, []);
-
     const loadReports = useCallback(async () => {
         setReportsLoading(true);
         setReportsError('');
@@ -1459,7 +1418,6 @@ export default function App() {
             },
             scanner: loadScanner,
             siem: loadSiem,
-            'ai-assistant': loadAssistant,
             reports: loadReports,
             analytics: () => loadAnalytics(analyticsDays),
             admin: loadAdmin,
@@ -1475,7 +1433,6 @@ export default function App() {
         loadOverview,
         loadScanner,
         loadSiem,
-        loadAssistant,
         loadReports,
         loadAnalytics,
         analyticsDays,
@@ -1611,40 +1568,6 @@ export default function App() {
             showToast(err.message, 'error');
         } finally {
             setDownloadingReport('');
-        }
-    };
-
-    const handleSendAiPrompt = async (promptText) => {
-        const text = (promptText ?? chatInput).trim();
-        if (!text || chatSending) return;
-        setChatSending(true);
-        setChatError('');
-        if (!promptText) setChatInput('');
-        const optimisticId = `temp-${Date.now()}`;
-        setChatMessages((prev) => [...prev, { id: optimisticId, role: 'user', content: text }]);
-        try {
-            const reply = await sendAssistantChat(text);
-            setChatMessages((prev) => [
-                ...prev.filter((m) => m.id !== optimisticId),
-                reply.user_message,
-                reply.assistant_message,
-            ]);
-        } catch (err) {
-            setChatMessages((prev) => prev.filter((m) => m.id !== optimisticId));
-            setChatError(err.message);
-        } finally {
-            setChatSending(false);
-        }
-    };
-
-    const handleClearChat = async () => {
-        setChatError('');
-        try {
-            await clearAssistantHistory();
-            setChatMessages([]);
-            showToast('Assistant conversation cleared');
-        } catch (err) {
-            setChatError(err.message);
         }
     };
 
@@ -2293,55 +2216,16 @@ export default function App() {
 
                     {/* AI ASSISTANT */}
                     {orgCtx && can(NAV_PERMS['ai-assistant']) && activeNav === 'ai-assistant' && (
-                        <div className="bg-[#0B1120] border border-[#1E293B] rounded-xl flex flex-col h-[calc(100vh-140px)] min-h-[520px] overflow-hidden">
-                            <div className="p-4 border-b border-[#1E293B] flex items-center justify-between">
-                                <div className="flex items-center gap-2"><Sparkles className="w-4 h-4 text-cyan-400" /><span className="text-sm font-semibold text-white">AI Security Assistant</span></div>
-                                <button onClick={handleClearChat} className="text-xs text-slate-400 hover:text-rose-400 flex items-center gap-1 cursor-pointer"><Trash2 className="w-3.5 h-3.5" />Clear</button>
-                            </div>
-                            {chatError && <div className="p-3"><PanelNotice message={chatError} /></div>}
-                            <div className="flex-1 overflow-y-auto p-4 space-y-4">
-                                {chatLoading ? (
-                                    <EmptyPanel text="Loading conversation history..." />
-                                ) : chatMessages.length === 0 ? (
-                                    <EmptyPanel text="Ask about your live scan findings, SIEM alerts, threat intel verdicts, or remediation steps." />
-                                ) : (
-                                    chatMessages.map((m, idx) => {
-                                        const blocks = parseMessageBlocks(m.content);
-                                        return (
-                                            <div key={m.id || idx} className={`flex ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}>
-                                                <div className={`max-w-[85%] rounded-xl p-3.5 text-xs space-y-2 ${m.role === 'user' ? 'bg-cyan-500/20 border border-cyan-500/30 text-white' : 'bg-[#111827] border border-[#1E293B] text-slate-200'}`}>
-                                                    {blocks.map((blk, bIdx) =>
-                                                        blk.type === 'code' ? (
-                                                            <div key={bIdx} className="relative bg-[#060A12] border border-[#1E293B] rounded-lg p-3 font-mono text-cyan-300 overflow-x-auto whitespace-pre">
-                                                                <button onClick={() => { navigator.clipboard?.writeText(blk.value); setCopiedIdx(`${idx}-${bIdx}`); setTimeout(() => setCopiedIdx(null), 1500); showToast('Copied command'); }} className="absolute top-2 right-2 p-1 rounded bg-slate-800 text-slate-300 hover:text-white cursor-pointer">
-                                                                    {copiedIdx === `${idx}-${bIdx}` ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
-                                                                </button>
-                                                                {blk.value}
-                                                            </div>
-                                                        ) : (
-                                                            <p key={bIdx} className="whitespace-pre-wrap leading-relaxed">{blk.value}</p>
-                                                        )
-                                                    )}
-                                                </div>
-                                            </div>
-                                        );
-                                    })
-                                )}
-                            </div>
-                            <div className="p-3 border-t border-[#1E293B] space-y-2.5">
-                                <div className="flex flex-wrap gap-1.5">
-                                    {['Summarize my latest scan posture', 'Review open SIEM alerts', 'Recommend top remediations'].map((chip) => (
-                                        <button key={chip} onClick={() => handleSendAiPrompt(chip)} className="px-2.5 py-1 rounded-full bg-[#111827] border border-[#1E293B] hover:border-cyan-500/40 text-[11px] text-slate-300 cursor-pointer">{chip}</button>
-                                    ))}
-                                </div>
-                                <div className="flex gap-2">
-                                    <input value={chatInput} onChange={(e) => setChatInput(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && handleSendAiPrompt()} placeholder="Ask about your live security telemetry..." className="flex-1 px-3.5 py-2.5 rounded-lg bg-[#060A12] border border-[#1E293B] text-xs text-white focus:outline-none focus:border-cyan-500" />
-                                    <button onClick={() => handleSendAiPrompt()} disabled={chatSending} className="px-4 py-2.5 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-[#060A12] cursor-pointer disabled:opacity-60">
-                                        {chatSending ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
-                                    </button>
-                                </div>
-                            </div>
-                        </div>
+                        <AssistantPage
+                            key={`${orgCtx.organization.id}:${orgVersion}`}
+                            isOwner={orgCtx.role === 'owner'}
+                            canOpen={(page) => can(NAV_PERMS[page])}
+                            onOpen={(page, id) => {
+                                if (page === 'scanner' && id) { setActiveNav('scanner'); handleSelectScan(id); } else openRecord(page, id);
+                            }}
+                            onOpenSettings={() => setActiveNav('team')}
+                            showToast={showToast}
+                        />
                     )}
 
                     {/* INCIDENTS */}

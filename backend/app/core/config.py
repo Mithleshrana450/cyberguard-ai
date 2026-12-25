@@ -72,6 +72,8 @@ class Settings(BaseSettings):
     AI_BASE_URL: str = "https://api.groq.com/openai/v1"
     AI_MODEL: str = "openai/gpt-oss-20b"
     OPENAI_API_KEY: str = ""
+    # AI requests per organization and day (UTC). Groq's free plan allows 100 a day for the whole platform.
+    AI_DAILY_LIMIT: int = 20
 
     # --- Session / token lifetimes ---
     REFRESH_TOKEN_EXPIRE_DAYS: int = 7

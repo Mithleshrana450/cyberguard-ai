@@ -14,7 +14,7 @@ from app.models.siem import SiemAlert, SiemAlertStatus
 from app.models.user import User
 from app.models.vulnerability import Vulnerability, VulnStatus
 from app.services import security_metrics
-from app.services.assistant_context import build_context_summary, gather_user_security_context
+from app.services.assistant_context import figures, gather_user_security_context
 from tests.test_network_monitoring import API
 from tests.test_notifications import _org, db, team  # noqa: F401 - fixtures
 
@@ -223,9 +223,9 @@ def test_the_assistant_gets_the_same_figures(client, team, db, add):  # noqa: F8
     add.vuln()
     add.scan(add.asset(), 80)
     owner = db.query(User).filter_by(email="nt-owner@example.com").one()
-    text = build_context_summary(gather_user_security_context(db, resolve_tenant(db, owner, None)))
+    text = str(figures(gather_user_security_context(db, resolve_tenant(db, owner, None))))
     assert "Open SIEM alerts: 1" in text and "Open critical vulnerabilities: 1" in text and "80/100" in text
     viewer = db.query(User).filter_by(email="nt-vic@example.com").one()
     org = _org(db)
-    text = build_context_summary(gather_user_security_context(db, resolve_tenant(db, viewer, org)))
+    text = str(figures(gather_user_security_context(db, resolve_tenant(db, viewer, org))))
     assert "SIEM" not in text and "Open critical vulnerabilities: 1" in text

@@ -5,6 +5,8 @@ import json
 
 from sqlalchemy.orm import Session
 
+from fastapi import HTTPException
+
 from app.core.tenancy import TenantContext
 from app.models.asset import HOST_TYPES, Asset, VerificationStatus
 from app.models.phishing import AnalysisType, PhishingAnalysis
@@ -13,6 +15,8 @@ from app.services import email_analysis, ioc_service, link_resolver
 from app.services import phishing_analysis as pa
 from app.services.audit_log import record_audit_log
 from app.services.lookalike import is_ip, normalize_host, registrable_domain
+from app.services import ai_usage
+from app.services.ai_privacy import Hider
 from app.services.phishing_ai import generate_explanation
 from app.services.threat_intel_analysis import InvalidIndicatorError
 
@@ -90,6 +94,20 @@ def _shorten(result: dict | None) -> dict | None:
             "hops": [{**h, "url": h["url"][:SHOWN_URL]} for h in result["hops"]]}
 
 
+def _explain(db: Session, ctx: TenantContext, findings: list[pa.Finding], score: int) -> str | None:
+    """Optional text from the AI. Without it (off, limit reached, provider down) the check is still complete."""
+    if ai_usage.configured():
+        try:
+            ai_usage.take(db, ctx.org_id)
+        except HTTPException:
+            return None
+    hider = Hider()
+    text = generate_explanation(hider.hide(_findings_to_summary(findings)), score)
+    if text is None and ai_usage.configured():
+        ai_usage.give_back(db, ctx.org_id)
+    return hider.show(text) if text else None
+
+
 def _save(db: Session, ctx: TenantContext, kind: AnalysisType, preview: str, findings: list[pa.Finding],
           details: dict) -> PhishingAnalysis:
     findings = pa.merge_findings(findings)
@@ -105,7 +123,7 @@ def _save(db: Session, ctx: TenantContext, kind: AnalysisType, preview: str, fin
             {"severity": f.severity, "title": f.title, "description": f.description, "category": f.category}
             for f in findings]),
         details_json=json.dumps(details),
-        ai_explanation=generate_explanation(_findings_to_summary(findings), score),
+        ai_explanation=_explain(db, ctx, findings, score),
     )
     db.add(record)
     db.commit()

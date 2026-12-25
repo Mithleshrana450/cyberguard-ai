@@ -200,5 +200,6 @@ Render/Cloudflare terminate TLS, so `request.client.host` is the proxy. **Fix:**
 - Members can delete their own account under Settings since PR #22.
 - Sign-in records and the audit log have no automatic time limit.
 - Alert channels (5.2) make the server send requests to addresses that owners and admins enter. Private addresses are refused when saving and at every connection, redirects are not followed, and a request ends after about 10 seconds. The links are stored encrypted, never shown again and never logged. The time limit starts once the connection is open; the name lookup before it depends on the operating system.
+- AI assistant (5.3): replacing personal data before it is sent is automatic and can miss something, for example a name inside free text. Instructions hidden in log text can still make an answer wrong, but the AI has no tools: it cannot open other records, change anything or add links, and invented sources are removed.
 - Fixed with 5.2: the shared request code downloaded the whole body of a redirect answer, of any size, although it did not need it (also in the website scanner).
 - Two-factor sign-in is optional; an organization cannot require it yet. After it is turned on, other devices are signed out at their next refresh (within 15 minutes).

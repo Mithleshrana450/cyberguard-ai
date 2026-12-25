@@ -16,9 +16,9 @@ def test_chat_requires_auth(client):
     assert response.status_code == 401
 
 
-@patch("app.services.assistant_service.generate_assistant_reply")
+@patch("app.services.assistant_service.ask")
 def test_chat_returns_user_and_assistant_messages(mock_reply, client):
-    mock_reply.return_value = "Here's an explanation of that vulnerability."
+    mock_reply.return_value = [{"text": "Here's an explanation of that vulnerability.", "sources": []}]
     token = _get_access_token(client)
 
     response = client.post(
@@ -35,9 +35,9 @@ def test_chat_returns_user_and_assistant_messages(mock_reply, client):
     assert "vulnerability" in data["assistant_message"]["content"]
 
 
-@patch("app.services.assistant_service.generate_assistant_reply")
+@patch("app.services.assistant_service.ask")
 def test_chat_persists_to_history(mock_reply, client):
-    mock_reply.return_value = "Response."
+    mock_reply.return_value = [{"text": "Response.", "sources": []}]
     token = _get_access_token(client)
     headers = {"Authorization": f"Bearer {token}"}
 
@@ -51,7 +51,7 @@ def test_chat_persists_to_history(mock_reply, client):
     assert history[0]["content"] == "First message"
 
 
-@patch("app.services.assistant_service.generate_assistant_reply")
+@patch("app.services.assistant_service.ask")
 def test_chat_propagates_service_unavailable_error(mock_reply, client):
     from fastapi import HTTPException
 
@@ -66,9 +66,9 @@ def test_chat_propagates_service_unavailable_error(mock_reply, client):
     assert response.status_code == 503
 
 
-@patch("app.services.assistant_service.generate_assistant_reply")
+@patch("app.services.assistant_service.ask")
 def test_clear_history_removes_messages(mock_reply, client):
-    mock_reply.return_value = "Response."
+    mock_reply.return_value = [{"text": "Response.", "sources": []}]
     token = _get_access_token(client)
     headers = {"Authorization": f"Bearer {token}"}
 
@@ -88,27 +88,9 @@ def test_history_empty_for_new_user(client):
     assert response.json() == []
 
 
-@patch("app.services.assistant_service.generate_assistant_reply")
-def test_chat_passes_context_summary_to_ai_call(mock_reply, client):
-    """Proves the context-gathering function's output actually reaches the
-    AI call, not just that both exist independently."""
-    mock_reply.return_value = "Response."
-    token = _get_access_token(client)
-
-    client.post(
-        "/api/v1/assistant/chat",
-        json={"message": "What's my risk?"},
-        headers={"Authorization": f"Bearer {token}"},
-    )
-
-    call_args = mock_reply.call_args
-    context_summary_arg = call_args[0][0]
-    assert "security context" in context_summary_arg.lower()
-
-
 def test_ai_client_uses_groq_config_and_strips_trailing_slash(monkeypatch):
     from app.core.config import settings
-    from app.services import ai_client, assistant_ai
+    from app.services import ai_client
 
     captured = {}
 
@@ -130,7 +112,7 @@ def test_ai_client_uses_groq_config_and_strips_trailing_slash(monkeypatch):
     monkeypatch.setattr(settings, "AI_MODEL", "openai/gpt-oss-20b")
     monkeypatch.setattr(ai_client.requests, "post", fake_post)
 
-    reply = assistant_ai.generate_assistant_reply("context", [{"role": "user", "content": "hi"}])
+    reply = ai_client.request_chat_completion([{"role": "user", "content": "hi"}])
     assert reply == "Groq reply"
     assert captured["url"] == "https://api.groq.com/openai/v1/chat/completions"
     assert captured["headers"]["Authorization"] == "Bearer gsk_test_key"
@@ -141,7 +123,7 @@ def test_ai_client_logs_and_returns_helpful_error_on_non_200(monkeypatch):
     import pytest
     from fastapi import HTTPException
     from app.core.config import settings
-    from app.services import ai_client, assistant_ai
+    from app.services import ai_client
 
     class FakeErrorResp:
         status_code = 429
@@ -155,7 +137,7 @@ def test_ai_client_logs_and_returns_helpful_error_on_non_200(monkeypatch):
     monkeypatch.setattr(ai_client.requests, "post", lambda *a, **kw: FakeErrorResp())
 
     with pytest.raises(HTTPException) as exc_info:
-        assistant_ai.generate_assistant_reply("context", [{"role": "user", "content": "hi"}])
+        ai_client.request_chat_completion([{"role": "user", "content": "hi"}])
     assert exc_info.value.status_code == 502
     assert "rate limit" in exc_info.value.detail.lower()
     # CG-20: provider error bodies must not be passed through to clients.

@@ -41,7 +41,7 @@ const Privacy = () => (
                 ['Security data your organization adds', 'Assets, scans, vulnerabilities, incidents, cases, notes and indicators. Log events and network records can contain usernames, IP addresses and device names of other people.'],
                 ['Device agent (only if installed)', 'Device name, IP addresses, operating system, installed software, CPU, memory and disk use, and sign-in and account events. The agent does not collect files, browsing history, keystrokes or screenshots.'],
                 ['Files and emails you check', 'The file or email itself is not kept. We keep the results, such as file name, size, fingerprints and photo details (these can include a location), and for phishing checks a short extract of the text.'],
-                ['AI assistant', 'Your questions and the answers. You can clear this history in the assistant.'],
+                ['AI assistant', 'Your questions, the answers and which records they are based on. You can clear this history in the assistant. The activity log notes that a question was asked, not what it was. We also count AI requests per day.'],
                 ['Notifications', 'Your notifications and which emails you want. If your organization connects Slack, Microsoft Teams or another tool: the link to it (encrypted) and the messages sent there.'],
             ]} />
         </Section>
@@ -62,7 +62,7 @@ const Privacy = () => (
                 ['Slack, Microsoft Teams or another tool', 'Only if an owner or admin of your organization connects it: what kind of alert happened, how serious it is, the organization’s name or number, and a link. No names of people, addresses or incident titles.'],
                 ['Cloudflare', 'Runs the “are you human” check when you sign in or sign up, using your IP address and browser details.'],
                 ['Google Fonts', 'Delivers the fonts of this website. It sees your IP address.'],
-                ['Groq (AI)', 'Your questions to the assistant, recent messages in that conversation, your organization’s name and summary figures (such as open alerts, the last scanned website and network range). For phishing checks: the findings, which can quote the message you checked.'],
+                ['Groq (AI)', 'Your questions to the assistant, recent messages in that conversation, and the security records needed for the answer: titles, descriptions, severity, dates, names of assets and addresses of scanned websites. For phishing checks: the findings, which can quote the message you checked. Before sending, we replace IP addresses and email addresses, and for the assistant also user names and device names that we know. This is automatic and can miss something, for example a name inside free text. An owner can turn AI off for the organization; then nothing is sent.'],
                 ['VirusTotal, AbuseIPDB, AlienVault OTX, URLhaus', 'The address, domain, link or file fingerprint you look up in Threat Intelligence, if the service is switched on. Do not look up confidential values: these services may share them.'],
             ]} />
             <p>These companies may process data in other countries. Do not enter passwords, health data or other confidential details into the AI assistant.</p>
