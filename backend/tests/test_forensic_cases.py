@@ -13,7 +13,7 @@ from app.models.forensics import CustodyEntry, ForensicCase, ForensicNote, Foren
 from app.models.organization import MemberStatus, OrganizationMember, OrgRole
 from app.models.user import User
 from app.services import case_report, custody_log
-from tests.conftest import TestingSessionLocal
+from tests.conftest import TestingSessionLocal, unlock_log
 from tests.test_network_monitoring import API, _signup
 
 CASES = f"{API}/forensics/cases"
@@ -313,9 +313,7 @@ def test_database_refuses_to_change_the_log(sealed):
 def test_tampering_is_detected(client, sealed, sql, problem):
     """Someone with full database access removes the protection and edits the data."""
     h, case_id, db = sealed
-    for table in ("forensic_custody_log", "forensic_notes"):
-        for op in ("update", "delete"):
-            db.execute(text(f"DROP TRIGGER {table}_no_{op}"))
+    unlock_log(db)
     db.execute(text(sql))
     db.commit()
     result = _check(client, h, case_id)
@@ -324,7 +322,7 @@ def test_tampering_is_detected(client, sealed, sql, problem):
 
 def test_recomputing_one_entry_is_not_enough(client, sealed):
     h, case_id, db = sealed
-    db.execute(text("DROP TRIGGER forensic_custody_log_no_update"))
+    unlock_log(db)
     entry = db.query(CustodyEntry).filter(CustodyEntry.seq == 2).one()
     entry.actor = "Someone else"
     entry.entry_hash = custody_log._entry_hash(entry)

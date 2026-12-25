@@ -66,6 +66,14 @@ class _InMemoryRedis:
             self._store[key] = value
             self._expiry[key] = time.time() + seconds
 
+    def ttl(self, key: str) -> int:
+        """Seconds left; -1 when the key never expires, -2 when it does not exist (as in Redis)."""
+        with self._lock:
+            self._prune(key)
+            if key not in self._store:
+                return -2
+            return int(self._expiry[key] - time.time()) if key in self._expiry else -1
+
     def ping(self) -> bool:
         return True
 
@@ -146,6 +154,9 @@ class _ResilientRedis:
     def setex(self, key: str, seconds: int, value: str) -> None:
         return self._call("setex", key, seconds, value)
 
+    def ttl(self, key: str) -> int:
+        return self._call("ttl", key)
+
     def ping(self) -> bool:
         return self._call("ping")
 
@@ -154,6 +165,18 @@ if not settings.REDIS_URL or settings.REDIS_URL.startswith("memory://"):
     redis_client = _InMemoryRedis()
 else:
     redis_client = _ResilientRedis(settings.REDIS_URL)
+
+
+def count_hit(client, key: str, window_seconds: int, limit: int) -> int:
+    """Count one attempt in a window that starts with the first one. Returns the number so far.
+
+    The expiry is a second step after the first count. If the server stops in between, the counter
+    would never end and block for good, so a counter over its limit gets a missing expiry again.
+    """
+    count = client.incr(key)
+    if count == 1 or (count > limit and client.ttl(key) == -1):
+        client.expire(key, window_seconds)
+    return count
 
 
 def get_redis():

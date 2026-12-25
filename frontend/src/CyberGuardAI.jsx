@@ -48,6 +48,7 @@ import {
     listAssets,
     listDepartments,
 } from './api';
+import ErrorBoundary from './components/ErrorBoundary.jsx';
 import { ThemeDropdown, AppearanceSettings } from './components/ThemeSwitcher';
 import OrgSwitcher from './components/org/OrgSwitcher';
 import TeamPage from './components/org/TeamPage';
@@ -621,7 +622,7 @@ function AuthView({ onLoginSuccess, notice = '' }) {
     ];
 
     const trustBadges = [
-        'JWT + Zero-Trust Auth',
+        'Two-factor sign-in',
         'Cloudflare Turnstile',
         'PostgreSQL & Redis',
         'FastAPI Backend',
@@ -737,7 +738,7 @@ function AuthView({ onLoginSuccess, notice = '' }) {
                             {mode === 'reset' && 'Enter Reset Code'}
                         </h3>
                         <p className="text-xs text-slate-400 mb-6">
-                            {mode === 'login' && 'Zero-trust SSO & JWT authentication protected.'}
+                            {mode === 'login' && 'Use your work email and password. Two-factor sign-in is supported.'}
                             {mode === 'twofactor' && 'Open your authenticator app and enter the 6-digit code for CyberGuard AI.'}
                             {mode === 'register' && 'Request access to your organization security tenant.'}
                             {mode === 'verify' && 'Enter the 6-digit security code sent to your inbox.'}
@@ -760,14 +761,14 @@ function AuthView({ onLoginSuccess, notice = '' }) {
                         <form onSubmit={handleSubmit} className="space-y-4">
                             {mode === 'register' && (
                                 <div>
-                                    <label className="block text-xs font-medium text-slate-300 mb-1.5">Full Name</label>
-                                    <input value={name} onChange={(e) => setName(e.target.value)} required placeholder="Mithlesh Rana" className="w-full px-3.5 py-2.5 rounded-lg bg-[#060A12] border border-[#1E293B] text-sm text-white placeholder-slate-500 focus:outline-none focus:border-cyan-500 transition" />
+                                    <label htmlFor="auth-name" className="block text-xs font-medium text-slate-300 mb-1.5">Full Name</label>
+                                    <input id="auth-name" autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} required placeholder="Mithlesh Rana" className="w-full px-3.5 py-2.5 rounded-lg bg-[#060A12] border border-[#1E293B] text-sm text-white placeholder-slate-500 focus:outline-none focus:border-cyan-500 transition" />
                                 </div>
                             )}
                             {mode === 'register' && (
                                 <div>
-                                    <label className="block text-xs font-medium text-slate-300 mb-1.5">Organization Name <span className="text-slate-500 font-normal">(optional)</span></label>
-                                    <input value={orgName} onChange={(e) => setOrgName(e.target.value)} maxLength={255} placeholder="Acme Security Ltd." className="w-full px-3.5 py-2.5 rounded-lg bg-[#060A12] border border-[#1E293B] text-sm text-white placeholder-slate-500 focus:outline-none focus:border-cyan-500 transition" />
+                                    <label htmlFor="auth-org" className="block text-xs font-medium text-slate-300 mb-1.5">Organization Name <span className="text-slate-500 font-normal">(optional)</span></label>
+                                    <input id="auth-org" autoComplete="organization" value={orgName} onChange={(e) => setOrgName(e.target.value)} maxLength={255} placeholder="Acme Security Ltd." className="w-full px-3.5 py-2.5 rounded-lg bg-[#060A12] border border-[#1E293B] text-sm text-white placeholder-slate-500 focus:outline-none focus:border-cyan-500 transition" />
                                     <p className="mt-1 text-[11px] text-slate-500">
                                         {hasPendingInvite
                                             ? 'You have a pending invitation. You will join that organization after you verify your email and sign in.'
@@ -784,21 +785,23 @@ function AuthView({ onLoginSuccess, notice = '' }) {
                                 </div>
                             ) : (
                             <div>
-                                <label className="block text-xs font-medium text-slate-300 mb-1.5">Work Email</label>
-                                <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} required placeholder="analyst@company.com" className="w-full px-3.5 py-2.5 rounded-lg bg-[#060A12] border border-[#1E293B] text-sm text-white font-mono placeholder-slate-500 focus:outline-none focus:border-cyan-500 transition" />
+                                <label htmlFor="auth-email" className="block text-xs font-medium text-slate-300 mb-1.5">Work Email</label>
+                                <input id="auth-email" autoComplete="username" type="email" value={email} onChange={(e) => setEmail(e.target.value)} required placeholder="analyst@company.com" className="w-full px-3.5 py-2.5 rounded-lg bg-[#060A12] border border-[#1E293B] text-sm text-white font-mono placeholder-slate-500 focus:outline-none focus:border-cyan-500 transition" />
                             </div>
                             )}
 
                             {mode === 'verify' && (
                                 <div>
                                     <div className="flex items-center justify-between mb-1.5">
-                                        <label className="text-xs font-medium text-slate-300">6-Digit Verification Code</label>
+                                        <label htmlFor="auth-verify" className="text-xs font-medium text-slate-300">6-Digit Verification Code</label>
                                         <span className="text-[11px] font-mono text-slate-400">Expires in 15m</span>
                                     </div>
                                     <input
                                         type="text"
                                         inputMode="numeric"
                                         maxLength={6}
+                                        id="auth-verify"
+                                        autoComplete="one-time-code"
                                         value={verifyCode}
                                         onChange={(e) => setVerifyCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
                                         required
@@ -811,13 +814,15 @@ function AuthView({ onLoginSuccess, notice = '' }) {
                             {mode === 'reset' && (
                                 <div>
                                     <div className="flex items-center justify-between mb-1.5">
-                                        <label className="text-xs font-medium text-slate-300">6-Digit Recovery Code</label>
+                                        <label htmlFor="auth-reset" className="text-xs font-medium text-slate-300">6-Digit Recovery Code</label>
                                         <span className="text-[11px] font-mono text-slate-400">Expires in 15m</span>
                                     </div>
                                     <input
                                         type="text"
                                         inputMode="numeric"
                                         maxLength={6}
+                                        id="auth-reset"
+                                        autoComplete="one-time-code"
                                         value={resetCode}
                                         onChange={(e) => setResetCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
                                         required
@@ -830,14 +835,14 @@ function AuthView({ onLoginSuccess, notice = '' }) {
                             {(mode === 'login' || mode === 'register' || mode === 'reset') && (
                                 <div>
                                     <div className="flex items-center justify-between mb-1.5">
-                                        <label className="text-xs font-medium text-slate-300">{mode === 'reset' ? 'New Password' : 'Password'}</label>
+                                        <label htmlFor="auth-password" className="text-xs font-medium text-slate-300">{mode === 'reset' ? 'New Password' : 'Password'}</label>
                                         {mode === 'login' && (
                                             <button type="button" onClick={() => switchMode('forgot')} className="text-xs text-cyan-400 hover:text-cyan-300">Forgot password?</button>
                                         )}
                                     </div>
                                     <div className="relative">
-                                        <input type={showPass ? 'text' : 'password'} value={password} onChange={(e) => setPassword(e.target.value)} required className="w-full px-3.5 py-2.5 pr-10 rounded-lg bg-[#060A12] border border-[#1E293B] text-sm text-white font-mono focus:outline-none focus:border-cyan-500 transition" />
-                                        <button type="button" onClick={() => setShowPass(!showPass)} className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-200">
+                                        <input id="auth-password" autoComplete={mode === 'login' ? 'current-password' : 'new-password'} type={showPass ? 'text' : 'password'} value={password} onChange={(e) => setPassword(e.target.value)} required className="w-full px-3.5 py-2.5 pr-10 rounded-lg bg-[#060A12] border border-[#1E293B] text-sm text-white font-mono focus:outline-none focus:border-cyan-500 transition" />
+                                        <button type="button" aria-label={showPass ? 'Hide password' : 'Show password'} onClick={() => setShowPass(!showPass)} className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-200">
                                             {showPass ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                                         </button>
                                     </div>
@@ -846,9 +851,11 @@ function AuthView({ onLoginSuccess, notice = '' }) {
 
                             {mode === 'reset' && (
                                 <div>
-                                    <label className="block text-xs font-medium text-slate-300 mb-1.5">Confirm New Password</label>
+                                    <label htmlFor="auth-confirm" className="block text-xs font-medium text-slate-300 mb-1.5">Confirm New Password</label>
                                     <input
                                         type={showPass ? 'text' : 'password'}
+                                        id="auth-confirm"
+                                        autoComplete="new-password"
                                         value={confirmPassword}
                                         onChange={(e) => setConfirmPassword(e.target.value)}
                                         required
@@ -1683,7 +1690,7 @@ export default function App() {
                         </div>
                         {!sidebarCollapsed && <span className="font-semibold text-white tracking-tight whitespace-nowrap">CyberGuard <span className="text-cyan-400">AI</span></span>}
                     </div>
-                    <button onClick={() => setMobileMenuOpen(false)} className="lg:hidden text-slate-400 hover:text-white"><X className="w-5 h-5" /></button>
+                    <button onClick={() => setMobileMenuOpen(false)} aria-label="Close menu" className="lg:hidden text-slate-400 hover:text-white"><X className="w-5 h-5" /></button>
                 </div>
 
                 <div className="px-3 pt-3 shrink-0">
@@ -1727,7 +1734,7 @@ export default function App() {
                 {/* TOP NAV */}
                 <header className="sticky top-0 z-30 h-16 bg-[#060A12]/85 backdrop-blur-md border-b border-[#1E293B] px-4 lg:px-6 flex items-center justify-between gap-4">
                     <div className="flex items-center gap-3 min-w-0">
-                        <button onClick={() => setMobileMenuOpen(true)} className="lg:hidden p-2 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800/60"><Menu className="w-5 h-5" /></button>
+                        <button onClick={() => setMobileMenuOpen(true)} aria-label="Open menu" className="lg:hidden p-2 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800/60"><Menu className="w-5 h-5" /></button>
                         <button onClick={() => setSearchOpen(true)} className="flex items-center gap-2.5 px-3 py-1.5 rounded-lg bg-[#0B1120] border border-[#1E293B] text-slate-400 hover:border-slate-600 text-xs w-48 sm:w-72 transition cursor-pointer">
                             <Search className="w-3.5 h-3.5 shrink-0" />
                             <span className="truncate">Jump to module...</span>
@@ -1775,6 +1782,7 @@ export default function App() {
                         <NoOrganizationPanel error={orgError} onCreate={handleCreateOrg} onRetry={() => loadOrganizations()} />
                     )}
 
+                    <ErrorBoundary key={activeNav} onHome={() => setActiveNav('overview')}>
                     {/* PAGE NOT PERMITTED FOR THIS ROLE */}
                     {orgCtx && NAV_PERMS[activeNav] && !can(NAV_PERMS[activeNav]) && (
                         <div className="bg-[#0B1120] border border-[#1E293B] rounded-xl p-6 text-sm text-slate-300 space-y-2">
@@ -1855,7 +1863,7 @@ export default function App() {
                             <div className="bg-[#0B1120] border border-[#1E293B] rounded-xl overflow-hidden">
                                 <div className="p-4 border-b border-[#1E293B] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                                     <h2 className="text-sm font-semibold text-white">Recent Scan History</h2>
-                                    <input value={scanSearch} onChange={(e) => setScanSearch(e.target.value)} placeholder="Filter targets..." className="px-3 py-1.5 rounded-lg bg-[#060A12] border border-[#1E293B] text-xs text-white font-mono focus:outline-none focus:border-cyan-500" />
+                                    <input value={scanSearch} onChange={(e) => setScanSearch(e.target.value)} aria-label="Filter targets" placeholder="Filter targets..." className="px-3 py-1.5 rounded-lg bg-[#060A12] border border-[#1E293B] text-xs text-white font-mono focus:outline-none focus:border-cyan-500" />
                                 </div>
                                 <div className="overflow-x-auto">
                                     {filteredScans.length === 0 ? (
@@ -1917,6 +1925,7 @@ export default function App() {
                                     <div className="space-y-3">
                                         <div className="flex flex-col md:flex-row gap-3">
                                             <select
+                                                aria-label="Asset to scan"
                                                 value={scanAssetId}
                                                 onChange={(e) => {
                                                     const a = scanAssets.find((x) => x.id === e.target.value);
@@ -2328,6 +2337,7 @@ export default function App() {
                                                                     <td className="px-4 py-3"><div className="text-white font-medium">{u.full_name}</div><div className="font-mono text-slate-400 text-[11px]">{u.email}</div></td>
                                                                     <td className="px-4 py-3">
                                                                         <select
+                                                                            aria-label={`Role of ${u.full_name}`}
                                                                             value={u.role}
                                                                             disabled={isSelf}
                                                                             onChange={(e) => handleUpdateUser(u.id, { role: e.target.value })}
@@ -2436,6 +2446,7 @@ export default function App() {
                             )}
                         </div>
                     )}
+                    </ErrorBoundary>
                 </main>
             </div>
 

@@ -19,6 +19,7 @@ from datetime import datetime, timezone
 
 from sqlalchemy.orm import Session
 
+from app.core.redis_client import count_hit
 from app.models.security_event import AlertSeverity, AlertType, LoginEvent, SecurityAlert
 from app.services.platform_settings import get_setting_int
 
@@ -60,12 +61,7 @@ def record_login_attempt(
         return None
 
     key = f"failed_login_ip:{ip_address}"
-    count = redis_client.incr(key)
-    if count == 1:
-        # Only set the expiry on the FIRST failure in a new window - calling
-        # EXPIRE on every increment would keep resetting the window and the
-        # counter would never naturally time out.
-        redis_client.expire(key, FAILED_LOGIN_WINDOW_SECONDS)
+    count = count_hit(redis_client, key, FAILED_LOGIN_WINDOW_SECONDS, threshold)
 
     # Fire exactly once per window, at the moment the count crosses the
     # threshold - not on every subsequent failure, which would flood the

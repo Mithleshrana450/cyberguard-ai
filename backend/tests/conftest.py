@@ -14,11 +14,14 @@ them apply automatically to every test file in tests/, regardless of
 which file the test lives in.
 """
 
+import os
+import subprocess
+import sys
 import time
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, text
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
@@ -28,12 +31,43 @@ from app.db.base import Base
 from app.db.session import get_db
 from app.main import app
 
-engine = create_engine(
+# TEST_DATABASE_URL runs the same tests on another EMPTY database, e.g. PostgreSQL as in production.
+# Every table in it is emptied after each test. The user needs superuser rights there.
+TEST_DATABASE_URL = os.environ.get("TEST_DATABASE_URL", "")
+engine = create_engine(TEST_DATABASE_URL) if TEST_DATABASE_URL else create_engine(
     "sqlite:///:memory:",
     connect_args={"check_same_thread": False},
     poolclass=StaticPool,
 )
 TestingSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _schema():
+    """On PostgreSQL the tables come from the real migrations, with their triggers, as in production."""
+    if TEST_DATABASE_URL:
+        subprocess.run([sys.executable, "-m", "alembic", "upgrade", "head"], check=True,
+                       cwd=os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                       env={**os.environ, "DATABASE_URL": TEST_DATABASE_URL})
+        _empty_tables()
+
+
+def unlock_log(db) -> None:
+    """Switch off the append-only protection for one transaction, as someone with full database rights could."""
+    if TEST_DATABASE_URL:
+        db.execute(text("SET LOCAL session_replication_role = replica"))
+        return
+    for table in ("forensic_custody_log", "forensic_notes"):
+        for op in ("update", "delete"):
+            db.execute(text(f"DROP TRIGGER {table}_no_{op}"))
+
+
+def _empty_tables() -> None:
+    """Much faster on PostgreSQL than deleting and creating all tables for every test."""
+    with engine.begin() as connection:
+        connection.execute(text("SET LOCAL lock_timeout = '10s'"))
+        connection.execute(text("SET LOCAL session_replication_role = replica"))  # any order, despite foreign keys
+        connection.execute(text(";".join(f'DELETE FROM "{name}"' for name in Base.metadata.tables)))
 
 
 def override_get_db():
@@ -83,6 +117,12 @@ class FakeRedis:
     def get(self, key: str):
         self._check_expired(key)
         return self._store.get(key)
+
+    def ttl(self, key: str) -> int:
+        self._check_expired(key)
+        if key not in self._store:
+            return -2
+        return int(self._expiry[key] - time.time()) if key in self._expiry else -1
 
     def setex(self, key: str, seconds: int, value: str) -> None:
         self._store[key] = value
@@ -157,7 +197,8 @@ def setup_db(request, monkeypatch):
 
     monkeypatch.setattr(dns_check, "_query", _no_dns)
 
-    Base.metadata.create_all(bind=engine)
+    if not TEST_DATABASE_URL:
+        Base.metadata.create_all(bind=engine)
     fake_redis._store.clear()
     fake_redis._expiry.clear()
 
@@ -168,7 +209,10 @@ def setup_db(request, monkeypatch):
     db.close()
 
     yield
-    Base.metadata.drop_all(bind=engine)
+    if TEST_DATABASE_URL:
+        _empty_tables()
+    else:
+        Base.metadata.drop_all(bind=engine)
 
 
 @pytest.fixture

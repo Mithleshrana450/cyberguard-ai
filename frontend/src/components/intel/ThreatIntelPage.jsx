@@ -149,10 +149,10 @@ function LookupTab({ can, showToast, providers, onOpenIndicator }) {
         <div className="space-y-4">
             {noneConfigured && <Notice message="No reputation provider is configured, so lookups are unavailable. An administrator can add free API keys on the server (see the provider list above). Results are never guessed." />}
             <form onSubmit={run} className={`${card} p-4 flex flex-col sm:flex-row gap-2`}>
-                <select value={type} onChange={(e) => setType(e.target.value)} className={input}>
+                <select value={type} aria-label="Type" onChange={(e) => setType(e.target.value)} className={input}>
                     <option value="auto">Auto-detect</option><option value="ip">IP</option><option value="domain">Domain</option><option value="url">URL</option><option value="hash">File hash</option>
                 </select>
-                <input value={value} onChange={(e) => setValue(e.target.value)} maxLength={2048} placeholder="IP, domain, URL or MD5/SHA-1/SHA-256 hash (defanged hxxp://, [.] accepted)" className={`${input} flex-1 font-mono`} />
+                <input value={value} onChange={(e) => setValue(e.target.value)} maxLength={2048} aria-label="Indicator to look up" placeholder="IP, domain, URL or MD5/SHA-1/SHA-256 hash (defanged hxxp://, [.] accepted)" className={`${input} flex-1 font-mono`} />
                 <button disabled={busy || !value.trim() || !can('intel:query')} className={btn} title={can('intel:query') ? '' : 'Requires intel:query'}>
                     {busy && <RefreshCw className="w-3.5 h-3.5 animate-spin" />}Look up
                 </button>
@@ -220,18 +220,18 @@ function AddForm({ onDone, onCancel, initial }) {
                 <button type="button" onClick={onCancel} className="ml-auto text-slate-400 hover:text-white cursor-pointer"><X className="w-4 h-4" /></button>
             </div>
             {mode === 'single' ? (
-                <input value={value} onChange={(e) => setValue(e.target.value)} maxLength={2048} required placeholder="e.g. 203.0.113.7, evil.example, hxxps://bad[.]example/x, a SHA-256…" className={`${input} w-full font-mono`} />
+                <input value={value} onChange={(e) => setValue(e.target.value)} maxLength={2048} aria-label="Indicator to look up" required placeholder="e.g. 203.0.113.7, evil.example, hxxps://bad[.]example/x, a SHA-256…" className={`${input} w-full font-mono`} />
             ) : (
                 <textarea value={text} onChange={(e) => setText(e.target.value)} rows={6} required placeholder={'One per line (commas/spaces also work, # starts a comment).\nDefanged values are accepted: hxxp://evil[.]example, 203.0.113[.]5\nUp to 1,000 per import.'} className={`${input} w-full font-mono`} />
             )}
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                <select value={verdict} onChange={(e) => setVerdict(e.target.value)} className={input}>
+                <select value={verdict} aria-label="Verdict" onChange={(e) => setVerdict(e.target.value)} className={input}>
                     <option value="malicious">Malicious (alerts in SIEM)</option>
                     <option value="suspicious">Suspicious (alerts only if watchlisted)</option>
                     <option value="clean">Clean / allowlist (never alerts)</option>
                 </select>
                 <input value={tags} onChange={(e) => setTags(e.target.value)} maxLength={500} placeholder="Tags, comma separated" className={input} />
-                <select value={expiry} onChange={(e) => setExpiry(e.target.value)} className={input}>
+                <select value={expiry} aria-label="Expiry" onChange={(e) => setExpiry(e.target.value)} className={input}>
                     {EXPIRY.map(([v, l]) => <option key={v} value={v}>Expires: {l}</option>)}
                 </select>
             </div>
@@ -309,10 +309,10 @@ function IocDetail({ id, can, showToast, onChanged, onClose }) {
                     {canManage && form && (
                         <div className="space-y-2">
                             <div className="grid grid-cols-2 gap-2">
-                                <select value={form.verdict} onChange={(e) => setForm({ ...form, verdict: e.target.value })} className={input}>
+                                <select value={form.verdict} aria-label="Verdict" onChange={(e) => setForm({ ...form, verdict: e.target.value })} className={input}>
                                     {Object.entries(VERDICT_LABEL).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
                                 </select>
-                                <select value={form.expiry} onChange={(e) => setForm({ ...form, expiry: e.target.value })} className={input}>
+                                <select value={form.expiry} aria-label="Expiry" onChange={(e) => setForm({ ...form, expiry: e.target.value })} className={input}>
                                     <option value="">Keep expiry</option>
                                     {EXPIRY.slice(1).map(([v, l]) => <option key={v} value={v}>Expires: {l}</option>)}
                                 </select>
@@ -389,16 +389,16 @@ function IndicatorsTab({ can, showToast, initialQuery, initialAdd }) {
             <div className="flex flex-wrap items-center gap-2">
                 <div className="relative">
                     <Search className="w-3.5 h-3.5 absolute left-2.5 top-2.5 text-slate-500" />
-                    <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search value, tag, description…" className={`${input} pl-8 w-64`} />
+                    <input value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search indicators" placeholder="Search value, tag, description…" className={`${input} pl-8 w-64`} />
                 </div>
-                <select value={type} onChange={(e) => setType(e.target.value)} className={input}>
+                <select value={type} aria-label="Type" onChange={(e) => setType(e.target.value)} className={input}>
                     <option value="">All types</option><option value="ip">IP</option><option value="domain">Domain</option><option value="url">URL</option><option value="hash">Hash</option>
                 </select>
-                <select value={verdict} onChange={(e) => setVerdict(e.target.value)} className={input}>
+                <select value={verdict} aria-label="Verdict" onChange={(e) => setVerdict(e.target.value)} className={input}>
                     <option value="">All verdicts</option>
                     {Object.entries(VERDICT_LABEL).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
                 </select>
-                <select value={state} onChange={(e) => setState(e.target.value)} className={input}>
+                <select value={state} aria-label="State" onChange={(e) => setState(e.target.value)} className={input}>
                     <option value="active">Active</option><option value="expired">Expired</option><option value="">Active + expired</option>
                 </select>
                 <label className="flex items-center gap-1.5 text-xs text-slate-400 cursor-pointer"><input type="checkbox" checked={watchOnly} onChange={(e) => setWatchOnly(e.target.checked)} />Watchlist only</label>

@@ -13,7 +13,7 @@
   <a href="https://cyberguard-ai-steel.vercel.app"><img src="https://img.shields.io/badge/LIVE_DEMO-cyberguard--ai--steel.vercel.app-06B6D4?style=for-the-badge&logo=vercel&logoColor=white" alt="Live Demo" /></a>
   <img src="https://img.shields.io/badge/VERSION-2.0.0-10B981?style=for-the-badge&logo=semanticrelease&logoColor=white" alt="Version" />
   <img src="https://img.shields.io/badge/LICENSE-MIT-3B82F6?style=for-the-badge&logo=opensourceinitiative&logoColor=white" alt="License" />
-  <img src="https://img.shields.io/badge/SECURITY-ZERO_TRUST-F43F5E?style=for-the-badge&logo=cloudflare&logoColor=white" alt="Security" />
+  <img src="https://img.shields.io/badge/SECURITY-ROLES_%26_2FA-F43F5E?style=for-the-badge&logo=cloudflare&logoColor=white" alt="Security" />
 </p>
 
 <p align="center">
@@ -330,7 +330,7 @@ Open **`http://localhost:5173`** in your browser.
 
 ## 🔐 Security Hardening
 
-* **Zero-Trust Auth:** Passwords hashed with `bcrypt`, short-lived JWT access tokens + refresh token rotation.
+* **Sign-in:** Passwords hashed with `bcrypt`, short-lived JWT access tokens + refresh token rotation.
 * **Bot Protection:** Server-side **Cloudflare Turnstile** verification enforced on login and signup.
 * **Email Verification:** 6-digit expiring OTP codes sent via TLS SMTP (or Brevo/Resend HTTPS API) before activating new accounts.
 * **Self-Service Password Reset:** Anti-enumeration `POST /api/auth/forgot-password` and `POST /api/auth/reset-password` flow using SHA-256-hashed 6-digit recovery codes (15-min expiry) that automatically revoke all existing refresh tokens on reset.

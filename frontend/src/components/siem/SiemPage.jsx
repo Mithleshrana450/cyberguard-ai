@@ -214,7 +214,7 @@ function DetectionsTab({ initialId, can, showToast, refreshKey, onChanged }) {
                     {[['open', 'Open'], ['closed', 'Closed'], ['all', 'All']].map(([v, l]) => (
                         <button key={v} onClick={() => setView(v)} className={chip(view === v)}>{l}</button>
                     ))}
-                    <select value={severity} onChange={(e) => setSeverity(e.target.value)} className={input}>
+                    <select value={severity} aria-label="Severity" onChange={(e) => setSeverity(e.target.value)} className={input}>
                         <option value="">All severities</option>
                         {SEVERITIES.map((s) => <option key={s} value={s}>{s}</option>)}
                     </select>
@@ -223,7 +223,7 @@ function DetectionsTab({ initialId, can, showToast, refreshKey, onChanged }) {
                     </label>
                     <div className="relative ml-auto">
                         <Search className="w-3.5 h-3.5 absolute left-2.5 top-2.5 text-slate-500" />
-                        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search title, IP, user…" className={`${input} pl-8`} />
+                        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search title, IP, user…" aria-label="Search alerts" className={`${input} pl-8`} />
                     </div>
                 </div>
                 <Notice message={error} onClose={() => setError('')} />
@@ -304,17 +304,17 @@ function LogsTab({ refreshKey }) {
             <div className="flex flex-wrap items-center gap-2">
                 <div className="relative">
                     <Search className="w-3.5 h-3.5 absolute left-2.5 top-2.5 text-slate-500" />
-                    <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search message, user, IP, host, domain…" className={`${input} pl-8 w-72`} />
+                    <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search message, user, IP, host, domain…" aria-label="Search logs" className={`${input} pl-8 w-72`} />
                 </div>
-                <select value={category} onChange={(e) => setCategory(e.target.value)} className={input}>
+                <select value={category} aria-label="Category" onChange={(e) => setCategory(e.target.value)} className={input}>
                     <option value="">All categories</option>
                     {CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}
                 </select>
-                <select value={outcome} onChange={(e) => setOutcome(e.target.value)} className={input}>
+                <select value={outcome} aria-label="Outcome" onChange={(e) => setOutcome(e.target.value)} className={input}>
                     <option value="">Any outcome</option>
                     <option value="success">success</option><option value="failure">failure</option><option value="unknown">unknown</option>
                 </select>
-                <select value={hours} onChange={(e) => setHours(Number(e.target.value))} className={input}>
+                <select value={hours} aria-label="Period" onChange={(e) => setHours(Number(e.target.value))} className={input}>
                     {[[1, 'Last hour'], [24, 'Last 24 hours'], [168, 'Last 7 days'], [720, 'Last 30 days'], [2160, 'Last 90 days']].map(([v, l]) => <option key={v} value={v}>{l}</option>)}
                 </select>
                 <span className="text-[11px] text-slate-500 ml-auto">{loading ? 'Searching…' : `${data.total} events`}</span>
@@ -445,7 +445,7 @@ function SourcesTab({ showToast, onChanged }) {
             <div className={`${card} p-4 space-y-3`}>
                 <div className="text-sm font-semibold text-white">Send logs</div>
                 <p className="text-[11px] text-slate-400">POST batches of up to 500 events (1 MB) to the ingest endpoint. The organization is taken from the key. Detection rules run on every batch.</p>
-                <select value={fmt} onChange={(e) => setFmt(e.target.value)} className={`${input} w-full`}>
+                <select value={fmt} aria-label="Log format" onChange={(e) => setFmt(e.target.value)} className={`${input} w-full`}>
                     {FORMATS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
                 </select>
                 <div className="relative">
