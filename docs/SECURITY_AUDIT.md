@@ -228,4 +228,4 @@ Render/Cloudflare terminate TLS, so `request.client.host` is the proxy. **Fix:**
 
 **Speed, no problem found.** One organization with 150,000 log events, 15,000 alerts, 5,000 vulnerabilities, 3,000 incidents and 20,000 indicators: nearly every page's data came in under 0.13 seconds, a first search in vulnerabilities took 0.3 and the largest export 0.8. 30 people at once (120 requests) all got an answer, in 4.1 seconds together. Measured on a development computer; the free hosting is slower and needs time to wake up.
 
-**Still open:** the points under "Accepted or open" above. `npm audit` stays report-only until the unused pages and their packages are removed. There are no automatic tests of the website in a browser.
+**Still open:** the points under "Accepted or open" above. The unused pages and their packages are removed, and `npm audit` now blocks a pull request. There are no automatic tests of the website in a browser.
