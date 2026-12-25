@@ -187,17 +187,19 @@ Not built (yet): syslog relay (needs a public TCP/UDP host), table partitioning 
 - **Two-factor sign-in ✅** live (PR #21): authenticator app, backup codes, reset by a platform admin (migration `w8d4f1b7c5e3`; take a Neon snapshot first).
 - **Account deletion ✅** live (PR #22) (migration `x9e5a2c8d6f4`).
 - **5.2 ✅** (live): Slack, Teams and signed webhooks (migration `y1f6b3d9e7a5`; take a Neon snapshot first). Tested against a local stand-in; not yet with a real Slack or Teams workspace.
-- **5.3 ✅** on branch `phase5/assistant`: the assistant answers from the organization's records and names its sources (migration `z2a7c4e1f8b6`; take a Neon snapshot first). Tested with a stand-in for the AI provider; not yet with the real Groq model.
+- **5.3 ✅** (live, PR #26): the assistant answers from the organization's records and names its sources (migration `z2a7c4e1f8b6`; take a Neon snapshot first). The owner confirmed it with the real Groq model.
 - **5.4 ✅** (live): dashboard with 24 hours, 7, 30 and 90 days, compared with the period before, and a list of what needs attention. No migration. Corrected on the way:
   - Alerts were always 0 in the dashboard chart, analytics, reports and the AI assistant, because they read the old sign-in alert table instead of the SIEM alerts.
   - "Findings" added up every scan ever run; now each open vulnerability counts once.
   - The score came from the last site scanned, and was 0 without scans; now it is the average of the latest scan of each site, or "No scans yet".
   - Totals in reports stopped at 100.
   - Switching, creating or leaving an organization stopped halfway in the browser because of a leftover call from the threat intelligence change. Signing out now also clears the loaded data.
-- **5.5** Reports.
+- **5.5 ✅** on branch `phase5/reports`: nine reports with a chosen period, filters and a preview, as PDF, CSV and JSON. No migration. Corrected on the way: CSV files stopped at 100 rows without saying so and did not neutralize spreadsheet formulas.
 - **5.6 / 5.7** Compliance: controls and evidence, then risks and policies.
 
 **Phase 4.8b** (original evidence files in a private S3-compatible bucket) waits for the owner's bucket and keys.
+
+**Not in 5.5:** scheduled reports by email, stored reports, an own logo, and non-Western letters in PDFs.
 
 **Not in 5.3:** actions started by the assistant, searching uploaded evidence or raw log events, and answers that appear word by word.
 
