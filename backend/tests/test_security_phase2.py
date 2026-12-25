@@ -273,6 +273,7 @@ def test_viewer_report_exports_exclude_alerts(client):
     platform-level alerts (no organization) never appear in any tenant report."""
     from app.models.organization import OrganizationMember
     from app.models.security_event import AlertSeverity, AlertType, SecurityAlert
+    from app.models.siem import SiemAlert
     from app.models.user import User
     from tests.conftest import set_org_role
 
@@ -280,9 +281,8 @@ def test_viewer_report_exports_exclude_alerts(client):
     db = TestingSessionLocal()
     uid = db.query(User).filter(User.email == "a2@example.com").first().id
     org_id = db.query(OrganizationMember).filter(OrganizationMember.user_id == uid).first().organization_id
-    db.add(SecurityAlert(alert_type=AlertType.BRUTE_FORCE_LOGIN, severity=AlertSeverity.CRITICAL,
-                         title="Org alert", description="target: ceo@example.com", source_ip="1.2.3.4",
-                         organization_id=org_id))
+    db.add(SiemAlert(organization_id=org_id, rule_id="r", title="Org alert", description="target: ceo@example.com",
+                     severity="critical", src_ip="1.2.3.4", dedup_key="d"))
     db.add(SecurityAlert(alert_type=AlertType.BRUTE_FORCE_LOGIN, severity=AlertSeverity.CRITICAL,
                          title="Platform alert", description="x", source_ip="5.6.7.8"))
     db.commit()
@@ -292,9 +292,11 @@ def test_viewer_report_exports_exclude_alerts(client):
     assert "Org alert" in analyst_csv and "Platform alert" not in analyst_csv
 
     set_org_role("a2@example.com", "viewer")
-    # viewers cannot export at all; their summary shows no alerts
+    # viewers cannot export at all; their summary says nothing about alerts (null, not a false zero)
     assert client.get("/api/v1/reports/csv/alerts", headers=_auth(analyst)).status_code == 403
-    assert client.get("/api/v1/reports/summary", headers=_auth(analyst)).json()["total_alerts"] == 0
+    summary = client.get("/api/v1/reports/summary", headers=_auth(analyst))
+    assert summary.json()["total_alerts"] is None and summary.json()["unresolved_alerts"] is None
+    assert summary.json()["recent_alerts"] == [] and "Org alert" not in summary.text
 
     other = _user("v2@example.com", client=client)  # owner of a different organization
     other_csv = client.get("/api/v1/reports/csv/alerts", headers=_auth(other)).text

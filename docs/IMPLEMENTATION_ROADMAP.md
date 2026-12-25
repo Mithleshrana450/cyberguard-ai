@@ -186,13 +186,20 @@ Not built (yet): syslog relay (needs a public TCP/UDP host), table partitioning 
 - **5.1 ✅** live (PR #16): notifications in the app and by email (migration `v7c3e9a6b4d2`).
 - **Two-factor sign-in ✅** live (PR #21): authenticator app, backup codes, reset by a platform admin (migration `w8d4f1b7c5e3`; take a Neon snapshot first).
 - **Account deletion ✅** live (PR #22) (migration `x9e5a2c8d6f4`).
-- **5.2 ✅** on branch `phase5/chat-channels`: Slack, Teams and signed webhooks (migration `y1f6b3d9e7a5`; take a Neon snapshot first). Tested against a local stand-in; not yet with a real Slack or Teams workspace.
+- **5.2 ✅** (live): Slack, Teams and signed webhooks (migration `y1f6b3d9e7a5`; take a Neon snapshot first). Tested against a local stand-in; not yet with a real Slack or Teams workspace.
 - **5.3** AI assistant: answers based on records with sources, structured output, audit log.
-- **5.4** Dashboard from real aggregates with time ranges.
+- **5.4 ✅** on branch `phase5/dashboard`: dashboard with 24 hours, 7, 30 and 90 days, compared with the period before, and a list of what needs attention. No migration. Corrected on the way:
+  - Alerts were always 0 in the dashboard chart, analytics, reports and the AI assistant, because they read the old sign-in alert table instead of the SIEM alerts.
+  - "Findings" added up every scan ever run; now each open vulnerability counts once.
+  - The score came from the last site scanned, and was 0 without scans; now it is the average of the latest scan of each site, or "No scans yet".
+  - Totals in reports stopped at 100.
+  - Switching, creating or leaving an organization stopped halfway in the browser because of a leftover call from the threat intelligence change. Signing out now also clears the loaded data.
 - **5.5** Reports.
 - **5.6 / 5.7** Compliance: controls and evidence, then risks and policies.
 
 **Phase 4.8b** (original evidence files in a private S3-compatible bucket) waits for the owner's bucket and keys.
+
+**Not in 5.4:** a free choice of dates, filters by department or asset, and lists that open already filtered from a figure.
 
 **Not in 5.2:** answering or approving from Slack or Teams, one channel per severity or department, and SMS.
 

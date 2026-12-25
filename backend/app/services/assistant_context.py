@@ -7,7 +7,7 @@ separation:
     and formats it into a text block for the LLM prompt. No DB access -
     fully unit testable with synthetic data.
   - gather_user_security_context(): the impure part, runs the actual
-    queries across FIVE different modules' tables. Not unit tested
+    queries across several modules' tables. Not unit tested
     directly (it's mostly "does SQLAlchemy work"), but its OUTPUT shape
     is what feeds the tested pure function.
 """
@@ -16,9 +16,9 @@ from sqlalchemy.orm import Session
 
 from app.models.network import NetworkScan
 from app.models.phishing import PhishingAnalysis, RiskLevel
-from app.models.scan import Scan, ScanFinding, ScanStatus, FindingSeverity
-from app.models.security_event import SecurityAlert
 from app.models.threat_intel import ThreatLookup, Verdict
+from app.models.vulnerability import Vulnerability
+from app.services import security_metrics as metrics
 
 
 def build_context_summary(context: dict) -> str:
@@ -28,18 +28,22 @@ def build_context_summary(context: dict) -> str:
         "(use this to ground your answers):"
     ]
 
-    if context.get("latest_scan_score") is not None:
-        lines.append(
-            f"- Latest website scan security score: {context['latest_scan_score']}/100 "
-            f"(target: {context.get('latest_scan_target', 'unknown')})"
-        )
-    else:
+    if context.get("score") is not None:
+        lines.append(f"- Website security score: {context['score']}/100, the average of the latest scan of "
+                     f"{context['scanned_sites']} site(s). Lowest: {context['lowest_site']} with "
+                     f"{context['lowest_score']}/100")
+    elif "score" in context:
         lines.append("- No website scans have been run yet.")
 
-    lines.append(f"- Open critical scan findings: {context.get('critical_scan_findings', 0)}")
-    lines.append(f"- Unresolved SIEM security alerts: {context.get('active_siem_alerts', 0)}")
-    lines.append(f"- Threat-intel lookups flagged malicious: {context.get('malicious_threat_lookups', 0)}")
-    lines.append(f"- Phishing checks flagged high/critical risk: {context.get('risky_phishing_checks', 0)}")
+    # Only what the person's role may read. A missing figure must not look like a zero.
+    for key, label in (("critical_vulnerabilities", "Open critical vulnerabilities"),
+                       ("open_vulnerabilities", "Open vulnerabilities of any severity"),
+                       ("open_siem_alerts", "Open SIEM alerts"),
+                       ("open_incidents", "Open incidents"),
+                       ("malicious_threat_lookups", "Threat-intel lookups flagged malicious"),
+                       ("risky_phishing_checks", "Phishing checks flagged high/critical risk")):
+        if key in context:
+            lines.append(f"- {label}: {context[key]}")
 
     if context.get("last_network_scan_hosts_up") is not None:
         lines.append(
@@ -60,29 +64,19 @@ def gather_user_security_context(db: Session, ctx) -> dict:
     context: dict = {"organization": ctx.organization.name}
 
     if ctx.has(P.SCANS_READ):
-        latest_scan = (
-            db.query(Scan)
-            .filter(Scan.organization_id == org_id, Scan.status == ScanStatus.COMPLETED)
-            .order_by(Scan.completed_at.desc())
-            .first()
-        )
-        if latest_scan:
-            context["latest_scan_score"] = latest_scan.security_score
-            context["latest_scan_target"] = latest_scan.target_url
-        context["critical_scan_findings"] = (
-            db.query(ScanFinding)
-            .join(Scan, ScanFinding.scan_id == Scan.id)
-            .filter(Scan.organization_id == org_id, ScanFinding.severity == FindingSeverity.CRITICAL)
-            .count()
-        )
-
-    context["active_siem_alerts"] = (
-        db.query(SecurityAlert)
-        .filter(SecurityAlert.organization_id == org_id, SecurityAlert.is_resolved.is_(False))
-        .count()
-        if ctx.has(P.SIEM_READ)
-        else 0
-    )
+        score = metrics.score(db, org_id)
+        context["score"] = score["value"]
+        if score["lowest"]:
+            context.update(scanned_sites=score["sites"], lowest_site=score["lowest"]["target_url"],
+                           lowest_score=score["lowest"]["score"])
+    if ctx.has(P.VULNS_READ):
+        by_severity = metrics.by_severity(metrics.open_vulnerabilities(db, org_id), Vulnerability.severity)
+        context["critical_vulnerabilities"] = by_severity["critical"]
+        context["open_vulnerabilities"] = sum(by_severity.values())
+    if ctx.has(P.SIEM_READ):
+        context["open_siem_alerts"] = metrics.open_alerts(db, org_id).count()
+    if ctx.has(P.INCIDENTS_READ):
+        context["open_incidents"] = metrics.open_incidents(db, org_id).count()
 
     if ctx.has(P.INTEL_READ):
         context["malicious_threat_lookups"] = (

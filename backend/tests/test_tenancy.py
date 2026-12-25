@@ -13,15 +13,18 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from app.core import permissions as P
+from app.models.asset import Asset, AssetType
 from app.models.forensics import ForensicsRecord
 from app.models.incident import Incident, IncidentSeverity
 from app.models.network import NetworkScan, NetworkScanStatus
 from app.models.organization import Invitation, Organization, OrganizationMember, OrgRole
 from app.models.phishing import AnalysisType, PhishingAnalysis, RiskLevel
-from app.models.scan import Scan, ScanStatus
+from app.models.scan import FindingSeverity, Scan, ScanStatus
 from app.models.security_event import AlertSeverity, AlertType, SecurityAlert
+from app.models.siem import SiemAlert
 from app.models.threat_intel import LookupType, ThreatLookup, Verdict
 from app.models.user import User, UserRole
+from app.models.vulnerability import Vulnerability
 from tests.conftest import TestingSessionLocal, set_org_role
 
 PASSWORD = "StrongPass123"
@@ -71,8 +74,15 @@ def _seed_everything(email) -> dict:
     """One record of each tenant-owned type in the user's organization."""
     uid, org = _user_id(email), _org_id_of(email)
     now = datetime.now(timezone.utc)
+    asset = Asset(id=uuid.uuid4(), organization_id=org, name="SECRET-A site", asset_type=AssetType.DOMAIN,
+                  identifier="secret-a.example")
     rows = {
-        "scan": Scan(user_id=uid, organization_id=org, target_url="https://secret-a.example",
+        "asset": asset,
+        "vulnerability": Vulnerability(organization_id=org, fingerprint="f" * 64, title="SECRET-A weakness",
+                                       severity=FindingSeverity.CRITICAL),
+        "siem_alert": SiemAlert(organization_id=org, rule_id="r", title="SECRET-A detection", severity="critical",
+                                dedup_key="d"),
+        "scan": Scan(user_id=uid, organization_id=org, target_url="https://secret-a.example", asset_id=asset.id,
                      status=ScanStatus.COMPLETED, security_score=42, completed_at=now),
         "lookup": ThreatLookup(user_id=uid, organization_id=org, lookup_type=LookupType.DOMAIN,
                                query_value="secret-a.example", verdict=Verdict.MALICIOUS, summary="SECRET-A"),
@@ -215,7 +225,14 @@ def test_cannot_verify_other_tenant_evidence(two_orgs, client):
 def test_dashboard_reports_and_analytics_are_tenant_scoped(two_orgs, client):
     b = two_orgs["b"]
     dash = client.get("/api/v1/dashboard/summary", headers=b)
-    assert dash.status_code == 200 and "secret-a" not in dash.text
+    assert dash.status_code == 200 and "secret-a" not in dash.text.lower()
+    figures = dash.json()
+    assert figures["score"]["value"] is None and figures["attention"] == []
+    assert all(c == {"now": 0, "before": 0} for c in figures["counts"].values())
+    assert all(sum(levels.values()) == 0 for levels in figures["open"].values())
+    own = client.get("/api/v1/dashboard/summary", headers=two_orgs["a"]).json()
+    assert own["score"]["value"] == 42 and {g["kind"] for g in own["attention"]} == {
+        "critical_vulnerabilities", "serious_alerts"}
 
     summary = client.get("/api/v1/reports/summary", headers=b).json()
     assert summary["total_scans"] == 0 and summary["total_alerts"] == 0 and summary["total_incidents"] == 0
@@ -239,12 +256,12 @@ def test_ai_context_contains_only_own_tenant_data(two_orgs):
         bob = db.query(User).filter(User.email == "bob@b-corp.com").first()
         ctx_b = resolve_tenant(db, bob, None)
         ctx = gather_user_security_context(db, ctx_b)
-        assert ctx.get("latest_scan_score") is None
-        assert ctx["active_siem_alerts"] == 0 and ctx["malicious_threat_lookups"] == 0
+        assert ctx["score"] is None and ctx["critical_vulnerabilities"] == 0 and ctx["open_incidents"] == 0
+        assert ctx["open_siem_alerts"] == 0 and ctx["malicious_threat_lookups"] == 0
 
         alice = db.query(User).filter(User.email == "alice@a-corp.com").first()
         ctx_a = gather_user_security_context(db, resolve_tenant(db, alice, None))
-        assert ctx_a["latest_scan_score"] == 42 and ctx_a["active_siem_alerts"] == 1
+        assert ctx_a["score"] == 42 and ctx_a["open_siem_alerts"] == 1
     finally:
         db.close()
 

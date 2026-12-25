@@ -39,8 +39,17 @@ The same auth routes are also mounted at `/api/auth/*` for backward compatibilit
 
 | Method | Path | Access | Notes |
 |---|---|---|---|
-| GET | `/dashboard/summary` | auth | Per-user scan metrics. |
-| GET | `/analytics/summary?days=1..90` | analyst+ | Platform-wide trends and distributions. |
+| GET | `/dashboard/summary?range=24h\|7d\|30d\|90d` | `dashboard:read` | Figures of the current organization (default `7d`). |
+| GET | `/analytics/summary?days=1..90` | `analytics:read` | What happened in that number of days (whole UTC days). |
+
+Phase 5.4. Dashboard, analytics, reports and the AI assistant count with the same code (`services/security_metrics.py`):
+
+- **`null` means "your role may not see this"**, never zero. A section is only filled for roles that may read its module.
+- Alerts are the organization's own SIEM alerts. Demo alerts never count.
+- Vulnerabilities count once, however many scans saw them. "Open" is `open` or `in_progress`.
+- The score is the average of the latest completed scan of each **active asset**; `null` when there is none. Scans from before assets existed do not count. `change` compares only sites that already had a result at the start of the period.
+- Dashboard periods are rolling (7 days = the last 168 hours) and `before` is the same length of time just before. Analytics uses whole UTC days, so its totals can differ slightly.
+- `attention` does not depend on the period: critical or actively exploited vulnerabilities, open critical and high alerts, overdue incidents, requests **this person** may approve, and offline devices. Each group has the full `count` and at most three records.
 
 ## Website scanner
 
