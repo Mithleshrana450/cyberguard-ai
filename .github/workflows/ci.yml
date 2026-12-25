@@ -67,9 +67,11 @@ jobs:
       - run: npm ci
       - name: Type check and production build
         run: npm run build
-      - name: Dependency vulnerability audit
+      - name: Dependency vulnerability audit (packages in the built site)
+        run: npm audit --omit=dev --audit-level=high
+      - name: Dependency vulnerability audit (development tools)
         run: npm audit --audit-level=high
-        continue-on-error: true  # report-only for now
+        continue-on-error: true  # report-only: these are not in the built site
 
   agent:
     runs-on: ubuntu-latest
