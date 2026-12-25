@@ -19,7 +19,7 @@ import uuid
 from datetime import datetime, timedelta, timezone
 
 from fastapi import HTTPException, status
-from sqlalchemy import func, or_
+from sqlalchemy import case, func, or_
 from sqlalchemy.orm import Session
 
 from app.core.tenancy import TenantContext, get_owned_or_404
@@ -235,8 +235,6 @@ def list_vulns(db: Session, ctx: TenantContext, *, status_: str | None = None, s
 
 
 def _severity_order():
-    from sqlalchemy import case
-
     return case(
         {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4},
         value=Vulnerability.severity, else_=5,
@@ -278,7 +276,7 @@ def summary(db: Session, ctx: TenantContext) -> dict:
 def events(db: Session, ctx: TenantContext, vuln_id, limit: int = 200) -> list[dict]:
     vuln = get(db, ctx, vuln_id)
     rows = (
-        db.query(VulnerabilityEvent, User.email)
+        db.query(VulnerabilityEvent, case((User.deleted_at.is_not(None), User.full_name), else_=User.email))
         .outerjoin(User, User.id == VulnerabilityEvent.actor_user_id)
         .filter(VulnerabilityEvent.vulnerability_id == vuln.id, VulnerabilityEvent.organization_id == ctx.org_id)
         .order_by(VulnerabilityEvent.created_at.desc())

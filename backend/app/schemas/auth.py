@@ -103,6 +103,29 @@ class BackupCodes(BaseModel):
     backup_codes: list[str]
 
 
+class OrganizationName(BaseModel):
+    id: uuid.UUID
+    name: str
+
+    model_config = {"from_attributes": True}
+
+
+class AccountDeletionPreview(BaseModel):
+    organizations_deleted: list[OrganizationName]
+    organizations_left: list[OrganizationName]
+    organizations_blocking: list[OrganizationName]
+    forensic_cases_deleted: int
+    last_platform_admin: bool
+    two_factor: bool
+
+
+class AccountDeletion(BaseModel):
+    password: str = _Password
+    code: str = Field(default="", max_length=20)
+    # The organizations the person was told will be deleted. Anything else stops the deletion.
+    organizations_deleted: list[uuid.UUID] = Field(max_length=100)
+
+
 class VerifyEmailRequest(BaseModel):
     email: EmailStr
     code: str = Field(min_length=6, max_length=6, pattern=r"^\d{6}$")

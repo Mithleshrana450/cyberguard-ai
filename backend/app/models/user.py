@@ -16,7 +16,9 @@ Design decisions worth understanding:
    AND enforce at the database layer.
 
 3. is_active flag instead of deleting rows.
-   We never hard-delete user accounts. Disabling via is_active=False keeps
+   We never delete the row itself. When people delete their account, it is
+   emptied and marked with deleted_at (app/services/account_deletion.py).
+   Disabling via is_active=False keeps
    an audit trail (which the Admin Panel and audit logging modules will
    depend on later) - you can't investigate an incident involving a user
    who no longer exists in the database.
@@ -63,3 +65,4 @@ class User(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=lambda: datetime.now(timezone.utc)
     )
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

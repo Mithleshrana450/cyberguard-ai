@@ -71,7 +71,7 @@ const Privacy = () => (
                 'Log events and network records: 7, 30 or 90 days, depending on the organization’s plan.',
                 'Notifications: 30 days after you read them, at most 90 days unread.',
                 'Background job records: 30 days after they finish.',
-                'Everything else, including accounts, sign-in records and the activity log: until it is deleted or no longer needed. There is no fixed automatic limit for these yet.',
+                'Everything else, including accounts, sign-in records and the activity log: until you delete your account, someone deletes the entry, or it is no longer needed. There is no fixed automatic limit for these yet.',
             ]} />
             <p>Deleted data can remain in database backups for a limited time.</p>
         </Section>
@@ -82,7 +82,7 @@ const Privacy = () => (
             <p>We use encrypted connections, hashed passwords, optional two-factor sign-in, access checks for every organization and activity logs. No online service is completely secure. If a breach affects your personal data, we will tell you and the authorities where the law requires it.</p>
         </Section>
         <Section title="8. Your rights">
-            <p>Depending on where you live, you can ask for a copy of your data, a correction, deletion or a limit on its use, and you can complain to your data protection authority. You cannot delete your account yourself in the app yet: contact <Contact /> from the email address of your account. We may keep records that the law or an ongoing security investigation requires.</p>
+            <p>Depending on where you live, you can ask for a copy of your data, a correction, deletion or a limit on its use, and you can complain to your data protection authority. You can delete your account yourself under Settings. Your name, email address, sign-in records, AI chats and notifications are then deleted, and so is every organization in which you are the only member. In organizations with other members, your work stays and shows “Deleted user”; custody logs of forensic cases keep your name and email address as proof of who handled the evidence, and free text that people typed is not changed. Copies can remain in database backups for a limited time. For everything else, contact <Contact /> from the email address of your account. We may keep records that the law or an ongoing security investigation requires.</p>
         </Section>
         <Section title="9. Children and changes">
             <p>The service is meant for organizations and is not for people under 18. If we change this policy in an important way, we will update the date above and tell account holders in the app or by email.</p>

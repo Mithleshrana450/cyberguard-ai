@@ -133,6 +133,13 @@ def _check_password(redis_client, user: User, password: str) -> None:
     redis_client.delete(key)
 
 
+def confirm_identity(db: Session, redis_client, user: User, password: str, code: str) -> None:
+    """Before something that cannot be undone: the password, and a code when two-factor sign-in is on."""
+    _check_password(redis_client, user, password)
+    if is_enabled(db, user.id):
+        _check_code(db, redis_client, user, code)
+
+
 # --------------------------------------------------------------------------
 # sign-in
 # --------------------------------------------------------------------------
@@ -273,7 +280,7 @@ def disable(db: Session, redis_client, user: User, password: str, code: str) -> 
 def reset_by_admin(db: Session, actor: User, target_id) -> User:
     """For someone who lost the phone and the backup codes. Not for yourself: that needs a code."""
     target = db.get(User, target_id)
-    if target is None:
+    if target is None or target.deleted_at is not None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "User not found.")
     if target.id == actor.id:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Turn off your own two-factor sign-in under Settings.")
@@ -286,11 +293,11 @@ def reset_by_admin(db: Session, actor: User, target_id) -> User:
     return target
 
 
-def tell_owner(address: str, what: str) -> None:
+def tell_owner(address: str, what: str, advice: str | None = None) -> None:
     """Run after the answer. A failed email must not undo the change."""
     if not email_service.is_email_configured():
         return
     try:
-        email_service.send_security_email(address, what)
+        email_service.send_security_email(address, what, advice)
     except Exception as exc:  # noqa: BLE001
-        logger.warning("Two-factor email failed: %s", getattr(exc, "detail", None) or type(exc).__name__)
+        logger.warning("Account email failed: %s", getattr(exc, "detail", None) or type(exc).__name__)

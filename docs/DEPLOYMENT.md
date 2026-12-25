@@ -194,3 +194,21 @@ Migration `w8d4f1b7c5e3` adds two tables; take a Neon snapshot first. No new var
   UPDATE alembic_version SET version_num = 'v7c3e9a6b4d2';
   COMMIT;
   ```
+
+## Account deletion
+
+Migration `x9e5a2c8d6f4` adds `users.deleted_at` and changes the database function that protects the custody log and case notes; take a Neon snapshot first. No new variables.
+
+- **It cannot be undone in the app.** The only way back is a Neon snapshot or restore, for the whole database. Old snapshots still contain deleted people: delete snapshots you no longer need.
+- **The custody log stays append-only.** The only exception is deleting a whole organization, named inside that transaction. The number of forensic cases deleted is written to the platform audit log.
+- **New tables:** a table with `organization_id`, or with a foreign key to such a table, is included automatically. A new table with personal data must be added to `backend/app/services/account_deletion.py`.
+- **Rollback of the backend:** run this in the Neon SQL editor, then redeploy the previous commit. Deleted accounts stay deleted.
+
+  ```sql
+  BEGIN;
+  CREATE OR REPLACE FUNCTION forensic_append_only() RETURNS trigger LANGUAGE plpgsql AS $$
+  BEGIN RAISE EXCEPTION '% is append-only', TG_TABLE_NAME; END $$;
+  ALTER TABLE users DROP COLUMN deleted_at;
+  UPDATE alembic_version SET version_num = 'w8d4f1b7c5e3';
+  COMMIT;
+  ```

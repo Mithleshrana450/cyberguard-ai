@@ -158,6 +158,8 @@ def _get_member_or_404(db: Session, ctx: TenantContext, member_id) -> Organizati
 
 
 def _active_owner_count(db: Session, org_id) -> int:
+    # Held until commit, so two owners cannot both leave at the same moment.
+    db.query(Organization.id).filter(Organization.id == org_id).with_for_update().one()
     return (
         db.query(func.count(OrganizationMember.id))
         .filter(
@@ -483,5 +485,5 @@ def members_with(db: Session, org_id, permission: str):
 
 def people(db: Session, ids) -> dict:
     """{user id: {user_id, name, email}} for the ids that are not None."""
-    return {u.id: {"user_id": u.id, "name": u.full_name, "email": u.email}
+    return {u.id: {"user_id": u.id, "name": u.full_name, "email": "account deleted" if u.deleted_at else u.email}
             for u in db.query(User).filter(User.id.in_({i for i in ids if i is not None}))}

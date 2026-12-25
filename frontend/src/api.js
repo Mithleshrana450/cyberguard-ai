@@ -228,6 +228,16 @@ export const beginTwoFactor = (password) => twoFactor('setup', { password });
 export const enableTwoFactor = (code) => twoFactor('enable', { code });
 export const newBackupCodes = (password, code) => twoFactor('backup-codes', { password, code });
 export const disableTwoFactor = (password, code) => twoFactor('disable', { password, code });
+export const getAccountDeletion = () => apiRequest('/api/v1/auth/account/deletion');
+/** Ends the session on success. `organizationIds`: the organizations the person was told will be deleted. */
+export async function deleteAccount(password, code, organizationIds) {
+    await apiRequest('/api/v1/auth/account/delete', {
+        method: 'POST',
+        credentials: 'include',
+        body: JSON.stringify({ password, code, organizations_deleted: organizationIds }),
+    });
+    clearAuthTokens();
+}
 export const resetUserTwoFactor = (userId) => apiRequest(`/api/v1/admin/users/${userId}/two-factor/reset`, { method: 'POST' });
 
 export async function registerUser(fullName, email, password, turnstileToken = '', organizationName = '') {
