@@ -184,6 +184,7 @@ Not built (yet): syslog relay (needs a public TCP/UDP host), table partitioning 
 
 **Phase 5** is split into parts, one pull request each:
 - **5.1 ✅** on branch `phase5/notifications`: notifications in the app and by email (migration `v7c3e9a6b4d2`; take a Neon snapshot first).
+- **Two-factor sign-in** on branch `feat/two-factor`: authenticator app, backup codes, reset by a platform admin (migration `w8d4f1b7c5e3`; take a Neon snapshot first). Next: people can delete their own account.
 - **5.2** Slack, Teams and signed webhooks.
 - **5.3** AI assistant: answers based on records with sources, structured output, audit log.
 - **5.4** Dashboard from real aggregates with time ranges.

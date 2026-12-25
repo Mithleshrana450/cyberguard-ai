@@ -207,9 +207,28 @@ export async function loginUser(email, password, turnstileToken = '') {
             ...(turnstileToken ? { turnstile_token: turnstileToken } : {}),
         }),
     });
+    if (tokens.two_factor_required) return { ticket: tokens.ticket };
     setSession(tokens);
+    return { user: await fetchCurrentUser() };
+}
+
+/** Second step of a sign-in: a code from the authenticator app, or a backup code. */
+export async function finishTwoFactorLogin(ticket, code) {
+    setSession(await apiRequest('/api/v1/auth/login/two-factor', { method: 'POST', body: JSON.stringify({ ticket, code }) }));
     return fetchCurrentUser();
 }
+
+const twoFactor = (path, body) => apiRequest(`/api/v1/auth/two-factor/${path}`, {
+    method: 'POST',
+    credentials: 'include', // the server keeps this device signed in when it signs out the others
+    body: JSON.stringify(body),
+});
+export const getTwoFactor = () => apiRequest('/api/v1/auth/two-factor');
+export const beginTwoFactor = (password) => twoFactor('setup', { password });
+export const enableTwoFactor = (code) => twoFactor('enable', { code });
+export const newBackupCodes = (password, code) => twoFactor('backup-codes', { password, code });
+export const disableTwoFactor = (password, code) => twoFactor('disable', { password, code });
+export const resetUserTwoFactor = (userId) => apiRequest(`/api/v1/admin/users/${userId}/two-factor/reset`, { method: 'POST' });
 
 export async function registerUser(fullName, email, password, turnstileToken = '', organizationName = '') {
     return apiRequest('/api/v1/auth/register', {

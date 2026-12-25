@@ -12,6 +12,7 @@ class AdminUserResponse(BaseModel):
     full_name: str
     role: UserRole
     is_active: bool
+    two_factor: bool = False
     created_at: datetime
 
     model_config = {"from_attributes": True}

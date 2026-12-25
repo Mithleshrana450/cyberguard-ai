@@ -58,6 +58,51 @@ class TokenResponse(BaseModel):
     csrf_token: str
 
 
+class TwoFactorNeeded(BaseModel):
+    """The password was right, but there is no session yet: send the ticket with a code."""
+
+    two_factor_required: bool = True
+    ticket: str
+
+
+_Code = Field(min_length=6, max_length=20)
+_Password = Field(min_length=1, max_length=128)
+
+
+class TwoFactorSignIn(BaseModel):
+    ticket: str = Field(min_length=1, max_length=1000)
+    code: str = _Code
+
+
+class TwoFactorBegin(BaseModel):
+    password: str = _Password
+
+
+class TwoFactorConfirm(BaseModel):
+    code: str = _Code
+
+
+class TwoFactorChange(BaseModel):
+    password: str = _Password
+    code: str = _Code
+
+
+class TwoFactorStatus(BaseModel):
+    enabled: bool
+    enabled_at: datetime | None
+    backup_codes_left: int
+
+
+class TwoFactorSetup(BaseModel):
+    secret: str
+    uri: str
+    qr: list[str]  # rows of "0" and "1"
+
+
+class BackupCodes(BaseModel):
+    backup_codes: list[str]
+
+
 class VerifyEmailRequest(BaseModel):
     email: EmailStr
     code: str = Field(min_length=6, max_length=6, pattern=r"^\d{6}$")

@@ -326,6 +326,14 @@ def send_notification_email(to_email: str, subject: str, organization: str, line
     _send(to_email, f"{settings.APP_NAME}: {subject}", plain, body)
 
 
+def send_security_email(to_email: str, what: str) -> None:
+    """A change to someone's own account. `what` is a fixed text. Raises when the email cannot be sent."""
+    advice = ("If this was not you, reset your password with \"Forgot password\" on the sign-in page and contact "
+              "the site's administrator.")
+    _send(to_email, f"{settings.APP_NAME}: {what}", f"{what}\n\n{advice}\n",
+          f"<p><strong>{html.escape(what)}</strong></p><p>{html.escape(advice)}</p>")
+
+
 def send_invitation_email(to_email: str, org_name: str, inviter_name: str, role: str, invite_url: str) -> bool:
     """Send an organization invitation. Returns False (never raises) when email
     is not configured, so the inviter can share the link manually instead."""

@@ -177,3 +177,12 @@ Neon provides point-in-time restore on paid plans (check the retention for your 
 The pages are at `/privacy` and `/terms` and can be read without signing in. In Vercel, set `VITE_LEGAL_OPERATOR` (your name or company), `VITE_LEGAL_EMAIL` (contact address for privacy requests) and `VITE_LEGAL_COUNTRY` (whose law applies), then redeploy. They are public. Without `VITE_LEGAL_EMAIL`, the default address in `LegalPage.jsx` is shown.
 
 The texts describe what the code does. Update `frontend/src/components/legal/LegalPage.jsx` when a feature stores new data, a retention time changes or a new outside service is added, and have a lawyer check them before you take customers.
+
+## Two-factor sign-in
+
+Migration `w8d4f1b7c5e3` adds two tables; take a Neon snapshot first. No new variables. Turning it on is up to each person, under Settings.
+
+- **Do not change `SECRET_KEY` without need.** The authenticator secrets are encrypted with a key derived from it. After a change, people who use two-factor sign-in need a backup code, or an administrator must reset it for them.
+- **Lost phone and no backup codes:** a platform admin can use Platform Admin → Users → "Reset two-factor". Make sure the request really comes from that person. The reset is in the audit log and the person gets an email.
+- **The only admin is locked out:** in the Neon SQL editor, run `DELETE FROM two_factor WHERE user_id = (SELECT id FROM users WHERE email = '...');`.
+- **Rollback:** the previous code ignores the new tables, so everyone signs in with only the password until the new code is back.
