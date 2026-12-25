@@ -70,6 +70,7 @@ import AdminPlansPanel from './components/org/AdminPlansPanel';
 import NotificationBell from './components/notifications/NotificationBell';
 import DeleteAccount from './components/account/DeleteAccount';
 import TwoFactorSettings from './components/account/TwoFactorSettings';
+import AlertChannels from './components/notifications/AlertChannels';
 import NotificationSettings from './components/notifications/NotificationSettings';
 import { LegalLinks } from './components/legal/LegalPage';
 
@@ -80,7 +81,7 @@ const INVITE_KEY = 'cyberguard_pending_invite';
 // Links in notification emails look like https://app/?open=incidents:<id>&org=<id>.
 // They are kept until the person has signed in. Access is checked by the backend.
 const OPEN_KEY = 'cyberguard_pending_open';
-const OPEN_PAGES = ['siem', 'incidents', 'endpoints', 'scanner'];
+const OPEN_PAGES = ['siem', 'incidents', 'endpoints', 'scanner', 'settings'];
 function takePendingOpen() {
     try {
         const { open, org } = JSON.parse(sessionStorage.getItem(OPEN_KEY)) || {};
@@ -2741,6 +2742,7 @@ export default function App() {
 
                             <TwoFactorSettings showToast={showToast} />
                             {orgCtx && <NotificationSettings key={orgCtx.organization.id} canManageOrg={can('org:manage')} showToast={showToast} />}
+                            {orgCtx && can('org:manage') && <AlertChannels key={`channels-${orgCtx.organization.id}`} showToast={showToast} />}
 
                             <DeleteAccount onDeleted={() => { setSignInNotice('Your account was deleted and you are signed out.'); setCurrentUser(null); window.scrollTo(0, 0); }} />
 

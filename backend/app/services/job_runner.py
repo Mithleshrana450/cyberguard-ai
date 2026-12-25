@@ -151,7 +151,7 @@ def _after_job(db: Session, job: Job) -> None:
 
 def notify_schedule_failed(db: Session, schedule: ScanSchedule) -> None:
     """Tell the person who made the schedule, or the owners and admins when that person cannot run scans any more."""
-    from app.services import notifications
+    from app.services import alert_channels, notifications
 
     org_id = schedule.organization_id
     people = notifications.eligible(db, org_id, "scan_failed", only=[schedule.created_by]) or notifications.eligible(
@@ -159,6 +159,8 @@ def notify_schedule_failed(db: Session, schedule: ScanSchedule) -> None:
     notifications.notify(db, org_id, people, "scan_failed", f"Scheduled scan failed: {schedule.target_url}",
                          "A scheduled scan failed", group=str(schedule.id), target_id=schedule.id,
                          many="Scheduled scan failed {n} times")
+    alert_channels.post(db, org_id, "scan_failed", "A scheduled scan failed", group=str(schedule.id),
+                        target_id=schedule.id)
 
 
 # --------------------------------------------------------------------------

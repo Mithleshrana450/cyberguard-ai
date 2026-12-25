@@ -363,12 +363,42 @@ Phase 5.1. Everyone sees only their own notifications, in the current organizati
 | `approval_result` | The person who asked. |
 | `device_offline` | Roles with `endpoints:manage`. |
 | `scan_failed` | The person who made the schedule; if they can no longer scan, owners and admins. |
+| `channel_problem` | Owners and admins, when an alert channel stops working. |
 
 - The lowest severity for SIEM alerts is `notify_min_severity` in `PATCH /organizations/current` (`org:manage`): `low`, `medium`, `high` (default) or `critical`.
 - Repeats of the same unread thing within 24 hours are counted on one row. Demo data never notifies.
 - **Email:** sent about 20 seconds after the event, so things that happen together arrive as one message. At most 10 an hour per person; the rest wait. Emails contain fixed texts and a link: no addresses, user names or incident titles. The organization's name is included.
 - A failed email is tried 5 times over about 9 hours, then shown as `failed`. `email_status`: `none`, `pending`, `sent`, `failed`, `skipped` (already read, turned off or no longer allowed).
 - Read notifications are deleted after 30 days, unread ones after 90.
+
+## Alert channels (Slack, Microsoft Teams, webhooks)
+
+Phase 5.2. Channels belong to the organization. All routes need `org:manage` (owners and admins); changes are in the audit log.
+
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/alert-channels` | `{items, kinds, max_channels}`. Shows only the host of the link, the last error and the latest 5 messages. |
+| POST | `/alert-channels` | `{type: slack, teams or webhook, name, url, kinds}`. For webhooks the answer contains `secret`, only this once. At most 10 per organization. |
+| PATCH | `/alert-channels/{id}` | `{name, url, kinds, enabled}`, each optional. |
+| DELETE | `/alert-channels/{id}` | Also deletes its message history. |
+| POST | `/alert-channels/{id}/secret` | A new signing secret; the old one stops working at once. |
+| POST | `/alert-channels/{id}/test` | `{sent, detail}`. 10 per 10 minutes. |
+
+- **Kinds:** `siem_alert` (from the organization's `notify_min_severity`), `incident_overdue`, `approval_needed`, `device_offline`, `scan_failed`. Assignments and decisions are for one person and stay out.
+- **Content:** fixed texts and a link, like the emails: no addresses, user names or incident titles. Slack and Teams messages include the organization's name. The name of a detection rule is included.
+- **Links:** Slack only on `hooks.slack.com` (or `hooks.slack-gov.com`), Teams only Workflows links on Microsoft's hosts, webhooks any public `https` address. Redirects are not followed.
+- **Timing:** about 20 seconds after the event. Slack and Teams get one combined message, at most 20 an hour; webhooks get one request per event, at most 120 an hour. The rest wait.
+- **Failures:** 5 attempts over about 9 hours, then `failed` and a notification to owners and admins. If the other side says the link is gone (410, or Slack's `no_service` and similar), the channel is turned off at once.
+- Message history is deleted after 30 days.
+
+**Webhook requests** follow [Standard Webhooks](https://www.standardwebhooks.com/):
+
+```json
+{"type": "cyberguard.siem_alert", "timestamp": "2026-12-25T07:09:55+00:00",
+ "data": {"organization_id": "...", "severity": "high", "count": 1, "text": "High SIEM alert: Brute-force login attempts", "url": "https://..."}}
+```
+
+`webhook-signature` is `v1,` + base64(HMAC-SHA256(key, `{webhook-id}.{webhook-timestamp}.{body}`)), where the key is the base64 part of the secret after `whsec_`. Receivers should check it over the raw body, refuse old timestamps (more than 5 minutes) and ignore a `webhook-id` they already handled: a request may be repeated. Answer with any 2xx within 5 seconds.
 
 ## Reports
 

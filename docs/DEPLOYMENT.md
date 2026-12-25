@@ -48,6 +48,12 @@ alembic upgrade head       # applies h2a7c1e9d4b3 (idempotent column adds)
 - **Everyone is signed out once**, because old tokens in localStorage are discarded. Users sign in again.
 - Local development: `npm run dev` proxies `/api` to the backend. It uses `VITE_PROXY_TARGET`, or else your existing `VITE_API_URL`, or else `http://127.0.0.1:8000`. Open the app at `http://localhost:5173`.
 
+**Phase 5.2 migration `y1f6b3d9e7a5` (Slack, Teams and webhooks):**
+- Creates `alert_channels` and `alert_deliveries`; nothing existing changes. Take a Neon snapshot first. Downgrading deletes the channels and their history.
+- No new environment variables or dependencies. Nothing is sent until an owner or admin adds a channel under **Settings**.
+- Links and signing secrets are encrypted with a key derived from `SECRET_KEY`. If `SECRET_KEY` changes, channels turn themselves off and must be added again.
+- Retries and messages over the hourly limit depend on the maintenance tick, as in 5.1.
+
 **Phase 5.1 migration `v7c3e9a6b4d2` (notifications):**
 - Creates `notifications` and `notification_settings`; adds `organizations.notify_min_severity` ("high") and `incidents.overdue_notified_for`. Take a Neon snapshot first.
 - No new environment variables. Emails use the existing sender (`BREVO_API_KEY`, `RESEND_API_KEY` or `SMTP_*`, with `SMTP_SENDER`). The link in them uses `FRONTEND_URL`, which must be the public website address.

@@ -402,7 +402,7 @@ def overview(db: Session, ctx: TenantContext) -> dict:
 
 def check_offline(db: Session) -> int:
     """Raise one 'Endpoint stopped reporting' SIEM alert per offline period per device."""
-    from app.services import notifications
+    from app.services import alert_channels, notifications
     from app.services.siem_pipeline import enabled_rules
     from app.services.siem_rules import RULES_BY_ID
 
@@ -440,5 +440,7 @@ def check_offline(db: Session) -> int:
             db, org, notifications.eligible(db, org, "device_offline"), "device_offline",
             f"Device stopped reporting: {devices[0][1]}", "A device stopped reporting", group="offline",
             target_id=devices[0][0], severity=rule["severity"], n=len(devices), many="{n} devices stopped reporting")
+        alert_channels.post(db, org, "device_offline", "A device stopped reporting", group="offline",
+                            target_id=devices[0][0], severity=rule["severity"], n=len(devices))
     db.commit()
     return raised

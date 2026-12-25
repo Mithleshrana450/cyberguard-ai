@@ -25,13 +25,12 @@ from urllib.parse import quote
 
 import jwt
 from cryptography.fernet import Fernet, InvalidToken
-from cryptography.hazmat.primitives.hashes import SHA256
-from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 from fastapi import HTTPException, status
 from reportlab.graphics.barcode.qrencoder import QRCode, QRErrorCorrectLevel
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
+from app.core.secret_box import secret_box
 from app.core.security import decode_token, verify_password
 from app.models.refresh_token import RefreshToken
 from app.models.two_factor import BackupCode, TwoFactor
@@ -58,9 +57,7 @@ def _now() -> datetime:
 # --------------------------------------------------------------------------
 
 def _fernet() -> Fernet:
-    key = HKDF(algorithm=SHA256(), length=32, salt=None, info=b"cyberguard two-factor secret").derive(
-        settings.SECRET_KEY.encode())
-    return Fernet(base64.urlsafe_b64encode(key))
+    return secret_box("cyberguard two-factor secret")
 
 
 def code_at(secret: str, step: int) -> str:

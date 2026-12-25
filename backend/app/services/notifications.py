@@ -43,6 +43,7 @@ KINDS: dict[str, tuple[str, str, str]] = {
     "approval_result": (P.INCIDENTS_MANAGE, "incidents", "Decisions on my requests"),
     "device_offline": (P.ENDPOINTS_MANAGE, "endpoints", "Devices that stop reporting"),
     "scan_failed": (P.SCANS_RUN, "scanner", "Scheduled scans that fail"),
+    "channel_problem": (P.ORG_MANAGE, "settings", "Alert channels that stop working"),
 }
 SEVERITIES = ("info", "low", "medium", "high", "critical")
 GROUP_FOR = timedelta(hours=24)
@@ -147,6 +148,8 @@ def _notify_alerts(db: Session) -> None:
     by_org: dict = defaultdict(list)
     for item in raised:
         by_org[item[0].organization_id].append(item)
+    from app.services import alert_channels
+
     for org_id, items in by_org.items():
         minimum = _rank(db.query(Organization.notify_min_severity).filter(Organization.id == org_id).scalar())
         groups: dict = defaultdict(list)
@@ -158,9 +161,12 @@ def _notify_alerts(db: Session) -> None:
         people = eligible(db, org_id, "siem_alert")
         db.flush()  # gives new alerts their ids
         for (rule_id, name, severity), alerts in groups.items():
-            notify(db, org_id, people, "siem_alert", alerts[0].title if len(alerts) == 1 else "",
-                   f"{severity.capitalize()} SIEM alert: {name}", group=f"{rule_id}:{severity}",
-                   target_id=alerts[0].id, severity=severity, n=len(alerts), many=name + ": {n} alerts")
+            text = f"{severity.capitalize()} SIEM alert: {name}"
+            notify(db, org_id, people, "siem_alert", alerts[0].title if len(alerts) == 1 else "", text,
+                   group=f"{rule_id}:{severity}", target_id=alerts[0].id, severity=severity, n=len(alerts),
+                   many=name + ": {n} alerts")
+            alert_channels.post(db, org_id, "siem_alert", text, group=f"{rule_id}:{severity}",
+                                target_id=alerts[0].id, severity=severity, n=len(alerts))
 
 
 @event.listens_for(Session, "after_rollback")
@@ -251,7 +257,7 @@ _timer_lock = threading.Lock()
 
 
 def kick() -> None:
-    """Send waiting emails shortly, on another thread. Extra calls while one is planned do nothing."""
+    """Send waiting emails and channel messages shortly, on another thread. Extra calls while one is planned do nothing."""
     global _timer
     if settings.JOBS_INLINE:  # tests call deliver_due themselves
         return
@@ -264,17 +270,18 @@ def kick() -> None:
 
 def _work() -> None:
     global _timer
-    from app.services import job_runner
+    from app.services import alert_channels, job_runner
 
     with _timer_lock:
         _timer = None
-    db = job_runner.session_factory()
-    try:
-        deliver_due(db)
-    except Exception:  # noqa: BLE001 - a thread must not die silently; the rows stay and are tried again
-        logger.exception("Sending notification emails failed")
-    finally:
-        db.close()
+    for deliver in (deliver_due, alert_channels.deliver_due):
+        db = job_runner.session_factory()
+        try:
+            deliver(db)
+        except Exception:  # noqa: BLE001 - a thread must not die silently; the rows stay and are tried again
+            logger.exception("Sending notifications failed")
+        finally:
+            db.close()
 
 
 def _link(org_id, rows: list[Notification]) -> str:

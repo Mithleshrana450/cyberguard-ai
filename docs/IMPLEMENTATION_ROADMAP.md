@@ -183,10 +183,10 @@ Not built (yet): syslog relay (needs a public TCP/UDP host), table partitioning 
 **Phase 4.9b ✅** live (PR #15): response actions that run only after approval, with a two-person rule.
 
 **Phase 5** is split into parts, one pull request each:
-- **5.1 ✅** on branch `phase5/notifications`: notifications in the app and by email (migration `v7c3e9a6b4d2`; take a Neon snapshot first).
+- **5.1 ✅** live (PR #16): notifications in the app and by email (migration `v7c3e9a6b4d2`).
 - **Two-factor sign-in ✅** live (PR #21): authenticator app, backup codes, reset by a platform admin (migration `w8d4f1b7c5e3`; take a Neon snapshot first).
-- **Account deletion** on branch `feat/delete-account` (migration `x9e5a2c8d6f4`; take a Neon snapshot first).
-- **5.2** Slack, Teams and signed webhooks.
+- **Account deletion ✅** live (PR #22) (migration `x9e5a2c8d6f4`).
+- **5.2 ✅** on branch `phase5/chat-channels`: Slack, Teams and signed webhooks (migration `y1f6b3d9e7a5`; take a Neon snapshot first). Tested against a local stand-in; not yet with a real Slack or Teams workspace.
 - **5.3** AI assistant: answers based on records with sources, structured output, audit log.
 - **5.4** Dashboard from real aggregates with time ranges.
 - **5.5** Reports.
@@ -194,9 +194,11 @@ Not built (yet): syslog relay (needs a public TCP/UDP host), table partitioning 
 
 **Phase 4.8b** (original evidence files in a private S3-compatible bucket) waits for the owner's bucket and keys.
 
-**Not in 5.1:** live push to the browser (the count is checked every minute), chat messages (5.2), and notices about new incident reports nobody is assigned to.
+**Not in 5.2:** answering or approving from Slack or Teams, one channel per severity or department, and SMS.
 
-**Not in 4.9b:** blocking on firewalls, isolating devices and resetting passwords are recorded as manual work, not carried out. Email notifications came in 5.1; chat is 5.2.
+**Not in 5.1:** live push to the browser (the count is checked every minute), and notices about new incident reports nobody is assigned to.
+
+**Not in 4.9b:** blocking on firewalls, isolating devices and resetting passwords are recorded as manual work, not carried out. Email notifications came in 5.1, chat in 5.2.
 
 **Not in 4.8a:** storage of the original files, recording the log's last hash with an outside party, and metadata extraction beyond images.
 
