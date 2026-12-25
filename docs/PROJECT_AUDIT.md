@@ -14,8 +14,8 @@ This audit records what the code *actually does*, not what the README claims. A 
 | Backend tests | `backend/tests` | 24 files, **198 tests, all passing** (run 2026-12-21, SQLite in-memory + fake Redis). |
 | Migrations | `backend/alembic/versions` | 11 linear revisions; head `g1b2c3d4e5f6`. |
 | **Active frontend** | `frontend/src/CyberGuardAI.jsx` + `frontend/src/api.js` | **One 2,970-line component** that holds auth, routing (a `activeNav` state switch), every module page and all state. |
-| Dead frontend code | `frontend/src/pages/*.tsx`, `components/layout/*`, `components/dashboard/*`, `components/scanner/*`, `context/AuthContext.tsx`, `components/ProtectedRoute.tsx`, `services/api.ts` | **Never imported.** `App.tsx` renders only `CyberGuardAI`. `react-router-dom` is installed but unused at runtime. This is a second, older version of the app (~3k LOC). |
-| Orphaned Next.js landing | `/app`, `/components`, `/eslint.config.mjs` (repo root) | No root `package.json`; nothing builds or deploys it. |
+| Dead frontend code (removed 25 December 2026) | `frontend/src/pages/*.tsx`, `components/layout/*`, `components/dashboard/*`, `components/scanner/*`, `context/AuthContext.tsx`, `components/ProtectedRoute.tsx`, `services/api.ts` | **Never imported.** `App.tsx` renders only `CyberGuardAI`. `react-router-dom` is installed but unused at runtime. This is a second, older version of the app (~3k LOC). |
+| Orphaned Next.js landing (removed 25 December 2026) | `/app`, `/components`, `/eslint.config.mjs` (repo root) | No root `package.json`; nothing builds or deploys it. |
 | Infra | `docker-compose.yml`, `backend/Dockerfile`, `frontend/Dockerfile`, `frontend/vercel.json` | Compose = Postgres + Redis + backend + Vite dev server. No worker service. No CI. |
 | Docs | `docs/architecture.md`, `docs/api/module*.md` | Per-module API notes. Accurate for the endpoints that exist. |
 

@@ -196,7 +196,7 @@ Render/Cloudflare terminate TLS, so `request.client.host` is the proxy. **Fix:**
 
 **Accepted or open:**
 - Pillow 13.0.0 has one published vulnerability without a fixed version (CVE-2026-137940). Upgrade when one appears. Pillow reads image details in Digital Forensics.
-- `react-router-dom` has published vulnerabilities, but only unused pages import it and it is not in the built site. The remaining `npm audit` findings are in development tools (Vitest and its parts).
+- `react-router-dom` had published vulnerabilities. Only unused old pages imported it; both were removed on 25 December 2026, and CI now stops a pull request on a high finding in a package of the built site. The remaining `npm audit` findings are in development tools (Vitest and its parts).
 - Members can delete their own account under Settings since PR #22.
 - Sign-in records and the audit log have no automatic time limit.
 - Alert channels (5.2) make the server send requests to addresses that owners and admins enter. Private addresses are refused when saving and at every connection, redirects are not followed, and a request ends after about 10 seconds. The links are stored encrypted, never shown again and never logged. The time limit starts once the connection is open; the name lookup before it depends on the operating system.
