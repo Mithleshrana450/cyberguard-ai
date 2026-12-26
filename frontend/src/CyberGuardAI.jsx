@@ -49,6 +49,7 @@ import {
     listDepartments,
 } from './api';
 import ErrorBoundary from './components/ErrorBoundary.jsx';
+import ShieldStage from './components/hero/ShieldStage.jsx';
 import { ThemeDropdown, AppearanceSettings } from './components/ThemeSwitcher';
 import OrgSwitcher from './components/org/OrgSwitcher';
 import TeamPage from './components/org/TeamPage';
@@ -308,7 +309,6 @@ function TurnstileWidget({ siteKey, resetTrigger, onToken }) {
 }
 
 function AuthView({ onLoginSuccess, notice = '' }) {
-    const canvasRef = useRef(null);
     const [mode, setMode] = useState('login'); // login | twofactor | register | verify | forgot | reset
     const [showPass, setShowPass] = useState(false);
     const [loading, setLoading] = useState(false);
@@ -348,70 +348,6 @@ function AuthView({ onLoginSuccess, notice = '' }) {
         setShowVerifyLink(false);
         resetCaptcha();
     };
-
-    useEffect(() => {
-        const canvas = canvasRef.current;
-        if (!canvas) return;
-        const ctx = canvas.getContext('2d');
-        let animId;
-        let width = (canvas.width = window.innerWidth);
-        let height = (canvas.height = window.innerHeight);
-
-        const nodes = Array.from({ length: 48 }, () => ({
-            x: Math.random() * width,
-            y: Math.random() * height,
-            vx: (Math.random() - 0.5) * 0.45,
-            vy: (Math.random() - 0.5) * 0.45,
-            r: Math.random() * 1.8 + 1,
-        }));
-
-        const handleResize = () => {
-            width = canvas.width = window.innerWidth;
-            height = canvas.height = window.innerHeight;
-        };
-        window.addEventListener('resize', handleResize);
-
-        const draw = () => {
-            ctx.clearRect(0, 0, width, height);
-            const accent = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#64FFDA';
-            for (let i = 0; i < nodes.length; i++) {
-                const n = nodes[i];
-                n.x += n.vx;
-                n.y += n.vy;
-                if (n.x < 0 || n.x > width) n.vx *= -1;
-                if (n.y < 0 || n.y > height) n.vy *= -1;
-
-                ctx.beginPath();
-                ctx.arc(n.x, n.y, n.r, 0, Math.PI * 2);
-                ctx.globalAlpha = 0.55;
-                ctx.fillStyle = accent;
-                ctx.fill();
-
-                for (let j = i + 1; j < nodes.length; j++) {
-                    const m = nodes[j];
-                    const dx = n.x - m.x;
-                    const dy = n.y - m.y;
-                    const dist = Math.sqrt(dx * dx + dy * dy);
-                    if (dist < 140) {
-                        ctx.beginPath();
-                        ctx.moveTo(n.x, n.y);
-                        ctx.lineTo(m.x, m.y);
-                        ctx.globalAlpha = 0.16 * (1 - dist / 140);
-                        ctx.strokeStyle = accent;
-                        ctx.lineWidth = 1;
-                        ctx.stroke();
-                    }
-                }
-            }
-            ctx.globalAlpha = 1;
-            animId = requestAnimationFrame(draw);
-        };
-        draw();
-        return () => {
-            cancelAnimationFrame(animId);
-            window.removeEventListener('resize', handleResize);
-        };
-    }, []);
 
     const handleSubmit = async (e) => {
         e.preventDefault();
@@ -617,7 +553,7 @@ function AuthView({ onLoginSuccess, notice = '' }) {
         {
             icon: Bot,
             title: 'AI Security Assistant',
-            desc: 'Instant triage & remediation powered by Groq',
+            desc: 'Answers from your own records, with sources',
         },
     ];
 
@@ -629,98 +565,40 @@ function AuthView({ onLoginSuccess, notice = '' }) {
     ];
 
     return (
-        <div className="relative min-h-screen w-full bg-[#060A12] text-slate-100 flex items-center justify-center px-4 py-16 sm:px-6 lg:px-10 lg:py-10 overflow-x-hidden">
-            <canvas ref={canvasRef} className="absolute inset-0 pointer-events-none" />
+        <div className="relative min-h-screen w-full bg-[#060A12] text-slate-100 px-4 pt-16 pb-12 sm:px-6 lg:px-10 overflow-x-hidden">
             <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_top,_var(--accent-soft),_transparent_55%)] pointer-events-none" />
             <div className="fixed sm:absolute top-4 right-4 z-30">
                 <ThemeDropdown />
             </div>
 
-            <div className="relative z-10 w-full max-w-6xl mx-auto flex flex-col lg:flex-row items-center lg:items-center justify-between gap-10 lg:gap-12">
-                {/* Left Side: Platform Specifications & Hero Showcase */}
-                <section className="order-2 lg:order-1 w-full lg:w-[55%] space-y-7">
-                    <div className="space-y-4">
+            <div className="relative z-10 w-full max-w-6xl mx-auto lg:min-h-[calc(100vh-7rem)] flex flex-col lg:flex-row items-center justify-between gap-8 lg:gap-12">
+                {/* Left side: headline and 3D shield (beside each other on phones, stacked on wide screens) */}
+                <section className="w-full lg:w-[55%] grid grid-cols-[minmax(0,1fr)_7rem] sm:grid-cols-[minmax(0,1fr)_11rem] lg:grid-cols-1 items-center gap-x-4 gap-y-4">
+                    <div className="space-y-3 lg:space-y-4">
                         <div className="inline-flex items-center gap-3">
                             <div
-                                className="w-10 h-10 rounded-xl flex items-center justify-center border"
-                                style={{
-                                    backgroundColor: 'var(--accent-soft)',
-                                    borderColor: 'var(--border-strong)',
-                                }}
+                                className="hidden lg:flex w-10 h-10 rounded-xl items-center justify-center border"
+                                style={{ backgroundColor: 'var(--accent-soft)', borderColor: 'var(--border-strong)' }}
                             >
                                 <Shield className="w-5 h-5" style={{ color: 'var(--accent)' }} />
                             </div>
                             <span className="text-sm font-semibold tracking-tight text-white">CyberGuard AI</span>
-                            <span
-                                className="hidden sm:inline-flex items-center px-2.5 py-0.5 rounded-full text-[10px] font-mono uppercase tracking-wider border"
-                                style={{
-                                    color: 'var(--accent)',
-                                    backgroundColor: 'var(--accent-soft)',
-                                    borderColor: 'var(--border-subtle)',
-                                }}
-                            >
-                                SOC Platform
-                            </span>
                         </div>
-
-                        <h1 className="text-3xl sm:text-4xl lg:text-[2.6rem] font-bold tracking-tight leading-[1.15] text-white">
-                            Real-Time Threat Intelligence for Modern Security Teams
+                        <h1 className="cg-display text-[1.7rem] sm:text-4xl lg:text-5xl font-bold tracking-tight leading-[1.12] text-white">
+                            Security, kept in the vault.
                         </h1>
                         <p className="text-sm sm:text-base text-slate-400 leading-relaxed max-w-xl">
-                            Unified SOC workspace combining vulnerability scanning, SIEM telemetry, forensics, and AI-assisted triage.
+                            Scan, detect, investigate and respond in one workspace.
                         </p>
                     </div>
-
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                        {platformSpecs.map(({ icon: Icon, title, desc }) => (
-                            <div
-                                key={title}
-                                className="group rounded-xl p-4 backdrop-blur-md transition-colors duration-200 border"
-                                style={{
-                                    backgroundColor: 'color-mix(in srgb, var(--bg-surface) 78%, transparent)',
-                                    borderColor: 'var(--border-subtle)',
-                                }}
-                            >
-                                <div className="flex items-start gap-3">
-                                    <div
-                                        className="w-9 h-9 rounded-lg flex items-center justify-center shrink-0 border transition-colors"
-                                        style={{
-                                            backgroundColor: 'var(--accent-soft)',
-                                            borderColor: 'var(--border-subtle)',
-                                        }}
-                                    >
-                                        <Icon className="w-4 h-4" style={{ color: 'var(--accent)' }} />
-                                    </div>
-                                    <div className="min-w-0">
-                                        <h3 className="text-sm font-semibold text-white leading-snug">{title}</h3>
-                                        <p className="text-xs text-slate-400 leading-relaxed mt-0.5">{desc}</p>
-                                    </div>
-                                </div>
-                            </div>
-                        ))}
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-2 pt-1">
-                        {trustBadges.map((badge) => (
-                            <span
-                                key={badge}
-                                className="inline-flex items-center px-3 py-1 rounded-full text-[11px] font-mono text-slate-300 border backdrop-blur-sm"
-                                style={{
-                                    backgroundColor: 'color-mix(in srgb, var(--bg-surface) 65%, transparent)',
-                                    borderColor: 'var(--border-subtle)',
-                                }}
-                            >
-                                {badge}
-                            </span>
-                        ))}
-                    </div>
+                    <ShieldStage className="w-full h-28 sm:h-44 lg:h-[clamp(300px,48vh,460px)]" />
                 </section>
 
-                {/* Right Side: Authentication Card */}
-                <div className="order-1 lg:order-2 w-full max-w-md lg:w-[45%] flex justify-center lg:justify-end">
+                {/* Right side: sign-in card */}
+                <div className="w-full max-w-md lg:w-[45%] flex justify-center lg:justify-end">
                     <div className="w-full max-w-md bg-[#0B1120]/90 backdrop-blur-xl border border-[#1E293B] rounded-2xl p-6 sm:p-8 shadow-2xl">
                         <div className="flex items-center gap-3 mb-6">
-                            <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-cyan-500/20 to-emerald-500/20 border border-cyan-500/30 flex items-center justify-center">
+                            <div className="w-10 h-10 rounded-xl bg-cyan-500/10 border border-cyan-500/30 flex items-center justify-center">
                                 <Shield className="w-5 h-5 text-cyan-400" />
                             </div>
                             <div>
@@ -921,6 +799,22 @@ function AuthView({ onLoginSuccess, notice = '' }) {
                     </div>
                 </div>
             </div>
+
+            <section aria-labelledby="modules-title" className="relative z-10 w-full max-w-6xl mx-auto mt-12 lg:mt-6 space-y-5">
+                <h2 id="modules-title" className="cg-display text-2xl font-semibold tracking-tight text-white">What is inside</h2>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                    {platformSpecs.map(({ icon: Icon, title, desc }) => (
+                        <div key={title} className="cg-tilt rounded-xl p-5 border bg-surface border-border">
+                            <Icon className="w-5 h-5 mb-3" style={{ color: 'var(--accent)' }} />
+                            <h3 className="text-sm font-semibold text-white leading-snug">{title}</h3>
+                            <p className="text-xs text-slate-400 leading-relaxed mt-1">{desc}</p>
+                        </div>
+                    ))}
+                </div>
+                <ul className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-slate-400">
+                    {trustBadges.map((badge) => <li key={badge}>{badge}</li>)}
+                </ul>
+            </section>
         </div>
     );
 }

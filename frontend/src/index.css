@@ -4,11 +4,37 @@
 
 /* ============================================================================
  * CYBERGUARD AI — MULTI-MODE SEMANTIC THEME VARIABLES
- * Supported modes: dark (default), light, dim, high-contrast, terminal, oled
+ * Supported modes: gold (default), dark, light, dim, high-contrast, terminal, oled
  * ("system" resolves dynamically to "dark" or "light" via ThemeContext)
  * ============================================================================ */
 
 :root,
+[data-theme="gold"] {
+  color-scheme: dark;
+  --bg-base: #0B0A09;
+  --bg-surface: #15130F;
+  --bg-elevated: #1E1A14;
+  --bg-hover: #29231A;
+  --bg-header: rgba(11, 10, 9, 0.9);
+  --border-subtle: #332C1F;
+  --border-strong: #6B5A38;
+  --text-primary: #F5EFE3;
+  --text-secondary: #CFC6B4;
+  --text-muted: #A89F8D;
+  --accent: #D9B26A;
+  --accent-hover: #E8C988;
+  --accent-soft: rgba(217, 178, 106, 0.13);
+  --accent-contrast: #1D1405;
+  --status-critical: #F87171;
+  --status-high: #FB7A3C;
+  /* Lemon, not amber: a warning must not look like a gold button. */
+  --status-medium: #F4F06A;
+  --status-safe: #4ADE80;
+  --chart-grid: #332C1F;
+  --chart-label: #A89F8D;
+  --code-text: #E8C988;
+}
+
 [data-theme="dark"] {
   color-scheme: dark;
   --bg-base: #0A192F;
@@ -166,6 +192,45 @@ body {
   transition: background-color 180ms ease, color 180ms ease;
 }
 
+/* Elegant headline lettering, only in Black and Gold. */
+[data-theme="gold"] .cg-display {
+  font-family: "Playfair Display", Georgia, serif;
+  font-weight: 500;
+}
+
+[data-theme="gold"] .text-amber-300,
+[data-theme="gold"] .text-amber-400 {
+  color: var(--status-medium);
+}
+
+[data-theme="gold"] .from-cyan-500.to-blue-600 {
+  background-image: linear-gradient(135deg, #E8C988, #9A7432);
+}
+
+[data-theme="gold"] input::placeholder,
+[data-theme="gold"] textarea::placeholder {
+  color: var(--text-muted);
+}
+
+/* Cards on the front page tilt towards the reader when pointed at. */
+.cg-tilt {
+  transform: perspective(900px) rotateX(5deg);
+  transition: transform 250ms ease, border-color 250ms ease;
+}
+
+.cg-tilt:hover {
+  transform: perspective(900px) translateZ(18px);
+  border-color: var(--border-strong);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cg-tilt,
+  .cg-tilt:hover {
+    transform: none;
+    transition: none;
+  }
+}
+
 [data-theme="terminal"] h1,
 [data-theme="terminal"] h2,
 [data-theme="terminal"] h3,
@@ -176,7 +241,7 @@ body {
 /* ============================================================================
  * AUTOMATIC THEME ADAPTATION FOR EXISTING UTILITY CLASSES IN CyberGuardAI.jsx
  * Keeps all cards, sidebars, navbars, inputs, modals, drawers, and tables
- * seamlessly reactive across all 7 appearance modes.
+ * seamlessly reactive across all 8 appearance modes.
  * ============================================================================ */
 
 [data-theme] .bg-\[\#060A12\],
@@ -227,6 +292,11 @@ body {
 [data-theme] .from-cyan-500.to-blue-600,
 [data-theme] .from-cyan-500.to-blue-600 * {
   color: #FFFFFF;
+}
+
+[data-theme="gold"] .from-cyan-500.to-blue-600,
+[data-theme="gold"] .from-cyan-500.to-blue-600 * {
+  color: #1D1405;
 }
 
 [data-theme] .text-slate-200,
