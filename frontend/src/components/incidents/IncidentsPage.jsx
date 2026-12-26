@@ -6,6 +6,7 @@ import { Field, area } from '../forensics/shared';
 import IncidentView from './IncidentView';
 import Playbooks from './Playbooks';
 import { DUE_DAYS, Overdue, SEVERITIES, STAGES, Severity, Stage, Waiting, cap } from './shared';
+import PageHead from '../PageHead';
 
 const PAGE = 50;
 const VIEWS = [
@@ -112,10 +113,10 @@ export default function IncidentsPage({ can, showToast, initialId = null }) {
     return (
         <div className="space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div>
+                <PageHead page="incidents">
                     <h1 className="text-xl font-semibold text-white">Incidents</h1>
                     <p className="text-xs text-slate-400">Track each incident from the first report to the lessons learned.</p>
-                </div>
+                </PageHead>
                 <div className="flex gap-2">
                     <button onClick={() => go('incidents')} className={chip(tab === 'incidents')}><AlertTriangle className="w-3.5 h-3.5" />Incidents</button>
                     <button onClick={() => go('playbooks')} className={chip(tab === 'playbooks')}><BookOpen className="w-3.5 h-3.5" />Playbooks</button>

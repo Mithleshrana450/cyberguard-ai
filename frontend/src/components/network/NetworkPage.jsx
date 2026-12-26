@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
-    Activity, ArrowLeftRight, Bell, BellOff, Cable, Pause, Play, Plus, Radar, RefreshCw, Router, Search, Server, Trash2, X,
+    Activity, ArrowLeftRight, Bell, BellOff, Cable, Pause, Play, Plus, Radar, RefreshCw, Search, Server, Trash2, X,
 } from 'lucide-react';
 import {
     getNetworkOverview,
@@ -22,6 +22,7 @@ import {
 import { BandwidthChart, LatencyChart, fmtBps } from './NetworkCharts';
 import { Badge, Notice, STATUS, Tile, ago, btn, card, chip, fmtTime, ghost, input } from './ui';
 import { SourcesTab, TrafficTab } from './TelemetryTabs';
+import PageHead from '../PageHead';
 
 const TYPE_LABEL = { icmp: 'Ping', tcp: 'TCP port', snmp: 'SNMP' };
 const OPER_CLS = { up: 'text-emerald-300', down: 'text-red-300', lowerLayerDown: 'text-red-300', dormant: 'text-slate-400' };
@@ -558,10 +559,10 @@ export default function NetworkPage({ can, showToast }) {
     const by = overview?.by_status || {};
     return (
         <div className="space-y-6">
-            <div>
-                <h1 className="text-xl font-semibold text-white flex items-center gap-2"><Router className="w-5 h-5 text-cyan-400" />Network Monitoring</h1>
+            <PageHead page="network">
+                <h1 className="text-xl font-semibold text-white">Network Monitoring</h1>
                 <p className="text-xs text-slate-400 mt-1">Availability, latency, SNMP interface data, firewall logs and flow summaries <b>collected</b> by your own agents inside your network. Nothing here is estimated: when a collector stops reporting, monitors show "No data" rather than a guess.</p>
-            </div>
+            </PageHead>
             <Notice message={error} onClose={() => setError('')} />
             <div className="grid grid-cols-2 md:grid-cols-6 gap-3">
                 <Tile label="Up" value={by.up ?? 0} tone="text-emerald-300" />

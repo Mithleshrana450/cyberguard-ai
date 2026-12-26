@@ -1,11 +1,11 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import {
-    Shield, LayoutDashboard, Radar, Activity, Globe, Fingerprint, MailWarning, Laptop,
-    Network, Bot, AlertTriangle, FileText, BarChart3, Users, Settings,
+    Shield, Radar, Activity, Globe, Fingerprint, MailWarning, Laptop,
+    Bot, Settings,
     Search, ChevronLeft, ChevronRight, Menu, X, Lock, Eye, EyeOff,
     CheckCircle2, AlertCircle, Download,
     Play, Pause, RefreshCw, ArrowUpRight, LogOut,
-    ChevronDown, ChevronUp, Plus, ShieldCheck, Building2, Server, Bug, CalendarClock
+    ChevronDown, ChevronUp, Plus, ShieldCheck, Building2, Server, CalendarClock
 } from 'lucide-react';
 import {
     loginUser,
@@ -50,6 +50,7 @@ import {
 } from './api';
 import ErrorBoundary from './components/ErrorBoundary.jsx';
 import ShieldStage from './components/hero/ShieldStage.jsx';
+import VaultIntro, { wantsStill } from './components/hero/VaultIntro.jsx';
 import { ThemeDropdown, AppearanceSettings } from './components/ThemeSwitcher';
 import OrgSwitcher from './components/org/OrgSwitcher';
 import TeamPage from './components/org/TeamPage';
@@ -74,6 +75,7 @@ import TwoFactorSettings from './components/account/TwoFactorSettings';
 import AlertChannels from './components/notifications/AlertChannels';
 import NotificationSettings from './components/notifications/NotificationSettings';
 import { LegalLinks } from './components/legal/LegalPage';
+import PageHead, { PAGE_ICONS } from './components/PageHead';
 
 // Invitation links look like https://app/?invite=<token>. The token is moved
 // to sessionStorage and removed from the address bar immediately so it does
@@ -858,38 +860,38 @@ const NAV_GROUPS = [
     {
         label: 'Command',
         items: [
-            { id: 'overview', label: 'Overview', icon: LayoutDashboard },
-            { id: 'assets', label: 'Assets', icon: Server },
-            { id: 'scanner', label: 'Security Scanner', icon: Radar },
-            { id: 'vulnerabilities', label: 'Vulnerabilities', icon: Bug },
-            { id: 'siem', label: 'SIEM', icon: Activity },
-            { id: 'endpoints', label: 'Endpoints', icon: Laptop },
+            { id: 'overview', label: 'Overview', icon: PAGE_ICONS.overview },
+            { id: 'assets', label: 'Assets', icon: PAGE_ICONS.assets },
+            { id: 'scanner', label: 'Security Scanner', icon: PAGE_ICONS.scanner },
+            { id: 'vulnerabilities', label: 'Vulnerabilities', icon: PAGE_ICONS.vulnerabilities },
+            { id: 'siem', label: 'SIEM', icon: PAGE_ICONS.siem },
+            { id: 'endpoints', label: 'Endpoints', icon: PAGE_ICONS.endpoints },
         ],
     },
     {
         label: 'Intelligence',
         items: [
-            { id: 'threat-intel', label: 'Threat Intelligence', icon: Globe },
-            { id: 'forensics', label: 'Digital Forensics', icon: Fingerprint },
-            { id: 'phishing', label: 'Phishing Detection', icon: MailWarning },
-            { id: 'network', label: 'Network Monitoring', icon: Network },
+            { id: 'threat-intel', label: 'Threat Intelligence', icon: PAGE_ICONS['threat-intel'] },
+            { id: 'forensics', label: 'Digital Forensics', icon: PAGE_ICONS.forensics },
+            { id: 'phishing', label: 'Phishing Detection', icon: PAGE_ICONS.phishing },
+            { id: 'network', label: 'Network Monitoring', icon: PAGE_ICONS.network },
         ],
     },
     {
         label: 'Operations',
         items: [
-            { id: 'ai-assistant', label: 'AI Assistant', icon: Bot },
-            { id: 'incidents', label: 'Incidents', icon: AlertTriangle },
-            { id: 'reports', label: 'Reports', icon: FileText },
-            { id: 'analytics', label: 'Analytics', icon: BarChart3 },
+            { id: 'ai-assistant', label: 'AI Assistant', icon: PAGE_ICONS['ai-assistant'] },
+            { id: 'incidents', label: 'Incidents', icon: PAGE_ICONS.incidents },
+            { id: 'reports', label: 'Reports', icon: PAGE_ICONS.reports },
+            { id: 'analytics', label: 'Analytics', icon: PAGE_ICONS.analytics },
         ],
     },
     {
         label: 'System',
         items: [
-            { id: 'team', label: 'Team & Organization', icon: Building2 },
-            { id: 'admin', label: 'Platform Admin', icon: Users, platformAdminOnly: true },
-            { id: 'settings', label: 'Settings', icon: Settings },
+            { id: 'team', label: 'Team & Organization', icon: PAGE_ICONS.team },
+            { id: 'admin', label: 'Platform Admin', icon: PAGE_ICONS.admin, platformAdminOnly: true },
+            { id: 'settings', label: 'Settings', icon: PAGE_ICONS.settings },
         ],
     },
 ];
@@ -917,6 +919,7 @@ export default function App() {
     const [signInNotice, setSignInNotice] = useState('');
     const [authChecking, setAuthChecking] = useState(true);
     const isAuthenticated = Boolean(currentUser);
+    const [vaultOpening, setVaultOpening] = useState(false);
     const userRole = currentUser?.role || 'viewer';
     // Platform super-admin (global role) - only governs the Platform Admin page.
     const isAdmin = userRole === 'admin';
@@ -1541,6 +1544,8 @@ export default function App() {
                 onLoginSuccess={(user) => {
                     setSignInNotice('');
                     setCurrentUser(user);
+                    setVaultOpening(!wantsStill());
+                    window.scrollTo(0, 0);
                     showToast(`Authenticated as ${user?.full_name || user?.email || 'Analyst'}`);
                 }}
             />
@@ -1575,6 +1580,8 @@ export default function App() {
                 <div onClick={() => setMobileMenuOpen(false)} className="fixed inset-0 bg-black/60 backdrop-blur-sm z-40 lg:hidden" />
             )}
 
+            {vaultOpening && <VaultIntro onDone={() => setVaultOpening(false)} />}
+
             {/* SIDEBAR */}
             <aside className={`fixed lg:sticky top-0 left-0 z-50 h-screen bg-[#0B1120] border-r border-[#1E293B] flex flex-col transition-all duration-200 ${sidebarCollapsed ? 'lg:w-[72px]' : 'lg:w-64'} ${mobileMenuOpen ? 'translate-x-0 w-64' : '-translate-x-full lg:translate-x-0'}`}>
                 <div className="h-16 px-4 flex items-center justify-between border-b border-[#1E293B] shrink-0">
@@ -1595,7 +1602,7 @@ export default function App() {
                     {visibleNavGroups.map((group) => (
                         <div key={group.label}>
                             {!sidebarCollapsed && <div className="px-2.5 mb-1.5 text-[10px] font-semibold uppercase tracking-wider text-slate-500">{group.label}</div>}
-                            <div className="space-y-0.5">
+                            <div className="space-y-2">
                                 {group.items.map((item) => {
                                     const Icon = item.icon;
                                     const active = activeNav === item.id;
@@ -1604,7 +1611,8 @@ export default function App() {
                                             key={item.id}
                                             onClick={() => { setActiveNav(item.id); setMobileMenuOpen(false); setNotifOpen(false); setProfileOpen(false); }}
                                             title={sidebarCollapsed ? item.label : undefined}
-                                            className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-sm transition cursor-pointer ${active ? 'bg-cyan-500/10 text-cyan-400 border border-cyan-500/20 font-medium' : 'text-slate-400 hover:text-slate-100 hover:bg-slate-800/50 border border-transparent'}`}
+                                            aria-current={active ? 'page' : undefined}
+                                            className="cg-key w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-sm cursor-pointer"
                                         >
                                             <Icon className="w-4 h-4 shrink-0" />
                                             {!sidebarCollapsed && <span className="truncate">{item.label}</span>}
@@ -1733,10 +1741,10 @@ export default function App() {
                                 />
                             )}
                             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                                <div>
+                                <PageHead page="overview">
                                     <h1 className="text-xl font-semibold text-white tracking-tight">Security Operations Overview</h1>
                                     <p className="text-xs text-slate-400 mt-0.5">What needs attention, and what changed.</p>
-                                </div>
+                                </PageHead>
                                 <div className="flex items-center gap-2">
                                     {can('scans:run') && <button onClick={() => setActiveNav('scanner')} className="px-3.5 py-2 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-[#060A12] text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition"><Radar className="w-3.5 h-3.5" />New Scan</button>}
                                     {can('reports:export') && <button onClick={() => handleExportReport('pdf')} disabled={downloadingReport === 'pdf'} className="px-3.5 py-2 rounded-lg bg-[#0B1120] border border-[#1E293B] hover:border-slate-600 text-slate-200 text-xs font-medium flex items-center gap-1.5 cursor-pointer transition disabled:opacity-60"><Download className="w-3.5 h-3.5" />{downloadingReport === 'pdf' ? 'Exporting...' : 'Export PDF'}</button>}
@@ -1793,10 +1801,10 @@ export default function App() {
                     {orgCtx && can(NAV_PERMS['scanner']) && activeNav === 'scanner' && (
                         <div className="space-y-6">
                             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                                <div>
+                                <PageHead page="scanner">
                                     <h1 className="text-xl font-semibold text-white">Website Vulnerability Scanner</h1>
                                     <p className="text-xs text-slate-400">Non-destructive checks of verified assets: security headers, TLS certificate and protocol versions, DNS email/CA records (SPF, DMARC, CAA, DNSSEC), technology fingerprint and robots.txt. Issues become tracked vulnerabilities.</p>
-                                </div>
+                                </PageHead>
                                 {can('reports:export') && <div className="flex gap-2">
                                     <button onClick={() => handleExportReport('pdf')} className="px-3 py-1.5 rounded-lg bg-[#0B1120] border border-[#1E293B] text-xs text-slate-200 hover:border-cyan-500/50 cursor-pointer flex items-center gap-1.5"><Download className="w-3.5 h-3.5" />PDF</button>
                                     <button onClick={() => handleExportReport('scans')} className="px-3 py-1.5 rounded-lg bg-[#0B1120] border border-[#1E293B] text-xs text-slate-200 hover:border-cyan-500/50 cursor-pointer flex items-center gap-1.5"><Download className="w-3.5 h-3.5" />CSV</button>
@@ -2126,10 +2134,10 @@ export default function App() {
                     {orgCtx && can(NAV_PERMS['analytics']) && activeNav === 'analytics' && (
                         <div className="space-y-5">
                             <div className="flex flex-wrap items-center justify-between gap-3">
-                                <div>
+                                <PageHead page="analytics">
                                     <h1 className="text-xl font-semibold text-white">Security Analytics</h1>
                                     <p className="text-xs text-slate-400">What happened in your organization in the chosen number of days.</p>
-                                </div>
+                                </PageHead>
                                 {canAnalytics && (
                                     <div className="flex bg-[#0B1120] border border-[#1E293B] rounded-lg p-0.5 text-xs font-mono">
                                         {[7, 30, 90].map((d) => (
@@ -2203,10 +2211,10 @@ export default function App() {
                     {/* ADMINISTRATION */}
                     {activeNav === 'admin' && (
                         <div className="space-y-5">
-                            <div>
+                            <PageHead page="admin">
                                 <h1 className="text-xl font-semibold text-white">Platform Administration</h1>
                                 <p className="text-xs text-slate-400">Platform super-admin only: user accounts across all organizations, platform settings, and the platform-level audit log. Team roles inside an organization are managed under Team &amp; Organization.</p>
-                            </div>
+                            </PageHead>
 
                             <PanelNotice message={adminError} />
 
@@ -2296,10 +2304,10 @@ export default function App() {
                     {/* SETTINGS */}
                     {activeNav === 'settings' && (
                         <div className="space-y-5 max-w-4xl">
-                            <div>
+                            <PageHead page="settings">
                                 <h1 className="text-xl font-semibold text-white">Settings</h1>
                                 <p className="text-xs text-slate-400">Appearance, sign-in security, notifications and your account.{isAdmin && ' Platform settings are at the end.'}</p>
-                            </div>
+                            </PageHead>
 
                             <AppearanceSettings />
 

@@ -18,6 +18,7 @@ import { ORG_ROLES, assignableRoles, roleLabel } from './roles';
 import TeamsPanel from './TeamsPanel';
 import UsagePanel from './UsagePanel';
 import { COMPANY_SIZES, INDUSTRIES } from '../onboarding/OnboardingWizard';
+import PageHead from '../PageHead';
 
 const card = 'bg-[#0B1120] border border-[#1E293B] rounded-xl';
 const input = 'px-3 py-2 rounded-lg bg-[#060A12] border border-[#1E293B] text-xs text-white focus:outline-none focus:border-cyan-500';
@@ -175,7 +176,7 @@ export default function TeamPage({ org, currentUserId, can, onOrgChanged, onLeft
     if (!can('members:read')) {
         return (
             <div className="space-y-4">
-                <h1 className="text-xl font-semibold text-white">Team &amp; Organization</h1>
+                <PageHead page="team"><h1 className="text-xl font-semibold text-white">Team &amp; Organization</h1></PageHead>
                 <Notice tone="info" text={`You are a ${roleLabel(myRole)} in ${org.organization.name}. Your role cannot view the member list.`} />
                 {!org.via_platform_admin && (
                     <button onClick={handleLeave} className="px-3 py-2 rounded-lg border border-red-500/30 text-red-300 text-xs cursor-pointer flex items-center gap-1.5"><LogOut className="w-3.5 h-3.5" />Leave organization</button>
@@ -200,12 +201,12 @@ export default function TeamPage({ org, currentUserId, can, onOrgChanged, onLeft
     return (
         <div className="space-y-5">
             <div className="flex flex-wrap items-end justify-between gap-3">
-                <div>
+                <PageHead page="team">
                     <h1 className="text-xl font-semibold text-white">Team &amp; Organization</h1>
                     <p className="text-xs text-slate-400">
                         {org.organization.name} · your role: <span className="text-cyan-300">{org.via_platform_admin ? 'Platform admin (owner access)' : roleLabel(myRole)}</span>
                     </p>
-                </div>
+                </PageHead>
                 <button onClick={load} disabled={loading} className="px-3 py-2 rounded-lg border border-[#1E293B] text-xs text-slate-300 hover:text-white cursor-pointer flex items-center gap-1.5">
                     <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />Refresh
                 </button>

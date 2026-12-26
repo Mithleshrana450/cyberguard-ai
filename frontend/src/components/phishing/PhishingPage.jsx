@@ -6,6 +6,7 @@ import {
     analyzePhishingEmail, analyzePhishingFile, analyzePhishingUrl, getPhishingAnalysis, getPhishingHistory,
 } from '../../api';
 import { Notice, btn, card, chip, fmtTime, ghost, input } from '../network/ui';
+import PageHead from '../PageHead';
 
 const MAX_FILE = 10 * 1024 * 1024;
 const LEVEL = {
@@ -317,10 +318,10 @@ export default function PhishingPage({ can, showToast }) {
 
     return (
         <div className="space-y-6">
-            <div>
+            <PageHead page="phishing">
                 <h1 className="text-xl font-semibold text-white">Phishing Detection</h1>
                 <p className="text-xs text-slate-400">Check a suspicious email or link: who really sent it, where its links go, and what is attached.</p>
-            </div>
+            </PageHead>
             <Notice message={error} onClose={() => setError('')} />
 
             {can('phishing:analyze') ? (

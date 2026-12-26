@@ -5,6 +5,7 @@ import { Notice, btn, card, chip, fmtTime, ghost, input } from '../network/ui';
 import CaseView from './CaseView';
 import FilesTab from './FilesTab';
 import { CaseStatus, Field, area } from './shared';
+import PageHead from '../PageHead';
 
 const PAGE = 50;
 const FILTERS = [['active', 'Active'], ['closed', 'Closed'], ['', 'All']];
@@ -108,10 +109,10 @@ export default function ForensicsPage({ can, showToast }) {
     return (
         <div className="space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div>
+                <PageHead page="forensics">
                     <h1 className="text-xl font-semibold text-white">Digital Forensics</h1>
                     <p className="text-xs text-slate-400">Investigations with evidence, a timeline and a custody log that shows tampering.</p>
-                </div>
+                </PageHead>
                 <div className="flex gap-2">
                     <button onClick={() => go('cases')} className={chip(tab === 'cases')}><FolderLock className="w-3.5 h-3.5" />Cases</button>
                     <button onClick={() => go('files')} className={chip(tab === 'files')}><FileSearch className="w-3.5 h-3.5" />Files</button>
