@@ -75,6 +75,7 @@ import TwoFactorSettings from './components/account/TwoFactorSettings';
 import AlertChannels from './components/notifications/AlertChannels';
 import NotificationSettings from './components/notifications/NotificationSettings';
 import { LegalLinks } from './components/legal/LegalPage';
+import BuiltBy from './components/BuiltBy';
 import PageHead, { PAGE_ICONS } from './components/PageHead';
 
 // Invitation links look like https://app/?invite=<token>. The token is moved
@@ -816,6 +817,7 @@ function AuthView({ onLoginSuccess, notice = '' }) {
                 <ul className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-slate-400">
                     {trustBadges.map((badge) => <li key={badge}>{badge}</li>)}
                 </ul>
+                <footer className="pt-5 border-t border-border"><BuiltBy button /></footer>
             </section>
         </div>
     );
@@ -2350,6 +2352,7 @@ export default function App() {
                     )}
                     </ErrorBoundary>
                 </main>
+                <footer className="px-4 lg:px-6 pb-4 max-w-[1440px] w-full mx-auto"><BuiltBy /></footer>
             </div>
 
             {/* GLOBAL SEARCH MODAL (Cmd/Ctrl+K) */}
