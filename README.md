@@ -232,6 +232,6 @@ Issues and pull requests are welcome. Fork the project, create a branch, add a t
 
 <img src="docs/assets/divider.svg" width="100%" alt="" />
 
-**Built by [Mithlesh Rana](https://github.com/Mithleshrana450)** · [MIT License](LICENSE)
+**Built by [Mithlesh Rana](https://mithleshrana450.github.io/mithleshrana-portfolio/)** · [Connect with me](https://mithleshrana450.github.io/mithleshrana-portfolio/) · [GitHub](https://github.com/Mithleshrana450) · [MIT License](LICENSE)
 
 </div>

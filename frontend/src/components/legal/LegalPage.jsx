@@ -1,4 +1,5 @@
 import React, { useEffect } from 'react';
+import BuiltBy from '../BuiltBy';
 
 // Who runs this site. The VITE_LEGAL_* variables (Vercel → Settings → Environment Variables) replace these.
 // They are public: everyone who opens the pages can read them.
@@ -173,7 +174,7 @@ export default function LegalPage({ path }) {
                     <p className="text-xs text-slate-400">Last updated: {UPDATED}</p>
                 </header>
                 <Body />
-                <footer className="pt-5 border-t border-[#1E293B] text-xs"><LegalLinks /></footer>
+                <footer className="pt-5 border-t border-[#1E293B] text-xs space-y-3"><LegalLinks /><BuiltBy /></footer>
             </article>
         </main>
     );
