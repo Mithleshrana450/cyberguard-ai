@@ -85,7 +85,7 @@ Alerts also reach Slack, Microsoft Teams, signed webhooks and email.
   </tr>
 </table>
 
-<sub>The screenshots show example data. Seven themes are included: Dark, Light, System, Dim, High Contrast, Terminal and OLED Black.</sub>
+<sub>The screenshots show example data. Eight themes are included: Black and Gold, Dark, Light, System, Dim, High Contrast, Terminal and OLED Black.</sub>
 
 <img src="docs/assets/divider.svg" width="100%" alt="" />
 

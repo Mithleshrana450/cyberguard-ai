@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from "react";
-import { Check, Contrast, Monitor, Moon, Palette, Sun, Terminal } from "lucide-react";
+import { Check, Contrast, Crown, Monitor, Moon, Palette, Sun, Terminal } from "lucide-react";
 import { THEME_OPTIONS, useTheme, type ThemeMode, type ThemeOption } from "../context/ThemeContext";
 
 function ThemeIcon({ mode, className = "w-4 h-4" }: { mode: ThemeMode; className?: string }) {
   switch (mode) {
+    case "gold":
+      return <Crown className={className} />;
     case "light":
       return <Sun className={className} />;
     case "system":
@@ -114,6 +116,7 @@ export function ThemeDropdown() {
 
 export function AppearanceSettings() {
   const { theme, resolvedTheme, setTheme } = useTheme();
+  const currentLabel = THEME_OPTIONS.find((opt) => opt.id === theme)?.label ?? theme;
 
   return (
     <div className="bg-surface border border-border rounded-xl p-5 space-y-4">
@@ -125,7 +128,7 @@ export function AppearanceSettings() {
           </p>
         </div>
         <span className="text-[11px] font-mono px-2 py-0.5 rounded-md bg-accent-soft text-accent border border-accent/30 capitalize">
-          Active: {theme === "system" ? `System (${resolvedTheme})` : theme}
+          Active: {theme === "system" ? `System (${resolvedTheme})` : currentLabel}
         </span>
       </div>
 

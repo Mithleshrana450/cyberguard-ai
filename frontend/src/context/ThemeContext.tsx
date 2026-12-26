@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 
 export type ThemeMode =
+  | "gold"
   | "dark"
   | "light"
   | "system"
@@ -14,6 +15,7 @@ export type ResolvedTheme = Exclude<ThemeMode, "system">;
 export const THEME_STORAGE_KEY = "cyberguard-theme";
 
 const VALID_THEMES: ThemeMode[] = [
+  "gold",
   "dark",
   "light",
   "system",
@@ -36,10 +38,20 @@ export type ThemeOption = {
 
 export const THEME_OPTIONS: ThemeOption[] = [
   {
+    id: "gold",
+    label: "Black and Gold",
+    group: "quick",
+    description: "Near-black with warm gold, the default look",
+    base: "#0B0A09",
+    surface: "#15130F",
+    accent: "#D9B26A",
+    border: "#332C1F",
+  },
+  {
     id: "dark",
     label: "Dark",
     group: "quick",
-    description: "Deep navy default SOC workspace",
+    description: "Deep navy with teal",
     base: "#0A192F",
     surface: "#112240",
     accent: "#64FFDA",
@@ -113,7 +125,7 @@ function getSystemTheme(): "dark" | "light" {
 }
 
 function readStoredTheme(): ThemeMode {
-  if (typeof window === "undefined") return "dark";
+  if (typeof window === "undefined") return "gold";
   try {
     const saved = window.localStorage.getItem(THEME_STORAGE_KEY) as ThemeMode | null;
     if (saved && VALID_THEMES.includes(saved)) {
@@ -122,7 +134,7 @@ function readStoredTheme(): ThemeMode {
   } catch {
     // Ignore storage access errors
   }
-  return "dark";
+  return "gold";
 }
 
 function applyThemeToDocument(resolved: ResolvedTheme) {
