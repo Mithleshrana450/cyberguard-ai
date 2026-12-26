@@ -14,6 +14,7 @@ import {
     revokeAssetVerification,
     importAssetsCsv,
 } from '../../api';
+import PageHead from '../PageHead';
 
 const card = 'bg-[#0B1120] border border-[#1E293B] rounded-xl';
 const input = 'px-3 py-2 rounded-lg bg-[#060A12] border border-[#1E293B] text-xs text-white focus:outline-none focus:border-cyan-500';
@@ -360,10 +361,10 @@ export default function AssetsPage({ can, departments = [], onScanAsset, showToa
     return (
         <div className="space-y-5">
             <div className="flex flex-wrap items-end justify-between gap-3">
-                <div>
+                <PageHead page="assets">
                     <h1 className="text-xl font-semibold text-white">Asset Intelligence</h1>
                     <p className="text-xs text-slate-400">Inventory of what your organization owns. Only verified assets can be scanned. {assets.length} asset(s), {verifiedCount} scannable.</p>
-                </div>
+                </PageHead>
                 <div className="flex gap-2">
                     <button className={ghost} onClick={load} disabled={loading}><RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />Refresh</button>
                     {canManage && <button className={ghost} onClick={() => setPanel(panel === 'import' ? null : 'import')}><Upload className="w-3.5 h-3.5" />Import CSV</button>}

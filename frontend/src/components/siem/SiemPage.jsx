@@ -20,6 +20,7 @@ import {
     seedSiemDemo,
     deleteSiemDemo,
 } from '../../api';
+import PageHead from '../PageHead';
 
 const card = 'bg-[#0B1120] border border-[#1E293B] rounded-xl';
 const input = 'px-3 py-2 rounded-lg bg-[#060A12] border border-[#1E293B] text-xs text-white focus:outline-none focus:border-cyan-500';
@@ -545,10 +546,10 @@ export default function SiemPage({ can, showToast, legacy, initialId = null }) {
     return (
         <div className="space-y-5">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div>
+                <PageHead page="siem">
                     <h1 className="text-xl font-semibold text-white">SIEM — Log Ingestion & Detection</h1>
                     <p className="text-xs text-slate-400">Send logs from your servers and cloud accounts; built-in rules raise detections you can triage and escalate to incidents.</p>
-                </div>
+                </PageHead>
                 <div className="flex items-center gap-2">
                     <button onClick={refresh} className={ghost}><RefreshCw className="w-3.5 h-3.5" />Refresh</button>
                     <button onClick={() => setAuto(!auto)} className={`${ghost} ${auto ? 'border-emerald-500/30 text-emerald-400' : ''}`}>

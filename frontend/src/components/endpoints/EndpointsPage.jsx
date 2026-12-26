@@ -17,6 +17,7 @@ import {
     createEnrollmentToken,
     revokeEnrollmentToken,
 } from '../../api';
+import PageHead from '../PageHead';
 
 const card = 'bg-[#0B1120] border border-[#1E293B] rounded-xl';
 const input = 'px-3 py-2 rounded-lg bg-[#060A12] border border-[#1E293B] text-xs text-white focus:outline-none focus:border-cyan-500';
@@ -413,10 +414,10 @@ export default function EndpointsPage({ can, showToast, initialId = null }) {
     const o = overview;
     return (
         <div className="space-y-5">
-            <div>
+            <PageHead page="endpoints">
                 <h1 className="text-xl font-semibold text-white">Endpoints</h1>
                 <p className="text-xs text-slate-400">A lightweight agent on your servers and workstations reports health, installed software and OS security events (sign-ins, account and group changes, log clearing) into the SIEM. Monitoring only: it does not block threats and is not antivirus or EDR.</p>
-            </div>
+            </PageHead>
             <Notice message={error} onClose={() => setError('')} />
             {o && (
                 <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">

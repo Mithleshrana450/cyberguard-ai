@@ -1,7 +1,8 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Check, Copy, ExternalLink, RefreshCw, Send, Sparkles, Trash2 } from 'lucide-react';
+import { Check, Copy, ExternalLink, RefreshCw, Send, Trash2 } from 'lucide-react';
 import { clearAssistantHistory, getAssistantHistory, getAssistantState, sendAssistantChat } from '../../api';
 import { Notice, card } from '../network/ui';
+import PageHead from '../PageHead';
 
 const EXAMPLES = ['What should I fix first?', 'Summarize my open SIEM alerts', 'Which incidents are overdue?'];
 const PAGE_NAMES = {
@@ -127,10 +128,10 @@ export default function AssistantPage({ isOwner, canOpen, onOpen, onOpenSettings
     return (
         <div className={`${card} flex flex-col h-[calc(100vh-140px)] min-h-[520px] overflow-hidden`}>
             <div className="p-4 border-b border-[#1E293B] flex items-center justify-between gap-3">
-                <div className="min-w-0">
-                    <h1 className="flex items-center gap-2 text-sm font-semibold text-white"><Sparkles className="w-4 h-4 text-cyan-400 shrink-0" />AI Security Assistant</h1>
+                <PageHead page="ai-assistant">
+                    <h1 className="text-sm font-semibold text-white">AI Security Assistant</h1>
                     <p className="text-[11px] text-slate-400 mt-1">Answers from the records your role can open. It cannot change anything. AI can be wrong: open the sources.</p>
-                </div>
+                </PageHead>
                 <button onClick={clear} disabled={!messages.length || Boolean(sending)} className="text-xs text-slate-400 hover:text-rose-400 flex items-center gap-1 cursor-pointer disabled:opacity-50 disabled:cursor-default"><Trash2 className="w-3.5 h-3.5" />Clear</button>
             </div>
             <div className="flex-1 overflow-y-auto p-4 space-y-4" aria-live="polite">

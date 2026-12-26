@@ -16,6 +16,7 @@ import {
     recheckIoc,
     downloadIocsCsv,
 } from '../../api';
+import PageHead from '../PageHead';
 
 const card = 'bg-[#0B1120] border border-[#1E293B] rounded-xl';
 const input = 'px-3 py-2 rounded-lg bg-[#060A12] border border-[#1E293B] text-xs text-white focus:outline-none focus:border-cyan-500';
@@ -482,10 +483,10 @@ export default function ThreatIntelPage({ can, showToast }) {
 
     return (
         <div className="space-y-5">
-            <div>
+            <PageHead page="threat-intel">
                 <h1 className="text-xl font-semibold text-white">Threat Intelligence</h1>
                 <p className="text-xs text-slate-400">Reputation from every configured provider, combined into one verdict, plus your organization's indicator list that feeds SIEM detection.</p>
-            </div>
+            </PageHead>
             {providers && providers.length > 0 && (
                 <div className="flex flex-wrap gap-2">
                     {providers.map((p) => (

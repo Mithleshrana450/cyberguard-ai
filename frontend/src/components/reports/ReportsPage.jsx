@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Download, RefreshCw } from 'lucide-react';
 import { downloadSecurityReport, getReportKinds, previewReport } from '../../api';
 import { Notice, btn, card, chip, ghost, input } from '../network/ui';
+import PageHead from '../PageHead';
 
 const day = (date) => date.toISOString().slice(0, 10); // reports count in UTC
 const lastMonth = () => {
@@ -107,10 +108,10 @@ export default function ReportsPage({ canExport, canOpen, onOpen, showToast }) {
 
     return (
         <div className="space-y-5">
-            <div>
+            <PageHead page="reports">
                 <h1 className="text-xl font-semibold text-white">Security Reports</h1>
                 <p className="text-xs text-slate-400">Choose a report and a period, check it here, then download it.</p>
-            </div>
+            </PageHead>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
                 {kinds.map((k) => (
                     <button key={k.kind} onClick={() => setKind(k.kind)} aria-pressed={kind === k.kind} className={`text-left rounded-xl border p-3.5 cursor-pointer ${kind === k.kind ? 'bg-cyan-500/15 border-cyan-500/40' : 'bg-[#0B1120] border-[#1E293B] hover:border-cyan-500/40'}`}>

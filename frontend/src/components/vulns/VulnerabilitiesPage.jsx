@@ -17,6 +17,7 @@ import {
     listMembers,
 } from '../../api';
 import { showOnce } from '../network/ui';
+import PageHead from '../PageHead';
 
 const card = 'bg-[#0B1120] border border-[#1E293B] rounded-xl';
 const input = 'px-3 py-2 rounded-lg bg-[#060A12] border border-[#1E293B] text-xs text-white focus:outline-none focus:border-cyan-500';
@@ -369,10 +370,10 @@ export default function VulnerabilitiesPage({ can, showToast, initialId = null }
     return (
         <div className="space-y-5">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div>
+                <PageHead page="vulnerabilities">
                     <h1 className="text-xl font-semibold text-white">Vulnerabilities</h1>
                     <p className="text-xs text-slate-400">Issues found by scans of your verified assets, deduplicated and tracked until a rescan verifies the fix.</p>
-                </div>
+                </PageHead>
                 <div className="flex gap-2">
                     <button onClick={load} className={ghost}><RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />Refresh</button>
                     <button onClick={() => downloadVulnerabilitiesCsv().catch((err) => setError(err.message))} className={ghost}><Download className="w-3.5 h-3.5" />CSV</button>
