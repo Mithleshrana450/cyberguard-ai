@@ -73,7 +73,7 @@ function Sev({ level }) {
 
 function Tile({ label, value, tone = 'text-white', icon: Icon }) {
     return (
-        <div className={`${card} p-4`}>
+        <div className={`${card} cg-lift p-4`}>
             <div className="flex items-center justify-between text-[11px] text-slate-400">{label}{Icon && <Icon className="w-3.5 h-3.5" />}</div>
             <div className={`mt-1 text-2xl font-semibold font-mono ${tone}`}>{value ?? '—'}</div>
         </div>

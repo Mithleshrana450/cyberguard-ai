@@ -62,7 +62,7 @@ export function Notice({ message, onClose }) {
 
 export function Tile({ label, value, sub, tone = 'text-white' }) {
     return (
-        <div className={`${card} p-4`}>
+        <div className={`${card} cg-lift p-4`}>
             <div className="text-[10px] font-mono uppercase text-slate-500">{label}</div>
             <div className={`text-2xl font-semibold mt-1 ${tone}`}>{value}</div>
             {sub && <div className="text-[10px] text-slate-500 mt-0.5">{sub}</div>}

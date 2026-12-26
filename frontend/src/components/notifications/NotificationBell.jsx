@@ -4,7 +4,7 @@ import { getUnreadCount, listNotifications, markNotificationsRead } from '../../
 import { ago } from '../network/ui';
 
 const CHECK_EVERY = 60000;
-const DOT = { critical: 'bg-red-500', high: 'bg-orange-400', medium: 'bg-amber-300', low: 'bg-cyan-400' };
+const DOT = { critical: 'bg-red-500', high: 'bg-orange-400', medium: 'bg-amber-300', low: 'bg-sky-400' };
 const EMAIL = { pending: 'Email waiting to be sent', sent: 'Email sent', failed: 'Email could not be sent' };
 
 export default function NotificationBell({ open, setOpen, onOpen, onSettings }) {

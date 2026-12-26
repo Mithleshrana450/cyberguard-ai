@@ -149,7 +149,7 @@ function SeverityBadge({ level }) {
         medium: 'bg-amber-500/15 text-amber-400 border-amber-500/30',
         investigating: 'bg-cyan-500/15 text-cyan-400 border-cyan-500/30',
         running: 'bg-cyan-500/15 text-cyan-400 border-cyan-500/30',
-        low: 'bg-cyan-500/15 text-cyan-400 border-cyan-500/30',
+        low: 'bg-sky-500/15 text-sky-300 border-sky-500/30',
         analyst: 'bg-cyan-500/15 text-cyan-400 border-cyan-500/30',
         admin: 'bg-purple-500/15 text-purple-300 border-purple-500/30',
         viewer: 'bg-slate-500/15 text-slate-300 border-slate-500/30',
@@ -2154,7 +2154,7 @@ export default function App() {
                                             { l: 'Total Incidents', v: analyticsData.executive_summary?.total_incidents ?? '—' },
                                             { l: 'Resolution Rate', v: analyticsData.executive_summary?.incident_resolution_rate_percent != null ? `${analyticsData.executive_summary.incident_resolution_rate_percent}%` : '—' },
                                         ].map((m) => (
-                                            <div key={m.l} className="bg-[#0B1120] border border-[#1E293B] rounded-xl p-4">
+                                            <div key={m.l} className="cg-lift bg-[#0B1120] border border-[#1E293B] rounded-xl p-4">
                                                 <div className="text-[11px] text-slate-400">{m.l}</div>
                                                 <div className="text-xl font-bold font-mono text-white mt-1.5">{m.v}</div>
                                             </div>

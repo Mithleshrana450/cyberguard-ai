@@ -70,7 +70,7 @@ function Notice({ message, onClose }) {
 
 function Tile({ label, value, sub, tone = 'text-white' }) {
     return (
-        <div className={`${card} p-4`}>
+        <div className={`${card} cg-lift p-4`}>
             <div className="text-[10px] uppercase font-mono text-slate-500">{label}</div>
             <div className={`text-2xl font-semibold mt-1 ${tone}`}>{value}</div>
             {sub && <div className="text-[11px] text-slate-500 mt-0.5">{sub}</div>}

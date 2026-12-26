@@ -17,7 +17,7 @@ const GROUPS = {
     approvals: ['Waiting for your approval', 'asked'],
     offline_devices: ['Offline devices', 'last seen'],
 };
-const LEVELS = [['critical', 'bg-rose-500'], ['high', 'bg-orange-500'], ['medium', 'bg-amber-500'], ['low', 'bg-cyan-500'], ['info', 'bg-slate-500']];
+const LEVELS = [['critical', 'bg-rose-500'], ['high', 'bg-orange-500'], ['medium', 'bg-amber-500'], ['low', 'bg-sky-500'], ['info', 'bg-slate-500']];
 const OPEN = [['vulnerabilities', 'Vulnerabilities'], ['alerts', 'Alerts'], ['incidents', 'Incidents']];
 
 function versus(count, label) {
@@ -135,13 +135,13 @@ export default function SecurityOverview({ can, canOpen, onOpen, onOpenScan, Gau
 
                     <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
                         {data.score && (
-                            <div className={`${card} lg:col-span-3 p-5 flex flex-col items-center justify-center`}>
+                            <div className={`${card} cg-lift lg:col-span-3 p-5 flex flex-col items-center justify-center`}>
                                 <Score score={data.score} label={label} onOpenScan={onOpenScan} Gauge={Gauge} />
                             </div>
                         )}
                         <div className={`${data.score ? 'lg:col-span-9' : 'lg:col-span-12'} grid grid-cols-2 xl:grid-cols-3 gap-4`}>
                             {counts.map(([key, text, page]) => (
-                                <button key={key} onClick={() => onOpen(page, null)} disabled={!canOpen(page)} className={`${card} p-4 text-left cursor-pointer hover:border-slate-600 disabled:cursor-default`}>
+                                <button key={key} onClick={() => onOpen(page, null)} disabled={!canOpen(page)} className={`${card} cg-lift p-4 text-left cursor-pointer disabled:cursor-default`}>
                                     <div className="text-xs text-slate-400">{text}</div>
                                     <div className="text-2xl font-bold text-white font-mono mt-2">{data.counts[key].now}</div>
                                     <div className="text-[11px] text-slate-400 mt-1">{versus(data.counts[key], label)}</div>
