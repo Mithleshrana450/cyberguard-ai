@@ -1,8 +1,8 @@
 import React, { useMemo, useState } from 'react';
 
-// Series colours validated for the dark chart surface (#0B1120): all four together pass the palette checks
-// (worst adjacent CVD ΔE 11.1, normal-vision ΔE 21.1, contrast ≥ 3:1).
-export const SERIES = { in: '#338ced', out: '#e76624', internal: '#00a888', external: '#d28e05' };
+// The colours are in index.css (--series-1 to 4). Each set there passes the palette checks on its card colour:
+// colour blindness (worst adjacent CVD ΔE 11 or more), normal vision (ΔE 21 or more) and contrast (3:1 or more).
+export const SERIES = { in: 'var(--series-1)', out: 'var(--series-2)', internal: 'var(--series-3)', external: 'var(--series-4)' };
 const CRITICAL = '#dc3c3d';
 const W = 640;
 const H = 170;
@@ -99,23 +99,23 @@ function Frame({ points, series, yFmt, start, end, tooltip, extra, label, tableR
                 <svg viewBox={`0 0 ${W} ${H}`} className="w-full h-auto" role="img" aria-label={label} onMouseMove={onMove} onMouseLeave={() => setHover(null)}>
                     {[0, 0.5, 1].map((f) => (
                         <g key={f}>
-                            <line x1={PAD.l} x2={W - PAD.r} y1={y(max * f)} y2={y(max * f)} stroke="#1E293B" strokeWidth="1" />
-                            <text x={PAD.l - 6} y={y(max * f) + 3} textAnchor="end" fontSize="10" fill="#64748b">{yFmt(max * f)}</text>
+                            <line x1={PAD.l} x2={W - PAD.r} y1={y(max * f)} y2={y(max * f)} stroke="var(--chart-grid)" strokeWidth="1" />
+                            <text x={PAD.l - 6} y={y(max * f) + 3} textAnchor="end" fontSize="10" fill="var(--chart-label)">{yFmt(max * f)}</text>
                         </g>
                     ))}
-                    <text x={PAD.l} y={H - 6} fontSize="10" fill="#64748b">{fmtClock(start)}</text>
-                    <text x={W - PAD.r} y={H - 6} fontSize="10" fill="#64748b" textAnchor="end">{fmtClock(end)}</text>
+                    <text x={PAD.l} y={H - 6} fontSize="10" fill="var(--chart-label)">{fmtClock(start)}</text>
+                    <text x={W - PAD.r} y={H - 6} fontSize="10" fill="var(--chart-label)" textAnchor="end">{fmtClock(end)}</text>
                     {extra?.marks?.(x, y, H - PAD.b)}
                     {paths.map((s) => <path key={s.key} d={s.d} fill="none" stroke={s.color} strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" />)}
-                    {paths.flatMap((s) => s.lone.map((p) => <circle key={`${s.key}-${p.t}`} cx={x(p.t)} cy={y(p[s.key])} r="4" fill={s.color} stroke="#0B1120" strokeWidth="2" />))}
+                    {paths.flatMap((s) => s.lone.map((p) => <circle key={`${s.key}-${p.t}`} cx={x(p.t)} cy={y(p[s.key])} r="4" fill={s.color} stroke="var(--bg-surface)" strokeWidth="2" />))}
                     {series.length > 1 && last && endLabels(series, last, y).map((l) => (
-                        <text key={l.key} x={x(last.t) + 6} y={l.y + 3} fontSize="10" fill="#cbd5e1">{l.label}</text>
+                        <text key={l.key} x={x(last.t) + 6} y={l.y + 3} fontSize="10" fill="var(--text-secondary)">{l.label}</text>
                     ))}
                     {hover && (
                         <g>
-                            <line x1={x(hover.t)} x2={x(hover.t)} y1={PAD.t} y2={H - PAD.b} stroke="#94a3b8" strokeWidth="1" strokeDasharray="3 3" />
+                            <line x1={x(hover.t)} x2={x(hover.t)} y1={PAD.t} y2={H - PAD.b} stroke="var(--chart-label)" strokeWidth="1" strokeDasharray="3 3" />
                             {series.map((s) => hover[s.key] != null && (
-                                <circle key={s.key} cx={x(hover.t)} cy={y(hover[s.key])} r="4" fill={s.color} stroke="#0B1120" strokeWidth="2" />
+                                <circle key={s.key} cx={x(hover.t)} cy={y(hover[s.key])} r="4" fill={s.color} stroke="var(--bg-surface)" strokeWidth="2" />
                             ))}
                         </g>
                     )}

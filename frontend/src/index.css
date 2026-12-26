@@ -8,6 +8,21 @@
  * ("system" resolves dynamically to "dark" or "light" via ThemeContext)
  * ============================================================================ */
 
+/* Chart lines and bars. A theme may replace them, but only with a checked set. */
+:root {
+  --series-1: #338CED;
+  --series-2: #E76624;
+  --series-3: #00A888;
+  --series-4: #D28E05;
+}
+
+html[data-theme="gold"] {
+  --series-1: #C08A1E;
+  --series-2: #338CED;
+  --series-3: #E76624;
+  --series-4: #00A888;
+}
+
 :root,
 [data-theme="gold"] {
   color-scheme: dark;
@@ -212,6 +227,64 @@ body {
   color: var(--text-muted);
 }
 
+/* Medium severity: lemon, like --status-medium above. */
+[data-theme="gold"] .bg-amber-300,
+[data-theme="gold"] .bg-amber-500 {
+  background-color: var(--status-medium);
+}
+
+/* Black and Gold finish: cards catch a little light at the top left, pop-ups get a gold edge. */
+[data-theme="gold"] h1 {
+  font-family: "Playfair Display", Georgia, serif;
+  font-weight: 500;
+  letter-spacing: 0;
+}
+
+[data-theme="gold"] main h1.text-xl {
+  font-size: 1.6rem;
+  line-height: 2rem;
+  margin-bottom: 0.25rem;
+}
+
+[data-theme="gold"] .bg-\[\#0B1120\].border.rounded-xl,
+[data-theme="gold"] .bg-\[\#0B1120\].border.rounded-2xl,
+[data-theme="gold"] .bg-surface.border.rounded-xl {
+  background-image: linear-gradient(155deg, rgba(232, 201, 136, 0.055), transparent 42%);
+  box-shadow: inset 0 1px 0 rgba(255, 236, 200, 0.05), 0 16px 28px -20px #000;
+}
+
+[data-theme="gold"] .shadow-2xl {
+  border-color: var(--border-strong);
+  box-shadow: inset 0 1px 0 rgba(255, 236, 200, 0.07), 0 28px 60px -18px #000;
+}
+
+[data-theme="gold"] .bg-slate-500\/10,
+[data-theme="gold"] .bg-slate-500\/15,
+[data-theme="gold"] .bg-slate-500\/20 {
+  background-color: rgba(168, 159, 141, 0.14);
+}
+
+[data-theme="gold"] .border-slate-500\/20,
+[data-theme="gold"] .border-slate-500\/30 {
+  border-color: rgba(168, 159, 141, 0.32);
+}
+
+html[data-theme="gold"],
+[data-theme="gold"] * {
+  scrollbar-width: thin;
+  scrollbar-color: #4A3F2A transparent;
+}
+
+/* Number cards rise a little when pointed at. */
+.cg-lift {
+  transition: transform 200ms ease, border-color 200ms ease;
+}
+
+.cg-lift:hover {
+  transform: perspective(700px) translateY(-3px) rotateX(3deg);
+  border-color: var(--border-strong);
+}
+
 /* Cards on the front page tilt towards the reader when pointed at. */
 .cg-tilt {
   transform: perspective(900px) rotateX(5deg);
@@ -224,6 +297,8 @@ body {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .cg-lift,
+  .cg-lift:hover,
   .cg-tilt,
   .cg-tilt:hover {
     transform: none;
@@ -353,6 +428,52 @@ body {
   border-color: var(--accent);
 }
 
+[data-theme] .text-cyan-200 {
+  color: var(--accent-hover);
+}
+
+[data-theme] .bg-cyan-400 {
+  background-color: var(--accent);
+}
+
+[data-theme] .bg-cyan-500\/5 {
+  background-color: color-mix(in srgb, var(--accent) 6%, transparent);
+}
+
+[data-theme] .border-cyan-400,
+[data-theme] .border-cyan-500\/60,
+[data-theme] .hover\:border-cyan-500:hover {
+  border-color: var(--accent);
+}
+
+[data-theme] .accent-cyan-500 {
+  accent-color: var(--accent);
+}
+
+[data-theme] .text-slate-600 {
+  color: var(--text-muted);
+}
+
+[data-theme] .bg-\[\#1E293B\],
+[data-theme] .bg-slate-700,
+[data-theme] .bg-slate-700\/40 {
+  background-color: var(--border-subtle);
+}
+
+[data-theme] .border-\[\#1E293B\]\/60 {
+  border-color: var(--border-subtle);
+}
+
+[data-theme] .bg-\[\#060A12\]\/60,
+[data-theme] .bg-\[\#060A12\]\/95 {
+  background-color: var(--bg-base);
+}
+
+[data-theme] .hover\:bg-\[\#111827\]:hover,
+[data-theme] .bg-slate-800\/40 {
+  background-color: var(--bg-hover);
+}
+
 [data-theme] .bg-slate-800 {
   background-color: var(--bg-elevated);
 }
@@ -379,6 +500,23 @@ body {
 [data-theme="light"] .text-emerald-400,
 [data-theme="light"] .text-emerald-300 {
   color: var(--status-safe);
+}
+
+[data-theme="light"] .text-red-300 {
+  color: #B91C1C;
+}
+
+[data-theme="light"] .text-orange-300 {
+  color: #B23A0A;
+}
+
+[data-theme="light"] .text-fuchsia-200,
+[data-theme="light"] .text-fuchsia-300 {
+  color: #A21CAF;
+}
+
+[data-theme="light"] .text-sky-300 {
+  color: #0369A1;
 }
 
 [data-theme="light"] .text-purple-300 {

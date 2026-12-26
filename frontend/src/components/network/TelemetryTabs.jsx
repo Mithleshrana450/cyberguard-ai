@@ -43,7 +43,7 @@ function TopTable({ title, rows, total, cols, onPick }) {
                             <>
                                 <div className="min-w-0 flex-1">
                                     <div className="font-mono text-slate-200 truncate">{cols.label(r)}</div>
-                                    <div className="h-1 mt-1 rounded-full bg-[#1E293B]"><div className="h-1 rounded-full bg-[#338ced]" style={{ width: `${total ? Math.max(1, (100 * r.bytes) / total) : 0}%` }} /></div>
+                                    <div className="h-1 mt-1 rounded-full bg-[#1E293B]"><div className="h-1 rounded-full bg-[var(--series-1)]" style={{ width: `${total ? Math.max(1, (100 * r.bytes) / total) : 0}%` }} /></div>
                                 </div>
                                 <div className="shrink-0 text-right font-mono text-slate-300 whitespace-nowrap">{fmtBytes(r.bytes)}<div className="text-[10px] text-slate-500">{fmtCount(r.flows)} flows</div></div>
                             </>
