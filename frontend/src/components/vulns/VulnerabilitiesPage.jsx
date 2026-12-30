@@ -18,6 +18,7 @@ import {
 } from '../../api';
 import { showOnce } from '../network/ui';
 import PageHead from '../PageHead';
+import { useRecordAddress } from '../../pageAddress';
 
 const card = 'bg-[#0B1120] border border-[#1E293B] rounded-xl';
 const input = 'px-3 py-2 rounded-lg bg-[#060A12] border border-[#1E293B] text-xs text-white focus:outline-none focus:border-cyan-500';
@@ -334,6 +335,7 @@ export default function VulnerabilitiesPage({ can, showToast, initialId = null }
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState('');
     const [selected, setSelected] = useState(initialId);
+    useRecordAddress('vulnerabilities', selected);
     const [reporting, setReporting] = useState(false);
     const [members, setMembers] = useState([]);
 

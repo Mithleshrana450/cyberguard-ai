@@ -7,6 +7,7 @@ import IncidentView from './IncidentView';
 import Playbooks from './Playbooks';
 import { DUE_DAYS, Overdue, SEVERITIES, STAGES, Severity, Stage, Waiting, cap } from './shared';
 import PageHead from '../PageHead';
+import { useRecordAddress } from '../../pageAddress';
 
 const PAGE = 50;
 const VIEWS = [
@@ -109,6 +110,7 @@ function IncidentList({ can, onOpen }) {
 export default function IncidentsPage({ can, showToast, initialId = null }) {
     const [tab, setTab] = useState('incidents');
     const [openId, setOpenId] = useState(initialId);
+    useRecordAddress('incidents', openId);
     const go = (next) => { setTab(next); setOpenId(null); };
     return (
         <div className="space-y-4">

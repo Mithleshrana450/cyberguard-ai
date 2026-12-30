@@ -18,6 +18,7 @@ import {
     revokeEnrollmentToken,
 } from '../../api';
 import PageHead from '../PageHead';
+import { useRecordAddress, writeAddress } from '../../pageAddress';
 
 const card = 'bg-[#0B1120] border border-[#1E293B] rounded-xl';
 const input = 'px-3 py-2 rounded-lg bg-[#060A12] border border-[#1E293B] text-xs text-white focus:outline-none focus:border-cyan-500';
@@ -245,6 +246,7 @@ function DevicesTab({ initialId, can, showToast, onChanged, onEnrol }) {
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState('');
     const [selected, setSelected] = useState(initialId);
+    useRecordAddress('endpoints', selected);
 
     const load = useCallback(async () => {
         setLoading(true);
@@ -434,9 +436,9 @@ export default function EndpointsPage({ can, showToast, initialId = null }) {
             )}
             <div className="flex flex-wrap gap-2 border-b border-[#1E293B] pb-3">
                 <button onClick={() => setTab('devices')} className={chip(tab === 'devices')}><Laptop className="w-3.5 h-3.5" />Devices</button>
-                {can('endpoints:manage') && <button onClick={() => setTab('enrol')} className={chip(tab === 'enrol')}><KeyRound className="w-3.5 h-3.5" />Enrol devices</button>}
+                {can('endpoints:manage') && <button onClick={() => { setTab('enrol'); writeAddress('endpoints'); }} className={chip(tab === 'enrol')}><KeyRound className="w-3.5 h-3.5" />Enrol devices</button>}
             </div>
-            {tab === 'devices' && <DevicesTab initialId={initialId} can={can} showToast={showToast} onChanged={loadOverview} onEnrol={() => setTab('enrol')} />}
+            {tab === 'devices' && <DevicesTab initialId={initialId} can={can} showToast={showToast} onChanged={loadOverview} onEnrol={() => { setTab('enrol'); writeAddress('endpoints'); }} />}
             {tab === 'enrol' && can('endpoints:manage') && <EnrolmentTab showToast={showToast} downloadUrl={o?.download_url} onChanged={loadOverview} />}
             <p className="text-[11px] text-slate-500 flex items-center gap-1.5"><CheckCircle2 className="w-3.5 h-3.5" />Devices that stop checking in raise an "Endpoint stopped reporting" SIEM detection (checked by the hourly maintenance tick; can be turned off under SIEM → Rules).</p>
         </div>

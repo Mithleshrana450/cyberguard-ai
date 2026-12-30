@@ -21,6 +21,7 @@ import {
     deleteSiemDemo,
 } from '../../api';
 import PageHead from '../PageHead';
+import { useRecordAddress, writeAddress } from '../../pageAddress';
 
 const card = 'bg-[#0B1120] border border-[#1E293B] rounded-xl';
 const input = 'px-3 py-2 rounded-lg bg-[#060A12] border border-[#1E293B] text-xs text-white focus:outline-none focus:border-cyan-500';
@@ -198,6 +199,7 @@ function DetectionsTab({ initialId, can, showToast, refreshKey, onChanged }) {
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState('');
     const [selected, setSelected] = useState(initialId);
+    useRecordAddress('siem', selected);
 
     const load = useCallback(async () => {
         setLoading(true);
@@ -591,7 +593,7 @@ export default function SiemPage({ can, showToast, legacy, initialId = null }) {
 
             <div className="flex flex-wrap gap-2 border-b border-[#1E293B] pb-3">
                 {TABS.map(([id, label, Icon]) => (
-                    <button key={id} onClick={() => setTab(id)} className={`${chip(tab === id)} flex items-center gap-1.5`}>
+                    <button key={id} onClick={() => { setTab(id); if (id !== 'detections') writeAddress('siem'); }} className={`${chip(tab === id)} flex items-center gap-1.5`}>
                         <Icon className="w-3.5 h-3.5" />{label}{id === 'detections' && openTotal > 0 ? ` (${openTotal})` : ''}
                     </button>
                 ))}
