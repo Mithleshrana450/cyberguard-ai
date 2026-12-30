@@ -20,6 +20,7 @@ import {
     clearAuthTokens,
     createScanJob,
     cancelJob,
+    getJob,
     waitForJob,
     getScanDiff,
     listScanSchedules,
@@ -965,6 +966,7 @@ export default function App() {
     const [assetDepartments, setAssetDepartments] = useState([]);
     const [scanning, setScanning] = useState(false);
     const [scanJob, setScanJob] = useState(null);
+    const [cancellingScan, setCancellingScan] = useState(false);
     const [scanDiff, setScanDiff] = useState(null);
     const [schedules, setSchedules] = useState([]);
     const [scheduleFreq, setScheduleFreq] = useState('weekly');
@@ -1344,6 +1346,8 @@ export default function App() {
             return;
         }
         setScanning(true);
+        setScanJob(null);
+        setCancellingScan(false);
         setScannerError('');
         setScanDiff(null);
         try {
@@ -1373,10 +1377,14 @@ export default function App() {
     };
 
     const handleCancelScan = async () => {
+        setCancellingScan(true);
         try {
             await cancelJob(scanJob.id);
         } catch (err) {
-            setScannerError(err.message);
+            setCancellingScan(false);
+            // The scan can end just before the click. Its result is shown then, so that is no error.
+            const job = await getJob(scanJob.id).catch(() => null);
+            if (!job || job.status === 'queued' || job.status === 'running') setScannerError(err.message);
         }
     };
 
@@ -1849,15 +1857,21 @@ export default function App() {
                                                     if (a) setScanUrl(assetUrl(a));
                                                 }}
                                                 aria-label="Verified asset"
-                                                className="md:w-72 px-3 py-2.5 rounded-lg bg-[#060A12] border border-[#1E293B] text-sm text-white focus:outline-none focus:border-cyan-500"
+                                                className="min-w-0 md:w-48 xl:w-72 px-3 py-2.5 rounded-lg bg-[#060A12] border border-[#1E293B] text-sm text-white focus:outline-none focus:border-cyan-500"
                                             >
                                                 {scanAssets.map((a) => <option key={a.id} value={a.id}>{a.name} ({a.identifier})</option>)}
                                             </select>
-                                            <input value={scanUrl} onChange={(e) => setScanUrl(e.target.value)} aria-label="URL to scan" placeholder="https://example.com" className="flex-1 px-3.5 py-2.5 rounded-lg bg-[#060A12] border border-[#1E293B] text-sm font-mono text-white focus:outline-none focus:border-cyan-500" />
-                                            <button onClick={handleRunScan} disabled={scanning || !scanAuthorized} className="px-5 py-2.5 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-[#060A12] text-sm font-semibold flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60">
+                                            <input value={scanUrl} onChange={(e) => setScanUrl(e.target.value)} aria-label="URL to scan" placeholder="https://example.com" className="flex-1 min-w-0 px-3.5 py-2.5 rounded-lg bg-[#060A12] border border-[#1E293B] text-sm font-mono text-white focus:outline-none focus:border-cyan-500" />
+                                            <button onClick={handleRunScan} disabled={scanning || !scanAuthorized} className="shrink-0 whitespace-nowrap px-5 py-2.5 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-[#060A12] text-sm font-semibold flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60">
                                                 {scanning ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Play className="w-4 h-4" />}
                                                 {scanning ? 'Scanning...' : 'Run Scan'}
                                             </button>
+                                            {scanning && (
+                                                <button onClick={handleCancelScan} disabled={!scanJob || cancellingScan} className="shrink-0 whitespace-nowrap px-5 py-2.5 rounded-lg border border-rose-500/50 bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 text-sm font-semibold flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60">
+                                                    <X className="w-4 h-4" />
+                                                    {cancellingScan ? 'Cancelling...' : 'Cancel scan'}
+                                                </button>
+                                            )}
                                         </div>
                                         {scanning && scanJob && (
                                             <div className="space-y-1" role="status" aria-live="polite">
@@ -1865,7 +1879,6 @@ export default function App() {
                                                     <div className="h-full bg-cyan-500 transition-all" style={{ width: `${Math.max(5, scanJob.progress || 0)}%` }} />
                                                 </div>
                                                 <div className="text-[11px] font-mono text-slate-400">{scanJob.status === 'queued' ? 'Queued...' : `${scanJob.progress}% · ${scanJob.message}`}</div>
-                                                <button onClick={handleCancelScan} className="text-[11px] text-slate-400 hover:text-white underline cursor-pointer">Cancel scan</button>
                                             </div>
                                         )}
                                         <label className="flex items-start gap-2 text-[11px] text-slate-400 cursor-pointer">
