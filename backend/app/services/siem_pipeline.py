@@ -23,6 +23,7 @@ from fastapi import HTTPException, status
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
+from app.core import tenant_barrier
 from app.core.config import settings
 from app.core.tenancy import TenantContext, get_owned_or_404
 from app.models.organization import Organization
@@ -106,6 +107,7 @@ def authenticate_key(db: Session, raw: str | None) -> SiemIngestKey:
     key = db.query(SiemIngestKey).filter(SiemIngestKey.prefix == prefix).first()
     if key is None or key.revoked_at is not None or not hmac.compare_digest(key.key_hash, _hash(raw)):
         raise invalid
+    tenant_barrier.enter(db, key.organization_id)
     now = _now()
     if key.last_used_at is None or _aware(key.last_used_at) < now - timedelta(seconds=60):
         key.last_used_at = now

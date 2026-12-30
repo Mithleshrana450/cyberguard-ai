@@ -33,6 +33,7 @@ from fastapi import HTTPException, status
 from sqlalchemy import func, update
 from sqlalchemy.orm import Session
 
+from app.core import tenant_barrier
 from app.core.config import settings
 from app.core.permissions import ORG_MANAGE, SCANS_RUN, permissions_for
 from app.core.tenancy import TenantContext
@@ -253,6 +254,7 @@ def _context_for(db: Session, job: Job) -> TenantContext:
     perms = permissions_for(member.role)
     if SCANS_RUN not in perms:
         raise JobError("Not authorized: the person who started this scan may no longer run scans.")
+    tenant_barrier.enter(db, org.id, user.id)
     return TenantContext(user=user, organization=org, role=member.role, permissions=perms, member_id=member.id)
 
 

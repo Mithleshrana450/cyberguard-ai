@@ -25,6 +25,10 @@ class Settings(BaseSettings):
     # --- Database ---
     DATABASE_URL: str = "postgresql://cyberguard:cyberguard@db:5432/cyberguard_ai"
 
+    # PostgreSQL hides the rows of other organizations from requests (app/core/tenant_barrier.py). Only switch this off
+    # for a short time, to find a problem.
+    DATABASE_TENANT_BARRIER: bool = True
+
     # --- Redis ---
     REDIS_URL: str = "redis://redis:6379/0"
 

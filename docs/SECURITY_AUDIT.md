@@ -71,7 +71,7 @@ The TLS check uses the same resolver. Ownership verification before active scann
 - Module access is decided by the member's organization role through `core/permissions.py` (`require_perm`). Reports, the AI context and analytics include only modules the role may read.
 - Incident assignees must be active members of the same organization.
 - `tests/test_tenancy.py` (47 tests) seeds one record of every tenant-owned type into org A and checks that org B cannot list, fetch, modify, annotate, verify, export or ask the AI about it, including with a forged header. It also tests the migration backfill.
-- **Not yet done:** PostgreSQL row-level security as a second layer (planned for Phase 6 hardening). Isolation currently relies on application-level scoping, which the test suite covers.
+- **Second layer:** PostgreSQL row rules (Stage 1, migration `c7e2a4f9d1b6`). Requests, device agents, log ingest keys and scan jobs work as the role `cyberguard_tenant`, which sees one organization only. It has no access to sessions and two-factor secrets, and cannot change users or the audit log. The rules catch a query that forgets the organization. They do not stop somebody who can run any SQL, because the app's own role can switch back. Sign-in, platform administration and maintenance are not limited by them.
 
 ## CG-04 — Default JWT secret (High)
 
