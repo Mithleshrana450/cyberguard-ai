@@ -97,17 +97,18 @@ def _refuse_if_blocked(plan: dict, confirmed_ids) -> None:
 
 
 @contextmanager
-def _forensic_logs_unlocked(db: Session, org_id):
-    """The database refuses to delete custody log entries and case notes. The only exception is deleting the
-    whole organization, named here for this transaction (migration x9e5a2c8d6f4)."""
+def _logs_unlocked(db: Session, setting: str, value: str):
+    """The database refuses to change the audit log, custody log and case notes. There are two exceptions, each
+    switched on here for this transaction (migrations x9e5a2c8d6f4 and b4d9f6c2e8a3):
+    deleting_organization = its id, to delete its rows; removing_personal_data = on, to edit audit log details."""
     if db.get_bind().dialect.name == "postgresql":
-        name = text("SELECT set_config('cyberguard.deleting_organization', :org, true)")
-        db.execute(name, {"org": str(org_id)})
+        name = text("SELECT set_config(:name, :value, true)")
+        db.execute(name, {"name": f"cyberguard.{setting}", "value": value})
         yield
-        db.execute(name, {"org": ""})
+        db.execute(name, {"name": f"cyberguard.{setting}", "value": ""})
     else:  # SQLite (development and tests) has no such setting: lift the triggers inside the transaction
         triggers = db.execute(text("SELECT name, sql FROM sqlite_master WHERE type = 'trigger' "
-                                   "AND tbl_name LIKE 'forensic_%'")).all()
+                                   "AND (tbl_name LIKE 'forensic_%' OR tbl_name = 'audit_logs')")).all()
         for name, _ in triggers:
             db.execute(text(f'DROP TRIGGER "{name}"'))
         yield
@@ -128,7 +129,7 @@ def delete_organization(db: Session, org_id) -> None:
                 if parent in scopes:
                     scopes[table] = fk.parent.in_(select(fk.column).where(scopes[parent]))
                     break
-    with _forensic_logs_unlocked(db, org_id):
+    with _logs_unlocked(db, "deleting_organization", str(org_id)):
         for table in reversed(tables):
             if table in scopes:
                 db.execute(delete(table).where(scopes[table]))
@@ -143,10 +144,11 @@ def _remove_from_texts(db: Session, user: User) -> None:
     for column in (AuditLog.details, IncidentEvent.details, IncidentAction.target, VulnerabilityEvent.note,
                    SecurityAlert.description):
         model = column.class_
-        for row_id, value in db.query(model.id, column).filter(
-                func.lower(column).contains(email.lower(), autoescape=True)).all():
-            db.query(model).filter(model.id == row_id).update(
-                {column: pattern.sub(DELETED_NAME, value)}, synchronize_session=False)
+        rows = db.query(model.id, column).filter(func.lower(column).contains(email.lower(), autoescape=True)).all()
+        with _logs_unlocked(db, "removing_personal_data", "on"):
+            for row_id, value in rows:
+                db.query(model).filter(model.id == row_id).update(
+                    {column: pattern.sub(DELETED_NAME, value)}, synchronize_session=False)
     # This history line ends with only the name.
     ending = f": {user.full_name}"
     for event in db.query(IncidentEvent).filter(

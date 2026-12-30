@@ -10,9 +10,14 @@ in-process thread pool. Design notes:
   still active and verified, that its creator is still an active member
   allowed to run scans, and the plan limit - a schedule created months ago
   cannot outlive the permission it was created with.
-* Restarts: Render may restart or sleep the instance. On startup jobs left
-  `running` are marked failed ("interrupted") and `queued` jobs are
-  dispatched again. The cron tick does the same for stale jobs.
+* Restarts: Render may restart or sleep the instance. A running job reports
+  every step (`heartbeat_at`); without one for STALE_AFTER its server is gone
+  and the job is marked failed ("interrupted"). This is checked at startup,
+  by the cron tick, and when someone looks at a job or starts one. Another
+  instance's running jobs are left alone. Startup also dispatches `queued`
+  jobs again.
+* An end is final: `_finish` only ends a job that is still running, so a
+  late worker cannot overwrite "cancelled" or "interrupted".
 * Errors are stored as short messages; tracebacks go to the server log only.
 """
 
@@ -25,7 +30,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 
 from fastapi import HTTPException, status
-from sqlalchemy import update
+from sqlalchemy import func, update
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
@@ -37,13 +42,14 @@ from app.models.job import Job, JobKind, JobStatus, ScanSchedule
 from app.models.organization import MemberStatus, Organization, OrganizationMember
 from app.models.scan import ScanStatus
 from app.models.user import User
+from app.services.audit_log import record_audit_log
 
 logger = logging.getLogger(__name__)
 
 # Overridden in tests (shared in-memory engine).
 session_factory = SessionLocal
 _executor: ThreadPoolExecutor | None = None
-STALE_AFTER = timedelta(minutes=30)
+STALE_AFTER = timedelta(minutes=5)  # each step of a scan is limited to well under this
 
 
 def _now() -> datetime:
@@ -55,6 +61,10 @@ def _pool() -> ThreadPoolExecutor:
     if _executor is None:
         _executor = ThreadPoolExecutor(max_workers=max(1, settings.JOB_WORKERS), thread_name_prefix="cg-job")
     return _executor
+
+
+class JobStopped(Exception):
+    """The job was cancelled, or given up, while it was running."""
 
 
 class JobError(Exception):
@@ -73,6 +83,7 @@ def active_job_count(db: Session, org_id) -> int:
 
 def enqueue(db: Session, *, org_id, kind: JobKind, payload: dict, created_by=None, schedule_id=None,
             message: str = "Queued") -> Job:
+    recover(db, org_id=org_id)
     if active_job_count(db, org_id) >= settings.MAX_ACTIVE_JOBS_PER_ORG:
         raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS,
                             f"This organization already has {settings.MAX_ACTIVE_JOBS_PER_ORG} jobs queued or running. "
@@ -100,7 +111,8 @@ def run_job(job_id) -> None:
         claimed = db.execute(
             update(Job)
             .where(Job.id == job_id, Job.status == JobStatus.QUEUED)
-            .values(status=JobStatus.RUNNING, started_at=_now(), attempts=Job.attempts + 1, message="Starting")
+            .values(status=JobStatus.RUNNING, started_at=_now(), heartbeat_at=_now(),
+                    attempts=Job.attempts + 1, message="Starting")
         )
         db.commit()
         if claimed.rowcount != 1:
@@ -111,27 +123,38 @@ def run_job(job_id) -> None:
             if handler is None:
                 raise JobError(f"Unknown job kind {job.kind}")
             handler(db, job)
-            if job.status == JobStatus.RUNNING:
-                job.status = JobStatus.SUCCEEDED
-                job.progress = 100
+            db.commit()
+            ended = _finish(db, job_id, JobStatus.SUCCEEDED, progress=100)
+        except JobStopped:
+            return
         except JobError as exc:
             db.rollback()
-            job = db.query(Job).filter(Job.id == job_id).one()
-            job.status = JobStatus.FAILED
-            job.error = str(exc)[:1000]
-            job.message = "Failed"
+            ended = _finish(db, job_id, JobStatus.FAILED, error=str(exc)[:1000], message="Failed")
         except Exception:  # noqa: BLE001 - never let a job crash the worker thread
             logger.exception("Job %s failed", job_id)
             db.rollback()
-            job = db.query(Job).filter(Job.id == job_id).one()
-            job.status = JobStatus.FAILED
-            job.error = "Internal error while running the job. The error was logged."
-            job.message = "Failed"
-        job.finished_at = _now()
-        db.commit()
-        _after_job(db, job)
+            ended = _finish(db, job_id, JobStatus.FAILED, message="Failed",
+                            error="Internal error while running the job. The error was logged.")
+        if ended:
+            _after_job(db, db.query(Job).filter(Job.id == job_id).one())
     finally:
         db.close()
+
+
+def _finish(db: Session, job_id, to: JobStatus, *, only_from=(JobStatus.RUNNING,), **values) -> bool:
+    """End a job if it has not ended yet. False when something else ended it first. Commits."""
+    ended = db.execute(update(Job).where(Job.id == job_id, Job.status.in_(only_from))
+                       .values(status=to, finished_at=_now(), **values)
+                       .execution_options(synchronize_session=False)).rowcount == 1
+    db.commit()
+    db.expire_all()
+    return ended
+
+
+def cancel(db: Session, job: Job) -> bool:
+    """False when the job had already ended. A running worker notices at its next step."""
+    return _finish(db, job.id, JobStatus.CANCELLED, only_from=(JobStatus.QUEUED, JobStatus.RUNNING),
+                   message="Cancelled")
 
 
 def _after_job(db: Session, job: Job) -> None:
@@ -144,6 +167,8 @@ def _after_job(db: Session, job: Job) -> None:
     schedule.last_error = None if job.status == JobStatus.SUCCEEDED else (job.error or "Failed")[:500]
     if job.status == JobStatus.FAILED and job.error and job.error.startswith("Not authorized:"):
         schedule.enabled = False
+        record_audit_log(db, None, "scan_schedule.disabled", details=f"{schedule.target_url} {job.error}"[:2000],
+                         organization_id=schedule.organization_id, commit=False)
     if job.status == JobStatus.FAILED:
         notify_schedule_failed(db, schedule)
     db.commit()
@@ -167,26 +192,22 @@ def notify_schedule_failed(db: Session, schedule: ScanSchedule) -> None:
 # recovery / housekeeping
 # --------------------------------------------------------------------------
 
-def recover(db: Session, *, stale_only: bool) -> dict:
-    """Fail jobs that can no longer finish; re-dispatch queued ones.
-    stale_only=False (startup): every `running` job is orphaned by the restart."""
-    q = db.query(Job).filter(Job.status == JobStatus.RUNNING)
-    if stale_only:
-        q = q.filter(Job.started_at < _now() - STALE_AFTER)
-    interrupted = q.all()
-    for job in interrupted:
-        job.status = JobStatus.FAILED
-        job.error = "Interrupted (the server restarted or the job timed out). Run it again."
-        job.message = "Failed"
-        job.finished_at = _now()
-    db.commit()
-    for job in interrupted:
-        _after_job(db, job)
-    queued = [j.id for j in db.query(Job.id).filter(Job.status == JobStatus.QUEUED)]
-    if not stale_only:
-        for job_id in queued:
-            dispatch(job_id)
-    return {"failed": len(interrupted), "redispatched": len(queued) if not stale_only else 0}
+def recover(db: Session, *, org_id=None, redispatch: bool = False) -> dict:
+    """Fail running jobs whose server is gone. redispatch (at startup): also start `queued` jobs again."""
+    q = db.query(Job.id).filter(Job.status == JobStatus.RUNNING,
+                                func.coalesce(Job.heartbeat_at, Job.started_at) < _now() - STALE_AFTER)
+    if org_id:
+        q = q.filter(Job.organization_id == org_id)
+    failed = 0
+    for (job_id,) in q.all():
+        if _finish(db, job_id, JobStatus.FAILED, message="Failed",
+                   error="Interrupted (the server restarted or the job timed out). Run it again."):
+            failed += 1
+            _after_job(db, db.query(Job).filter(Job.id == job_id).one())
+    queued = [i for (i,) in db.query(Job.id).filter(Job.status == JobStatus.QUEUED)] if redispatch else []
+    for job_id in queued:
+        dispatch(job_id)
+    return {"failed": failed, "redispatched": len(queued)}
 
 
 def purge_finished(db: Session, days: int | None = None) -> int:
@@ -203,7 +224,14 @@ def purge_finished(db: Session, days: int | None = None) -> int:
 # --------------------------------------------------------------------------
 
 def _progress(db: Session, job: Job):
+    from app.services.scanner_service import ScanCancelled
+
     def report(pct: int, msg: str) -> None:
+        db.commit()
+        db.refresh(job)
+        if job.status != JobStatus.RUNNING:
+            raise ScanCancelled()
+        job.heartbeat_at = _now()
         job.progress = max(0, min(99, int(pct)))
         job.message = msg[:255]
         db.commit()
@@ -232,7 +260,7 @@ def _run_scan_job(db: Session, job: Job) -> None:
     from app.services import plan_service, vuln_service
     from app.services.asset_analysis import host_is_covered
     from app.services.asset_service import authorize_scan_target, record_scan_result
-    from app.services.scanner_service import _validate_target_url, run_scan
+    from app.services.scanner_service import ScanCancelled, _validate_target_url, run_scan
 
     payload = json.loads(job.payload or "{}")
     ctx = _context_for(db, job)
@@ -255,17 +283,23 @@ def _run_scan_job(db: Session, job: Job) -> None:
         return host_is_covered(host, asset.hostname, asset.asset_type, asset.verification_method)
 
     report = _progress(db, job)
-    scan = run_scan(
-        db, ctx.user_id, target, organization_id=ctx.org_id, asset_id=asset.id, host_allowed=_allowed,
-        dns_domain=asset.hostname if asset.asset_type == AssetType.DOMAIN and asset.hostname else None,
-        progress=report,
-    )
+    try:
+        scan = run_scan(
+            db, ctx.user_id, target, organization_id=ctx.org_id, asset_id=asset.id, host_allowed=_allowed,
+            dns_domain=asset.hostname if asset.asset_type == AssetType.DOMAIN and asset.hostname else None,
+            progress=report,
+        )
+    except ScanCancelled:
+        raise JobStopped()
     job.scan_id = scan.id
     record_scan_result(db, ctx, asset, scan)
     if scan.status != ScanStatus.COMPLETED:
         db.commit()
         raise JobError(scan.error_message or "Scan failed.")
-    report(95, "Updating vulnerabilities")
+    try:
+        report(95, "Updating vulnerabilities")
+    except ScanCancelled:
+        raise JobStopped()
     stats = vuln_service.ingest_scan(db, scan, asset, ctx.user_id)
     job.message = (f"Score {scan.security_score}. Vulnerabilities: {stats['new']} new, {stats['reopened']} reopened, "
                    f"{stats['still_open']} still open, {stats['verified']} verified fixed.")[:255]

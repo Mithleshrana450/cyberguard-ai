@@ -228,7 +228,7 @@ function Detail({ vulnId, can, members, onChanged, onClose, showToast }) {
                     </div>
                     <h2 className="text-sm font-semibold text-white break-words">{vuln.title}</h2>
                     <div className="text-[11px] font-mono text-slate-400 break-all">
-                        {vuln.asset_identifier || 'No asset'} · {vuln.source === 'scanner' ? vuln.check_id : 'reported manually'}
+                        {vuln.location || vuln.asset_identifier || 'No asset'} · {vuln.source === 'scanner' ? vuln.check_id : 'reported manually'}
                         {vuln.cwe ? ` · ${vuln.cwe}` : ''}{vuln.cvss_score != null ? ` · CVSS ${vuln.cvss_score}` : ''}
                     </div>
                     {vuln.cve_ids.length > 0 && <div className="text-[11px] font-mono text-cyan-300">{vuln.cve_ids.join(', ')}</div>}
@@ -442,7 +442,7 @@ export default function VulnerabilitiesPage({ can, showToast, initialId = null }
                                         <div className="flex items-center gap-1.5">{v.known_exploited && <Flame className="w-3.5 h-3.5 text-red-400 shrink-0" title="Known exploited (CISA KEV)" />}<span>{v.title}</span></div>
                                         {v.cve_ids.length > 0 && <div className="text-[10px] font-mono text-cyan-300">{v.cve_ids.join(', ')}</div>}
                                     </td>
-                                    <td className="p-3 font-mono text-slate-300">{v.asset_identifier || '—'}</td>
+                                    <td className="p-3 font-mono text-slate-300">{v.location || v.asset_identifier || '—'}</td>
                                     <td className={`p-3 ${STATUS_CLS[v.status]}`}>{STATUS_LABEL[v.status]}</td>
                                     <td className="p-3 text-slate-300">{v.assignee_email || <span className="text-slate-500">—</span>}</td>
                                     <td className={`p-3 font-mono ${v.overdue ? 'text-red-300' : 'text-slate-300'}`}>{fmt(v.due_at)}</td>

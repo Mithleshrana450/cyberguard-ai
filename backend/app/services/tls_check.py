@@ -12,11 +12,13 @@ import socket
 import ssl
 from datetime import datetime, timezone
 
-from app.core.net_safety import UnsafeDestinationError, assert_public_host
+from app.core.net_safety import Deadline, UnsafeDestinationError, assert_public_host
 from app.models.scan import FindingCategory, FindingSeverity
 from app.services.scan_analysis import Finding
 
 
+HANDSHAKE_TIME = 8.0  # seconds for one connection and handshake together
+_CERT_HAS_EXPIRED = 10  # OpenSSL's X509_V_ERR_CERT_HAS_EXPIRED
 _LEGACY = {
     "TLSv1": ("tls1_0_accepted", FindingSeverity.HIGH),
     "TLSv1.1": ("tls1_1_accepted", FindingSeverity.MEDIUM),
@@ -25,7 +27,8 @@ _LEGACY = {
 
 def _probe(ip: str, hostname: str, port: int, version: "ssl.TLSVersion", timeout: float) -> bool | None:
     """One handshake limited to `version`. True = server accepted, False =
-    refused, None = this client cannot offer that version (result unknown).
+    refused, None = unknown: this client cannot offer that version, or the
+    server could not be reached or did not answer in time.
     Only a handshake is performed - no data is sent after it."""
     ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
     ctx.check_hostname = False
@@ -39,27 +42,34 @@ def _probe(ip: str, hostname: str, port: int, version: "ssl.TLSVersion", timeout
     except (ValueError, ssl.SSLError):
         return None
     try:
-        with socket.create_connection((ip, port), timeout=timeout) as sock:
+        sock = socket.create_connection((ip, port), timeout=timeout)
+    except OSError:
+        return None
+    with Deadline(HANDSHAKE_TIME) as deadline, sock:
+        deadline.watch(sock)
+        try:
             with ctx.wrap_socket(sock, server_hostname=hostname):
                 return True
-    except ssl.SSLError as exc:
-        if "NO_PROTOCOLS_AVAILABLE" in str(exc) or "NO_CIPHERS_AVAILABLE" in str(exc):
+        except TimeoutError:
             return None
-        return False
-    except OSError:
-        return False
+        except ssl.SSLError as exc:
+            if "NO_PROTOCOLS_AVAILABLE" in str(exc) or "NO_CIPHERS_AVAILABLE" in str(exc):
+                return None
+            return None if deadline.expired.is_set() else False
+        except OSError:  # servers also refuse a version by closing the connection
+            return None if deadline.expired.is_set() else False
 
 
 def check_tls_configuration(hostname: str, ip: str, port: int = 443, timeout: float = 4.0) -> tuple[list[Finding], bool]:
     """Which protocol versions the server accepts. Returns (findings, ran);
-    ran is False when this client could not test the legacy versions."""
+    ran is False when the result for any legacy version is unknown."""
     findings: list[Finding] = []
-    tested = False
+    tested = True
     for name, version in (("TLSv1", ssl.TLSVersion.TLSv1), ("TLSv1.1", ssl.TLSVersion.TLSv1_1)):
         result = _probe(ip, hostname, port, version, timeout)
         if result is None:
+            tested = False
             continue
-        tested = True
         if result:
             check, severity = _LEGACY[name]
             findings.append(Finding(
@@ -97,11 +107,27 @@ def check_tls_certificate(hostname: str, port: int = 443, timeout: float = 5.0, 
 
     try:
         context = ssl.create_default_context()
-        with socket.create_connection((addresses[0], port), timeout=timeout) as sock:
+        with (Deadline(HANDSHAKE_TIME) as deadline,
+              socket.create_connection((addresses[0], port), timeout=timeout) as sock):
+            deadline.watch(sock)
             with context.wrap_socket(sock, server_hostname=hostname) as ssock:
                 cert = ssock.getpeercert()
                 protocol_version = ssock.version()
     except ssl.SSLCertVerificationError as exc:
+        if exc.verify_code == _CERT_HAS_EXPIRED:
+            findings.append(
+                Finding(
+                    category=FindingCategory.TLS,
+                    severity=FindingSeverity.CRITICAL,
+                    title="TLS certificate has expired",
+                    check_id="tls.cert_expired",
+                    cwe="CWE-298",
+                    description=f"A certificate presented by {hostname} has expired. Browsers "
+                    "will show a security warning to every visitor.",
+                    recommendation="Renew the TLS certificate immediately.",
+                )
+            )
+            return findings
         findings.append(
             Finding(
                 category=FindingCategory.TLS,
@@ -132,20 +158,7 @@ def check_tls_certificate(hostname: str, port: int = 443, timeout: float = 5.0, 
         )
         days_remaining = (expires_at - datetime.now(timezone.utc)).days
 
-        if days_remaining < 0:
-            findings.append(
-                Finding(
-                    category=FindingCategory.TLS,
-                    severity=FindingSeverity.CRITICAL,
-                    title="TLS certificate has expired",
-                    check_id="tls.cert_expired",
-                    cwe="CWE-298",
-                    description=f"The certificate expired on {expires_at.date()}. Browsers "
-                    "will show a security warning to every visitor.",
-                    recommendation="Renew the TLS certificate immediately.",
-                )
-            )
-        elif days_remaining < 14:
+        if days_remaining < 14:
             findings.append(
                 Finding(
                     category=FindingCategory.TLS,

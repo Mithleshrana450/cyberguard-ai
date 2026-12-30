@@ -1,4 +1,4 @@
-from tests.conftest import make_verified_asset, scan_body
+from tests.conftest import FakeResponse, make_verified_asset, scan_body
 """
 Scanner API tests.
 
@@ -10,7 +10,7 @@ completely, so the test is fast, deterministic, and runs the same way
 whether or not the sandbox/CI machine has real internet access.
 """
 
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
 from tests.test_auth import TEST_USER
 
@@ -24,11 +24,7 @@ def _get_access_token(client):
 
 
 def _mock_response(headers=None, text="", status_code=200):
-    mock = MagicMock()
-    mock.headers = headers or {}
-    mock.text = text
-    mock.status_code = status_code
-    return mock
+    return FakeResponse(status_code, headers, text)
 
 
 def test_create_scan_requires_auth(client):

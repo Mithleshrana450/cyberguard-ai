@@ -12,7 +12,8 @@ def record_audit_log(
     organization_id=None,
     commit: bool = True,
 ) -> AuditLog:
-    """Append an audit record. organization_id=None means a platform-level event."""
+    """Append an audit record. organization_id=None means a platform-level event,
+    actor_id=None something the system did by itself."""
     entry = AuditLog(
         actor_id=actor_id,
         action=action[:64],

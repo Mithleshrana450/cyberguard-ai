@@ -2,7 +2,6 @@
 
 import uuid
 from datetime import datetime, timedelta, timezone
-from unittest.mock import MagicMock
 
 import pytest
 
@@ -13,7 +12,7 @@ from app.models.organization import OrganizationMember
 from app.models.scan import FindingSeverity
 from app.models.vulnerability import Vulnerability, VulnStatus
 from app.services import dns_check, kev_service, scan_analysis, scanner_service
-from tests.conftest import TestingSessionLocal, make_verified_asset, scan_body, set_org_role
+from tests.conftest import FakeResponse, TestingSessionLocal, make_verified_asset, scan_body, set_org_role
 
 PASSWORD = "StrongPass123"
 GOOD_HEADERS = {
@@ -34,11 +33,7 @@ def _signup(client, email):
 
 
 def _resp(headers=None, text="", status_code=200):
-    r = MagicMock()
-    r.headers = headers or {}
-    r.text = text
-    r.status_code = status_code
-    return r
+    return FakeResponse(status_code, headers, text)
 
 
 class FakeSite:
@@ -276,10 +271,10 @@ def test_recover_fails_orphaned_running_jobs():
     fresh = Job(organization_id=org.id, kind="scan", status=JobStatus.RUNNING, started_at=datetime.now(timezone.utc))
     db.add_all([old, fresh])
     db.commit()
-    assert job_runner.recover(db, stale_only=True)["failed"] == 1
+    # Also at startup: the fresh one may be running on another instance.
+    assert job_runner.recover(db, redispatch=True)["failed"] == 1
     db.refresh(fresh)
     assert fresh.status == JobStatus.RUNNING
-    assert job_runner.recover(db, stale_only=False)["failed"] == 1
     db.refresh(old)
     assert old.status == JobStatus.FAILED and "Interrupted" in old.error
     db.close()

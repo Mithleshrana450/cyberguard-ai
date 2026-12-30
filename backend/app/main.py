@@ -101,13 +101,13 @@ async def lifespan(_app: FastAPI):
         logger.warning("Startup DB initialization skipped/failed: %s", exc)
 
     try:
-        # Phase 4.1: jobs left running by a previous process can never finish.
+        # Phase 4.1: jobs whose server is gone can never finish; queued ones start again.
         from app.db.session import SessionLocal
         from app.services import job_runner
 
         db = SessionLocal()
         try:
-            recovered = job_runner.recover(db, stale_only=False)
+            recovered = job_runner.recover(db, redispatch=True)
             if recovered["failed"] or recovered["redispatched"]:
                 logger.info("Background jobs recovered at startup: %s", recovered)
             from app.services import notifications as notification_service

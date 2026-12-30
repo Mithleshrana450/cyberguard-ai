@@ -229,3 +229,27 @@ Render/Cloudflare terminate TLS, so `request.client.host` is the proxy. **Fix:**
 **Speed, no problem found.** One organization with 150,000 log events, 15,000 alerts, 5,000 vulnerabilities, 3,000 incidents and 20,000 indicators: nearly every page's data came in under 0.13 seconds, a first search in vulnerabilities took 0.3 and the largest export 0.8. 30 people at once (120 requests) all got an answer, in 4.1 seconds together. Measured on a development computer; the free hosting is slower and needs time to wake up.
 
 **Still open:** the points under "Accepted or open" above. The unused pages and their packages are removed, and `npm audit` now blocks a pull request. There are no automatic tests of the website in a browser.
+
+---
+
+# Review of 30 December 2026 (repairs)
+
+**Method:** reading the code, and a test for each defect that failed before its repair (`tests/test_stage0_repairs.py`).
+
+| ID | Severity | Finding | Status |
+|---|---|---|---|
+| CG-36 | High | Answers of scanned sites were downloaded and unpacked completely before they were cut to the size limit | Fixed: reading stops at the limit, also for compressed answers |
+| CG-37 | High | A site that answers very slowly could hold a scan worker for a long time | Fixed: one time limit covers a request with its redirects and body, and each TLS handshake |
+| CG-38 | High | A clean scan of one host marked the open issues of other hosts of the same asset as verified | Fixed: vulnerabilities belong to a host; the migration opens such rows again |
+| CG-39 | Medium | A redirect from HTTP to HTTPS was reported as "not served over HTTPS" | Fixed: the page that answered is judged |
+| CG-40 | Medium | The certificate check always used port 443 | Fixed: it uses the port of the scanned address |
+| CG-41 | Medium | A starting server marked running jobs of other servers as failed | Fixed: only jobs without a sign of life for 5 minutes |
+| CG-42 | Medium | Platform administrators could read an organization without a trace | Fixed: an entry in that organization's audit log, at most one per hour |
+| CG-43 | Medium | Security headers were only checked for presence | Fixed: values that do not protect are reported; `frame-ancestors` counts as clickjacking protection |
+| CG-44 | Medium | A running scan could not be stopped | Fixed: `POST /jobs/{id}/cancel` and a button |
+| CG-45 | Low | The older scan route recorded no vulnerabilities | Fixed |
+| CG-46 | Low | An expired certificate made the scan fail instead of being reported; a server that did not answer was reported as "no TLS 1.3" | Fixed |
+| CG-47 | Low | Two simultaneous uses of one refresh token could both succeed | Fixed: the row is locked |
+| CG-48 | Low | The audit log could be changed, and could not record what the system does by itself | Fixed: append-only in the database, apart from deleting an organization and removing a deleted person's name |
+
+**Still open:** the hourly maintenance call is unreliable while the API runs on a hosting plan that sleeps. A scan looks at one page, and a vulnerability does not say which page of the host it was found on.

@@ -356,7 +356,7 @@ export default function TeamPage({ org, currentUserId, can, onOrgChanged, onLeft
                             {logs.map((l) => (
                                 <tr key={l.id}>
                                     <td className="p-3 text-slate-400 whitespace-nowrap">{fmt(l.created_at)}</td>
-                                    <td className="p-3 text-slate-300">{memberEmail(l.actor_id)}</td>
+                                    <td className="p-3 text-slate-300">{l.actor_id ? memberEmail(l.actor_id) : 'System'}</td>
                                     <td className="p-3 font-mono text-cyan-300">{l.action}</td>
                                     <td className="p-3 text-slate-300">{l.details}</td>
                                 </tr>

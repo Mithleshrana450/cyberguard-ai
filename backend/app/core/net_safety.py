@@ -22,16 +22,20 @@ from __future__ import annotations
 import ipaddress
 import socket
 import threading
+import time
+import zlib
 from urllib.parse import urljoin, urlparse
 
 import requests
 from requests.adapters import HTTPAdapter
 from urllib3.connection import HTTPConnection, HTTPSConnection
 from urllib3.connectionpool import HTTPConnectionPool, HTTPSConnectionPool
+from urllib3.exceptions import HTTPError
 
 ALLOWED_SCHEMES = {"http", "https"}
 ALLOWED_PORTS = {80, 443, 8080, 8443}
 MAX_REDIRECTS = 5
+TOTAL_TIME = 20  # seconds for one GET with all its redirects and the body
 
 _EXTRA_BLOCKED_NETWORKS = [
     ipaddress.ip_network("100.64.0.0/10"),  # CGNAT
@@ -115,15 +119,59 @@ def validate_outbound_url(url: str) -> str:
     return url
 
 
-_limit = threading.local()
+class Deadline:
+    """Ends a connection when its total time is up.
+
+    Socket timeouts count from the last byte, so a server that answers one byte at a time could hold a request
+    for hours. A connection that was cut can look like the end of a complete answer: check `expired`."""
+
+    def __init__(self, seconds: float):
+        self._end = time.monotonic() + seconds
+        self._lock = threading.Lock()
+        self._sock = None
+        self._timer = None
+        self.expired = threading.Event()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_exc) -> None:
+        self.close()
+
+    def remaining(self) -> float:
+        return max(0.0, self._end - time.monotonic())
+
+    def watch(self, sock) -> None:
+        self.close()  # the connection of the previous redirect hop
+        with self._lock:
+            self._sock = sock.dup()  # still works after TLS has taken over the original
+        self._timer = threading.Timer(self.remaining(), self._hang_up)
+        self._timer.daemon = True
+        self._timer.start()
+
+    def _hang_up(self) -> None:
+        self.expired.set()
+        with self._lock:
+            if self._sock is None:
+                return
+            try:
+                self._sock.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass  # already closed
+            self._sock.close()
+            self._sock = None
+
+    def close(self) -> None:
+        if self._timer:
+            self._timer.cancel()
+        with self._lock:
+            if self._sock is not None:
+                self._sock.close()
+                self._sock = None
 
 
-def _hang_up(sock, too_slow: threading.Event) -> None:
-    too_slow.set()
-    try:
-        sock.shutdown(socket.SHUT_RDWR)
-    except OSError:
-        pass  # already closed
+_limit = threading.local()  # .deadline: applies to connections this thread opens
+_TOO_SLOW = "The answer took too long."
 
 
 class _CheckedAddress:
@@ -136,13 +184,8 @@ class _CheckedAddress:
             sock = super()._new_conn()
         finally:
             self._dns_host = name
-        if getattr(_limit, "seconds", None):
-            # Timeouts count from the last byte, so a server that answers one byte at a time could hold a
-            # request for hours. The copy still works after TLS has taken over the original.
-            _limit.sock = sock.dup()
-            _limit.timer = threading.Timer(_limit.seconds, _hang_up, (_limit.sock, _limit.too_slow))
-            _limit.timer.daemon = True
-            _limit.timer.start()
+        if getattr(_limit, "deadline", None):
+            _limit.deadline.watch(sock)
         return sock
 
 
@@ -186,30 +229,41 @@ def post(url: str, *, body: bytes, headers: dict, timeout: float, total: float) 
     """One POST without following redirects, over within about `total` seconds. Returns the status code and
     the start of the answer."""
     validate_outbound_url(url)
-    _limit.seconds, _limit.sock, _limit.timer, _limit.too_slow = total, None, None, threading.Event()
+    _limit.deadline = Deadline(total)
     try:
-        with _session() as session, session.post(
+        with _limit.deadline as deadline, _session() as session, session.post(
                 url, data=body, headers={**headers, "Accept-Encoding": "identity"}, timeout=timeout,
                 allow_redirects=False, stream=True) as response:
-            if _limit.too_slow.is_set():
-                # On Linux the cut connection looks like the end of a complete answer.
-                raise requests.Timeout("The answer took too long.")
+            if deadline.expired.is_set():
+                raise requests.Timeout(_TOO_SLOW)
             try:
                 answer = response.raw.read(200, decode_content=False)
             except Exception:  # noqa: BLE001 - the status code already arrived; the text is only a hint
                 answer = b""
             return response.status_code, answer.decode("utf-8", "replace")
     finally:
-        _limit.seconds = None
-        if _limit.timer:
-            _limit.timer.cancel()
-            _limit.sock.close()
+        _limit.deadline = None
 
 
-def fetch(url: str, *, timeout: float, headers: dict):
+def fetch(url: str, *, timeout: float, headers: dict, deadline: Deadline | None = None):
     """One GET without following redirects. The body is only read when asked for."""
     session = _session()
-    return session.get(url, timeout=timeout, headers=headers, allow_redirects=False, stream=True)
+    if deadline:
+        timeout = max(0.1, min(timeout, deadline.remaining()))
+    _limit.deadline = deadline
+    try:
+        response = session.get(url, timeout=timeout, headers=headers, allow_redirects=False, stream=True)
+    except requests.RequestException as exc:
+        if deadline and deadline.expired.is_set():
+            raise requests.Timeout(_TOO_SLOW) from exc
+        raise
+    finally:
+        _limit.deadline = None
+    if deadline and deadline.expired.is_set():
+        response.close()
+        raise requests.Timeout(_TOO_SLOW)
+    response.deadline = deadline
+    return response
 
 
 def safe_get(
@@ -219,6 +273,7 @@ def safe_get(
     headers: dict | None = None,
     max_redirects: int = MAX_REDIRECTS,
     host_allowed=None,
+    total: float = TOTAL_TIME,
 ):
     """GET a URL, validating the destination and every redirect hop.
 
@@ -226,9 +281,23 @@ def safe_get(
     request (including redirect hops), e.g. to keep an authorized scan on the
     verified asset's hosts.
 
+    total: seconds for everything together, redirects and body included.
+
     Returns (final_response, redirect_chain). The response is opened with
     stream=True so callers that only need headers never download the body.
+    Read the body with `read_text_capped`, or call `close_response`.
     """
+    deadline = Deadline(total)
+    try:
+        return _follow(url, deadline, timeout, headers, max_redirects, host_allowed)
+    except BaseException:
+        deadline.close()
+        raise
+
+
+def _follow(url: str, deadline: Deadline, timeout: float, headers: dict | None, max_redirects: int, host_allowed):
+    # Only encodings that read_text_capped can unpack with a limit.
+    headers = {"Accept-Encoding": "gzip, deflate", **(headers or {})}
     chain: list[str] = []
     current = url
     for _ in range(max_redirects + 1):
@@ -239,7 +308,9 @@ def safe_get(
                 raise UnsafeDestinationError(
                     f"Redirect to '{hop_host}' was not followed: it is outside the authorized asset."
                 )
-        response = fetch(current, timeout=timeout, headers=headers or {})
+        if not deadline.remaining():
+            raise requests.Timeout(_TOO_SLOW)
+        response = fetch(current, timeout=timeout, headers=headers, deadline=deadline)
         status_code = getattr(response, "status_code", 200)
         location = None
         try:
@@ -258,14 +329,52 @@ def safe_get(
     raise UnsafeDestinationError(f"Too many redirects (>{max_redirects}).")
 
 
-def read_text_capped(response, max_bytes: int = 512 * 1024) -> str:
-    """Return response text, refusing bodies that declare a size over max_bytes."""
-    declared = None
+def close_response(response) -> None:
+    """Hang up without reading the rest of the body."""
     try:
-        declared = int(response.headers.get("Content-Length", "0") or 0)
-    except (AttributeError, TypeError, ValueError):
-        declared = None
-    if declared and declared > max_bytes:
-        return ""
-    text = response.text or ""
-    return text[:max_bytes]
+        response.close()
+    finally:
+        if getattr(response, "deadline", None):
+            response.deadline.close()
+
+
+def _unpacker(encoding: str):
+    if encoding in ("", "identity"):
+        return None
+    if encoding in ("gzip", "x-gzip", "deflate"):
+        return zlib.decompressobj(47)  # gzip or zlib, whichever the data starts with
+    raise requests.exceptions.ContentDecodingError(f"Unsupported content encoding '{encoding[:40]}'.")
+
+
+def read_text_capped(response, max_bytes: int = 512 * 1024) -> str:
+    """The start of the body as text: at most max_bytes after unpacking, and never downloads much more than that.
+    Bodies that declare a larger size give "". Closes the response. Raises requests.RequestException."""
+    try:
+        try:
+            if int(response.headers.get("Content-Length") or 0) > max_bytes:
+                return ""
+        except ValueError:
+            pass
+        unpack = _unpacker((response.headers.get("Content-Encoding") or "").strip().lower())
+        body = bytearray()
+        while len(body) < max_bytes:
+            chunk = response.raw.read(16384, decode_content=False)
+            if not chunk:
+                break
+            body += unpack.decompress(chunk, max_bytes - len(body)) if unpack else chunk
+            if unpack and unpack.eof:
+                break
+        if response.deadline and response.deadline.expired.is_set():
+            raise requests.Timeout(_TOO_SLOW)
+    except (HTTPError, OSError, ValueError, zlib.error) as exc:
+        if isinstance(exc, requests.RequestException):
+            raise
+        if response.deadline and response.deadline.expired.is_set():
+            raise requests.Timeout(_TOO_SLOW) from exc
+        raise requests.ConnectionError(f"The body could not be read ({type(exc).__name__}).") from exc
+    finally:
+        close_response(response)
+    try:
+        return bytes(body[:max_bytes]).decode(response.encoding or "utf-8", "replace")
+    except LookupError:  # the site names a character set that does not exist
+        return bytes(body[:max_bytes]).decode("utf-8", "replace")

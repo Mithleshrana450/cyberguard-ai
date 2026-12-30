@@ -215,7 +215,8 @@ def revoke_all_user_tokens(db: Session, user_id) -> int:
 
 def refresh_access_token(db: Session, raw_refresh_token: str) -> dict:
     token_hash = hashlib.sha256(raw_refresh_token.encode()).hexdigest()
-    token_row = db.query(RefreshToken).filter(RefreshToken.token_hash == token_hash).first()
+    # Locked, so that of two simultaneous uses the second one sees that the token was already used.
+    token_row = db.query(RefreshToken).filter(RefreshToken.token_hash == token_hash).with_for_update().first()
 
     if not token_row:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Refresh token is invalid or expired.")

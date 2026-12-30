@@ -25,7 +25,7 @@ class UserUpdateRequest(BaseModel):
 
 class AuditLogResponse(BaseModel):
     id: uuid.UUID
-    actor_id: uuid.UUID
+    actor_id: uuid.UUID | None
     action: str
     target_user_id: uuid.UUID | None
     details: str
