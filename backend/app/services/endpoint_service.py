@@ -24,6 +24,7 @@ from fastapi import HTTPException, status
 from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
+from app.core import tenant_barrier
 from app.core.tenancy import TenantContext, get_owned_or_404
 from app.models.endpoint import Device, DeviceSoftware, EnrollmentToken
 from app.models.siem import SiemAlert, SiemAlertStatus, SiemEvent
@@ -147,6 +148,7 @@ def enroll(db: Session, raw_token: str, data: dict, client_ip: str | None) -> tu
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, _INVALID_TOKEN)
 
     org_id = token.organization_id
+    tenant_barrier.enter(db, org_id)
     now = _now()
     cred_prefix = secrets.token_hex(4)
     credential = f"{DEVICE_PREFIX}{cred_prefix}_{secrets.token_urlsafe(32)}"
@@ -201,6 +203,7 @@ def authenticate_device(db: Session, raw: str | None) -> Device:
     if device is None or device.revoked_at is not None or not hmac.compare_digest(device.credential_hash,
                                                                                   _hash(raw.strip())):
         raise invalid
+    tenant_barrier.enter(db, device.organization_id)
     return device
 
 

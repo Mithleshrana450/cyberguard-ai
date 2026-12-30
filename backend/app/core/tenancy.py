@@ -13,6 +13,7 @@ Rules (see docs/SYSTEM_ARCHITECTURE.md §B.1):
   5. Every tenant-owned query goes through `scoped()` and every by-id fetch
      through `get_owned_or_404()`, which returns 404 for other tenants'
      records (no existence oracle).
+  6. PostgreSQL enforces the same limit once more (tenant_barrier.py).
 """
 
 from __future__ import annotations
@@ -24,6 +25,7 @@ from datetime import datetime, timedelta, timezone
 from fastapi import Depends, Header, HTTPException, status
 from sqlalchemy.orm import Query, Session
 
+from app.core import tenant_barrier
 from app.core.deps import get_current_user
 from app.core.permissions import permissions_for
 from app.db.session import get_db
@@ -113,6 +115,7 @@ def get_tenant_context(
     db: Session = Depends(get_db),
 ) -> TenantContext:
     ctx = resolve_tenant(db, current_user, _parse_org_id(x_organization_id))
+    tenant_barrier.enter(db, ctx.org_id, ctx.user_id, platform_admin=ctx.is_platform_admin)
     if ctx.via_platform_admin:
         _record_admin_entry(db, ctx)
     return ctx

@@ -117,6 +117,8 @@ async def lifespan(_app: FastAPI):
             db.close()
     except Exception as exc:  # noqa: BLE001
         logger.warning("Job recovery skipped/failed: %s", exc)
+    if settings.is_production and not settings.DATABASE_TENANT_BARRIER:
+        logger.critical("DATABASE_TENANT_BARRIER is off: the database does not keep organizations apart")
     from app.services import maintenance
 
     scheduler = maintenance.start_scheduler()

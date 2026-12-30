@@ -76,7 +76,7 @@ External HTTPS: VirusTotal v3 · Groq (OpenAI-compatible) · Cloudflare Turnstil
 - **Every tenant-owned table** gets `organization_id UUID NOT NULL REFERENCES organizations(id)` plus a composite index `(organization_id, created_at DESC)`.
 - **Tenant context:** the client sends `X-Organization-Id`. `get_tenant_context()` loads the membership row for `(user, org)` and returns 403 if it is missing or inactive. It never trusts the header alone. Platform super-admins get explicit, audited cross-org access.
 - **Query enforcement:** services take a `TenantContext` and use `scoped(query, Model, ctx)`, which adds `Model.organization_id == ctx.org_id`. Object fetches use `get_owned_or_404(Model, id, ctx)`, which returns 404 for cross-tenant IDs (no existence oracle).
-- **Defence in depth (Postgres):** Row-Level Security policies on tenant tables, using `SET LOCAL app.current_org = :org` per transaction. This is enabled after the app-level scoping is fully tested.
+- **Defence in depth (Postgres):** Row-Level Security policies for the role `cyberguard_tenant`. `app/core/tenant_barrier.py` switches to it, and names the organization, in every transaction of a request that belongs to one. A new table needs a policy in its migration; a test checks that.
 - **Tests:** a parametrized cross-tenant suite creates org A and org B and asserts that every list, get, update and delete endpoint returns 404 or an empty result for the other org's IDs.
 
 ### B.2 RBAC

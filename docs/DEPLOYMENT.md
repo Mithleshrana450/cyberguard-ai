@@ -48,6 +48,12 @@ alembic upgrade head       # applies h2a7c1e9d4b3 (idempotent column adds)
 - **Everyone is signed out once**, because old tokens in localStorage are discarded. Users sign in again.
 - Local development: `npm run dev` proxies `/api` to the backend. It uses `VITE_PROXY_TARGET`, or else your existing `VITE_API_URL`, or else `http://127.0.0.1:8000`. Open the app at `http://localhost:5173`.
 
+**Stage 1 migration `c7e2a4f9d1b6` (database barrier between organizations):**
+- Creates the role `cyberguard_tenant` (it cannot sign in) and row rules for it. No data changes, and no new login, password or environment variable. Take a Neon snapshot first.
+- The user in `DATABASE_URL` must own the tables and be allowed to create roles. Neon's default owner is. If it is not, the migration fails, the deployment stops, and the previous version keeps running.
+- The migration gives up after waiting 15 seconds for a busy table. Then deploy again.
+- **If pages fail after the deployment:** set `DATABASE_TENANT_BARRIER=false` on Render, which switches the barrier off without a new version. Set it back to `true` once the problem is fixed. The app logs a critical message at the start while it is off.
+
 **Phase 5.3 migration `z2a7c4e1f8b6` (AI assistant with sources):**
 - Adds `organizations.ai_enabled` (on), `chat_messages.parts` and the table `ai_usage`. Take a Neon snapshot first. Downgrading deletes the stored sources and the counters.
 - Optional: `AI_DAILY_LIMIT` (default 20), AI requests per organization and day. Groq's free plan allowed 100 requests a day and 8,000 tokens a minute for the whole platform in December 2026; check the Limits page of the Groq account.
