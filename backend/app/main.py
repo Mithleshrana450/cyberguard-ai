@@ -117,7 +117,12 @@ async def lifespan(_app: FastAPI):
             db.close()
     except Exception as exc:  # noqa: BLE001
         logger.warning("Job recovery skipped/failed: %s", exc)
+    from app.services import maintenance
+
+    scheduler = maintenance.start_scheduler()
     yield
+    if scheduler:
+        scheduler.stop()
 
 
 # Interactive API docs are disabled in production unless explicitly enabled

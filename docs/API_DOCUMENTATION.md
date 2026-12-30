@@ -68,7 +68,7 @@ Phase 5.4. Dashboard, analytics, reports and the AI assistant count with the sam
 | PATCH | `/scanner/schedules/{id}` | `scans:run` | 30/10 min | `{frequency?, enabled?}`. Re-enabling needs `authorization_confirmed: true` and re-runs the gate. |
 | DELETE | `/scanner/schedules/{id}` | `scans:run` | — | 204. |
 
-Schedules run from `POST /internal/cron/tick` (header `X-Cron-Secret`, value = `CRON_SECRET`, ≥ 24 chars; 404 when unset, 401 when wrong). The tick runs due schedules, syncs the CISA KEV catalog once a day, fails running jobs without a sign of life for 5 minutes (also checked when someone reads or starts a job) and deletes finished jobs older than `JOB_RETENTION_DAYS` (30). A scheduled run that is no longer authorized (asset unverified/expired, creator removed or without `scans:run`) fails with `Not authorized: …` and **disables the schedule**.
+Schedules run by themselves while the API is awake, and from `POST /internal/cron/tick` (header `X-Cron-Secret`, value = `CRON_SECRET`, ≥ 24 chars; 404 when unset, 401 when wrong). The tick runs due schedules, syncs the CISA KEV catalog once a day, fails running jobs without a sign of life for 5 minutes (also checked when someone reads or starts a job) and deletes finished jobs older than `JOB_RETENTION_DAYS` (30). A scheduled run that is no longer authorized (asset unverified/expired, creator removed or without `scans:run`) fails with `Not authorized: …` and **disables the schedule**.
 
 ## Vulnerabilities (Phase 4.2)
 
