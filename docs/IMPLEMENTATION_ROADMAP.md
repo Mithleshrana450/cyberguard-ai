@@ -112,7 +112,7 @@ Not built (yet): syslog relay (needs a public TCP/UDP host), table partitioning 
 
 ### Delivered in 4.1/4.2
 - **Jobs:** the `jobs` table plus an in-process thread pool (free-tier friendly; the same table can back a separate worker later), atomic claim, progress API (polling, not SSE), restart recovery, retention.
-- **Scheduling:** `scan_schedules`; an external scheduler (GitHub Actions) calls the authenticated `POST /internal/cron/tick`. Authorization is re-checked on every run.
+- **Scheduling:** `scan_schedules`; the API runs what is due by itself while it is awake (`app/services/maintenance.py`), and an external scheduler (GitHub Actions) calls the authenticated `POST /internal/cron/tick`, which also wakes it. A database lock lets only one run at a time. Authorization is re-checked on every run.
 - **Checks:** DNS (SPF/DMARC/CAA/DNSSEC), TLS protocol probes (1.0/1.1 accepted, 1.3 missing), passive technology fingerprinting, meta-generator version disclosure. Stable `check_id` and CWE on every finding.
 - **Vulnerabilities:** dedup, SLA due dates, status workflow with reasons, assignment, comments, history, retest, auto-verify only when the check ran, regression reopen, scan diff, CSV export, summary metrics, CISA KEV catalog sync and flags, manual findings with CVE/CWE/CVSS.
 - **Not yet (moved to later slices):** `safe-active` profile (Nuclei/ZAP need binaries and a worker image); OSV dependency analysis (needs dependency manifests as input); NVD enrichment (needs an API key); PDF vulnerability report (CSV and JSON only); TLS cipher enumeration; SSE push.

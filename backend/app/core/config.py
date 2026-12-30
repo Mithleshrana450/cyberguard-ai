@@ -115,6 +115,9 @@ class Settings(BaseSettings):
     JOB_WORKERS: int = 2
     JOBS_INLINE: bool = False
     MAX_ACTIVE_JOBS_PER_ORG: int = 5
+    # Due scheduled scans, clean-up and reminders start by themselves this often while the API is awake. 0 = only the
+    # cron endpoint below. A short interval keeps a database that sleeps when idle (Neon) awake.
+    SCHEDULER_INTERVAL_MINUTES: int = 15
     # Shared secret for POST /api/v1/internal/cron/tick (scheduled scans, KEV
     # sync, cleanup). Empty = endpoint disabled. Call it from any scheduler,
     # e.g. the GitHub Actions workflow .github/workflows/cron-tick.yml.

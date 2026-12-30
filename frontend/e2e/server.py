@@ -13,6 +13,7 @@ os.environ.update(
     REDIS_URL="memory://",
     ENVIRONMENT="development",
     JOBS_INLINE="false",
+    SCHEDULER_INTERVAL_MINUTES="0",
     ADMIN_EMAIL="",
 )
 backend = Path(__file__).resolve().parents[2] / "backend"

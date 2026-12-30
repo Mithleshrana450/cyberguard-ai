@@ -7,7 +7,7 @@ confirmation is audit-logged. Each run re-checks authorization in the job
 (see job_runner._run_scan_job); a run that is no longer authorized disables
 the schedule and records why.
 
-Schedules are executed by `run_due`, called from the cron tick endpoint.
+Schedules are executed by `run_due`, called by the regular maintenance (app/services/maintenance.py).
 next_run_at advances from the time of the run, so a sleeping server never
 fires a backlog of missed runs at once.
 """
@@ -121,15 +121,21 @@ def run_due(db: Session) -> dict:
     from app.services import job_runner
 
     now = _now()
-    due = (
-        db.query(ScanSchedule)
+    due = [i for (i,) in (
+        db.query(ScanSchedule.id)
         .filter(ScanSchedule.enabled.is_(True), ScanSchedule.next_run_at <= now)
         .order_by(ScanSchedule.next_run_at.asc())
         .limit(MAX_DUE_PER_TICK)
-        .all()
-    )
+    )]
     started = skipped = 0
-    for schedule in due:
+    for schedule_id in due:
+        # Locked, and checked again, so that two runs at the same time cannot both start it.
+        schedule = db.query(ScanSchedule).filter(
+            ScanSchedule.id == schedule_id, ScanSchedule.enabled.is_(True), ScanSchedule.next_run_at <= now,
+        ).populate_existing().with_for_update(skip_locked=True).first()
+        if schedule is None:
+            db.rollback()
+            continue
         schedule.last_run_at = now
         schedule.next_run_at = now + INTERVALS[schedule.frequency]
         db.commit()
