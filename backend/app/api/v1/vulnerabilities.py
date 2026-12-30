@@ -41,7 +41,8 @@ def _serialize(db: Session, rows: list[Vulnerability]) -> list[VulnerabilityResp
     for v in rows:
         due = vuln_service._aware(v.due_at)
         out.append(VulnerabilityResponse(
-            id=v.id, asset_id=v.asset_id, asset_identifier=idents.get(v.asset_id), check_id=v.check_id,
+            id=v.id, asset_id=v.asset_id, asset_identifier=idents.get(v.asset_id),
+            location=v.location, check_id=v.check_id,
             source=v.source, title=v.title, description=v.description, recommendation=v.recommendation,
             category=v.category, severity=v.severity, cvss_score=v.cvss_score,
             cve_ids=[c for c in (v.cve_ids or "").split(",") if c], cwe=v.cwe or "",

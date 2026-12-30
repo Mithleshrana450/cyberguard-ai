@@ -305,7 +305,7 @@ def test_interrupted_scheduled_scan(client, team, db):
     db.add(Job(organization_id=s.organization_id, kind=JobKind.SCAN, payload="{}", status=JobStatus.RUNNING,
                schedule_id=s.id, created_by=s.created_by, started_at=datetime.now(timezone.utc) - timedelta(hours=2)))
     db.commit()
-    assert job_runner.recover(db, stale_only=True)["failed"] == 1
+    assert job_runner.recover(db)["failed"] == 1
     assert len(_list(client, team["ana"])) == 1
     db.refresh(s)
     assert "Interrupted" in s.last_error

@@ -27,7 +27,7 @@ from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.core.net_safety import UnsafeDestinationError, read_text_capped, safe_get
+from app.core.net_safety import UnsafeDestinationError, close_response, read_text_capped, safe_get
 from app.core.tenancy import TenantContext, get_owned_or_404
 from app.models.asset import (
     HOST_TYPES,
@@ -437,7 +437,11 @@ def _fetch_well_known(host: str) -> str:
     for scheme in ("https", "http"):
         url = f"{scheme}://{host}{WELL_KNOWN_PATH}"
         try:
-            response, _ = safe_get(url, timeout=CHECK_TIMEOUT, headers={"User-Agent": USER_AGENT}, max_redirects=0)
+            response, _ = safe_get(url, timeout=CHECK_TIMEOUT, headers={"User-Agent": USER_AGENT}, max_redirects=0,
+                                   total=2 * CHECK_TIMEOUT)
+            if response.status_code == 200:
+                return read_text_capped(response, max_bytes=4096)
+            close_response(response)
         except UnsafeDestinationError as exc:
             if "redirect" in str(exc).lower():
                 last_error = f"{url} redirected. Redirects are not followed for verification; serve the file directly."
@@ -446,8 +450,6 @@ def _fetch_well_known(host: str) -> str:
         except requests.RequestException as exc:
             last_error = f"Could not reach {url} ({type(exc).__name__})."
             continue
-        if response.status_code == 200:
-            return read_text_capped(response, max_bytes=4096)
         last_error = f"{url} returned HTTP {response.status_code}."
     raise LookupError(last_error)
 

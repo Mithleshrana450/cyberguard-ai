@@ -2,7 +2,7 @@
 Vulnerability management (Phase 4.2).
 
 * `ingest_scan` turns a completed asset scan into tracked vulnerabilities:
-  dedup by fingerprint (asset + check id), reopen on regression, mark
+  dedup by fingerprint (asset + location + check id), reopen on regression, mark
   verified when a check that ran no longer detects the issue.
 * Manual status changes follow ALLOWED_TRANSITIONS; accepting a risk or
   marking a false positive needs a written reason. Every change writes a
@@ -17,6 +17,7 @@ import hashlib
 import re
 import uuid
 from datetime import datetime, timedelta, timezone
+from urllib.parse import urlparse
 
 from fastapi import HTTPException, status
 from sqlalchemy import case, func, or_
@@ -71,8 +72,22 @@ def due_for(severity: FindingSeverity, start: datetime | None = None) -> datetim
     return None if days is None else (start or _now()) + timedelta(days=days)
 
 
-def fingerprint_for(asset_id, check_id: str) -> str:
-    return hashlib.sha256(f"{asset_id}:{check_id}".encode()).hexdigest()
+def location_for(check_id: str, target_url: str) -> str:
+    """The place a check is about when target_url is scanned. Migration a3c8e5b1d7f2 has a copy of this rule."""
+    group = check_id.split(".", 1)[0]
+    if group == "dns":
+        return ""
+    parsed = urlparse(target_url)
+    host = (parsed.hostname or "").rstrip(".")
+    if parsed.port and parsed.port != {"http": 80, "https": 443}.get(parsed.scheme):
+        host = f"{host}:{parsed.port}"
+    # Only http://host can show that http://host now leads to HTTPS.
+    return (f"{parsed.scheme}://{host}" if group == "https" else host)[:300]
+
+
+def fingerprint_for(asset_id, check_id: str, location: str = "") -> str:
+    parts = [str(asset_id), location, check_id] if location else [str(asset_id), check_id]
+    return hashlib.sha256(":".join(parts).encode()).hexdigest()
 
 
 def _event(db: Session, vuln: Vulnerability, event: str, *, actor=None, from_status=None, to_status=None,
@@ -112,6 +127,7 @@ def ingest_scan(db: Session, scan: Scan, asset: Asset, actor_user_id=None) -> di
         if prev is None or SEVERITY_RANK[f.severity] > SEVERITY_RANK[prev.severity]:
             detected[f.check_id] = f
 
+    # Only what this scan can say something about: the same check at the same place.
     existing = {
         v.check_id: v
         for v in db.query(Vulnerability).filter(
@@ -119,6 +135,7 @@ def ingest_scan(db: Session, scan: Scan, asset: Asset, actor_user_id=None) -> di
             Vulnerability.asset_id == asset.id,
             Vulnerability.source == VulnSource.SCANNER,
         )
+        if v.location == location_for(v.check_id, scan.target_url)
     }
 
     for check_id, f in detected.items():
@@ -126,7 +143,8 @@ def ingest_scan(db: Session, scan: Scan, asset: Asset, actor_user_id=None) -> di
         if v is None:
             v = Vulnerability(
                 organization_id=asset.organization_id, asset_id=asset.id,
-                fingerprint=fingerprint_for(asset.id, check_id), check_id=check_id, source=VulnSource.SCANNER,
+                fingerprint=fingerprint_for(asset.id, check_id, location_for(check_id, scan.target_url)),
+                check_id=check_id, location=location_for(check_id, scan.target_url), source=VulnSource.SCANNER,
                 title=f.title, description=f.description, recommendation=f.recommendation, category=f.category,
                 severity=f.severity, cwe=f.cwe or "", status=VulnStatus.OPEN, due_at=due_for(f.severity, now),
                 first_seen_at=now, last_seen_at=now, last_scan_id=scan.id, occurrences=1,
@@ -224,7 +242,7 @@ def list_vulns(db: Session, ctx: TenantContext, *, status_: str | None = None, s
     if q:
         like = f"%{q.strip()[:100]}%"
         query = query.filter(or_(Vulnerability.title.ilike(like), Vulnerability.cve_ids.ilike(like),
-                                 Vulnerability.check_id.ilike(like)))
+                                 Vulnerability.check_id.ilike(like), Vulnerability.location.ilike(like)))
     total = query.count()
     rows = (
         query.order_by(Vulnerability.known_exploited.desc(), _severity_order(), Vulnerability.due_at.asc(),
@@ -449,7 +467,7 @@ def refresh_kev_flags(db: Session) -> int:
     return changed
 
 
-EXPORT_FIELDS = ["id", "title", "severity", "status", "asset", "cve_ids", "cwe", "known_exploited", "assignee",
+EXPORT_FIELDS = ["id", "title", "severity", "status", "asset", "location", "cve_ids", "cwe", "known_exploited", "assignee",
                  "due_at", "first_seen_at", "last_seen_at", "resolved_at", "occurrences", "source", "check_id"]
 
 
@@ -467,7 +485,7 @@ def export_rows(db: Session, ctx: TenantContext) -> list[dict]:
     for v, ident, email in rows:
         out.append({
             "id": str(v.id), "title": v.title, "severity": v.severity.value, "status": v.status.value,
-            "asset": ident or "", "cve_ids": v.cve_ids, "cwe": v.cwe, "known_exploited": "yes" if v.known_exploited else "no",
+            "asset": ident or "", "location": v.location, "cve_ids": v.cve_ids, "cwe": v.cwe, "known_exploited": "yes" if v.known_exploited else "no",
             "assignee": email or "", "due_at": v.due_at.isoformat() if v.due_at else "",
             "first_seen_at": v.first_seen_at.isoformat() if v.first_seen_at else "",
             "last_seen_at": v.last_seen_at.isoformat() if v.last_seen_at else "",

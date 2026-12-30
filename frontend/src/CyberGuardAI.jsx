@@ -19,6 +19,7 @@ import {
     restoreSession,
     clearAuthTokens,
     createScanJob,
+    cancelJob,
     waitForJob,
     getScanDiff,
     listScanSchedules,
@@ -1359,6 +1360,8 @@ export default function App() {
             }
             if (done.status === 'succeeded') {
                 showToast(done.message || `Scan completed for ${target}`);
+            } else if (done.status === 'cancelled') {
+                showToast('Scan cancelled');
             } else {
                 setScannerError(done.error || 'The scan failed.');
             }
@@ -1366,6 +1369,14 @@ export default function App() {
             setScannerError(err.message);
         } finally {
             setScanning(false);
+        }
+    };
+
+    const handleCancelScan = async () => {
+        try {
+            await cancelJob(scanJob.id);
+        } catch (err) {
+            setScannerError(err.message);
         }
     };
 
@@ -1854,6 +1865,7 @@ export default function App() {
                                                     <div className="h-full bg-cyan-500 transition-all" style={{ width: `${Math.max(5, scanJob.progress || 0)}%` }} />
                                                 </div>
                                                 <div className="text-[11px] font-mono text-slate-400">{scanJob.status === 'queued' ? 'Queued...' : `${scanJob.progress}% · ${scanJob.message}`}</div>
+                                                <button onClick={handleCancelScan} className="text-[11px] text-slate-400 hover:text-white underline cursor-pointer">Cancel scan</button>
                                             </div>
                                         )}
                                         <label className="flex items-start gap-2 text-[11px] text-slate-400 cursor-pointer">

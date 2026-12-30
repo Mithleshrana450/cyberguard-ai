@@ -5,7 +5,7 @@ from unittest.mock import patch
 from app.models.organization import Organization
 from app.models.scan import Scan
 from app.models.user import User, UserRole
-from tests.conftest import TestingSessionLocal, make_verified_asset, scan_body, set_org_role
+from tests.conftest import FakeResponse, TestingSessionLocal, make_verified_asset, scan_body, set_org_role
 
 PASSWORD = "StrongPass123"
 
@@ -87,10 +87,7 @@ def test_asset_limit_enforced_including_csv(client):
 @patch("app.services.scanner_service.check_tls_certificate", return_value=[])
 @patch("app.core.net_safety.fetch")
 def test_monthly_scan_limit(mock_get, _tls, client):
-    from unittest.mock import MagicMock
-
-    resp = MagicMock(status_code=200, headers={}, text="")
-    mock_get.return_value = resp
+    mock_get.return_value = FakeResponse()
     h = _signup(client, "s@plan.example.com")
     org = _org_id(client, h)
     asset = make_verified_asset(client, h)

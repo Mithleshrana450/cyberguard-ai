@@ -14,6 +14,7 @@ them apply automatically to every test file in tests/, regardless of
 which file the test lives in.
 """
 
+import io
 import os
 import subprocess
 import sys
@@ -76,6 +77,24 @@ def override_get_db():
         yield db
     finally:
         db.close()
+
+
+class FakeResponse:
+    """Stands in for a `requests` answer: what net_safety.read_text_capped reads, and `text`."""
+
+    deadline = None
+    encoding = "utf-8"
+
+    def __init__(self, status_code=200, headers=None, text="", url=""):
+        self.status_code, self.headers, self.text, self.url = status_code, headers or {}, text, url
+        self._body = io.BytesIO(text.encode())
+        self.raw = self
+
+    def read(self, amt=None, decode_content=None):
+        return self._body.read(amt)
+
+    def close(self):
+        pass
 
 
 class FakeRedis:

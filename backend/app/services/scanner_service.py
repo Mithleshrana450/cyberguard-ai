@@ -16,7 +16,9 @@ from urllib.parse import urlparse
 import requests
 from sqlalchemy.orm import Session
 
-from app.core.net_safety import UnsafeDestinationError, read_text_capped, safe_get, validate_outbound_url
+from app.core.net_safety import (
+    UnsafeDestinationError, close_response, read_text_capped, safe_get, validate_outbound_url,
+)
 from app.models.scan import Scan, ScanFinding, ScanStatus
 from app.services import scan_analysis
 from app.services.dns_check import DnsUnavailable, check_dns
@@ -24,6 +26,10 @@ from app.services.tls_check import check_tls_certificate
 
 REQUEST_TIMEOUT = 8  # seconds - a scan that hangs forever is a worse UX than one that fails fast
 USER_AGENT = "CyberGuard-AI-Scanner/1.0 (+educational security scanner)"
+
+
+class ScanCancelled(Exception):
+    """Raised by a progress callback to stop the scan."""
 
 
 def _validate_target_url(target_url: str) -> str:
@@ -46,7 +52,7 @@ def run_scan(db: Session, user_id, target_url: str, organization_id=None, asset_
     """host_allowed: callable(hostname) -> bool; every request (redirects and
     robots.txt included) must stay on hosts the verified asset covers.
     dns_domain: verified domain whose DNS records (SPF/DMARC/CAA/DNSSEC) are checked.
-    progress: callable(percent, message) for background jobs."""
+    progress: callable(percent, message) for background jobs. It may raise ScanCancelled."""
     progress = progress or _noop_progress
     target_url = _validate_target_url(target_url)
     parsed = urlparse(target_url)
@@ -69,27 +75,42 @@ def run_scan(db: Session, user_id, target_url: str, organization_id=None, asset_
         progress(10, "Fetching the page")
         # safe_get re-validates every redirect hop against the SSRF guard and
         # only opens the body as a stream.
-        response, _redirects = safe_get(
-            target_url, timeout=REQUEST_TIMEOUT, headers={"User-Agent": USER_AGENT}, host_allowed=host_allowed
-        )
-        headers = dict(response.headers)
-        all_findings.extend(scan_analysis.analyze_headers(headers, target_url))
-        ran.update({"headers", "https", "disclosure"})
-
-        progress(25, "Detecting technologies")
+        certificate_problems = None
         try:
-            html = read_text_capped(response) if _is_html(headers) else ""
-        except (requests.RequestException, UnicodeError, ValueError):
-            html = ""
-        technologies = scan_analysis.detect_technologies(headers, html)
-        scan.technologies = json.dumps(technologies)
-        all_findings.extend(scan_analysis.analyze_generator(html))
-        ran.add("fingerprint")
+            response, redirects = safe_get(
+                target_url, timeout=REQUEST_TIMEOUT, headers={"User-Agent": USER_AGENT}, host_allowed=host_allowed
+            )
+        except requests.exceptions.SSLError:
+            # A page behind a bad certificate is not opened, but the certificate itself is a result.
+            certificate_problems = _check_tls(parsed, {}) if parsed.scheme == "https" else []
+            if not certificate_problems:
+                raise
+            all_findings.extend(certificate_problems)
+        else:
+            headers = dict(response.headers)
+            # After redirects the headers belong to the page that answered, not to the address that was entered.
+            all_findings.extend(scan_analysis.analyze_headers(headers, response.url if redirects else target_url))
+            ran.update({"headers", "https", "disclosure"})
 
-        if parsed.scheme == "https":
+            progress(25, "Detecting technologies")
+            html = None
+            if _is_html(headers):
+                try:
+                    html = read_text_capped(response)
+                except requests.RequestException:
+                    pass  # the page was not read: no evidence either way for checks on its text
+            else:
+                close_response(response)
+                html = ""
+            scan.technologies = json.dumps(scan_analysis.detect_technologies(headers, html or ""))
+            if html is not None:
+                all_findings.extend(scan_analysis.analyze_generator(html))
+                ran.add("fingerprint")
+
+        if certificate_problems is None and parsed.scheme == "https":
             progress(40, "Checking the TLS certificate and protocols")
             tls_status: dict = {}
-            all_findings.extend(check_tls_certificate(parsed.hostname, status=tls_status))
+            all_findings.extend(_check_tls(parsed, tls_status))
             ran.update(k for k, v in tls_status.items() if v)
 
         if dns_domain:
@@ -102,6 +123,8 @@ def run_scan(db: Session, user_id, target_url: str, organization_id=None, asset_
 
         progress(80, "Reading robots.txt")
         try:
+            if certificate_problems:
+                raise requests.exceptions.SSLError()  # it would fail in the same way
             robots_response, _ = safe_get(
                 f"{parsed.scheme}://{parsed.netloc}/robots.txt",
                 timeout=REQUEST_TIMEOUT,
@@ -142,10 +165,21 @@ def run_scan(db: Session, user_id, target_url: str, organization_id=None, asset_
         scan.status = ScanStatus.FAILED
         scan.error_message = f"Could not reach target: {type(exc).__name__}"
 
+    except ScanCancelled:
+        scan.status = ScanStatus.FAILED
+        scan.error_message = "Cancelled"
+        scan.completed_at = datetime.now(timezone.utc)
+        db.commit()
+        raise
+
     scan.completed_at = datetime.now(timezone.utc)
     db.commit()
     db.refresh(scan)
     return scan
+
+
+def _check_tls(parsed, status: dict) -> list[scan_analysis.Finding]:
+    return check_tls_certificate(parsed.hostname, port=parsed.port or 443, status=status)
 
 
 def _is_html(headers: dict) -> bool:

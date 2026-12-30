@@ -8,7 +8,7 @@ from app.db.session import get_db
 from app.models.scan import Scan
 from app.schemas.scanner import ScanListItem, ScanRequest, ScanResponse
 from app.services.asset_analysis import host_is_covered
-from app.services import plan_service
+from app.services import plan_service, vuln_service
 from app.services.asset_service import authorize_scan_target, record_scan_result
 from app.services.audit_log import record_audit_log
 from app.services.scanner_service import _validate_target_url, run_scan
@@ -45,6 +45,7 @@ def create_scan(
 
     scan = run_scan(db, ctx.user_id, target, organization_id=ctx.org_id, asset_id=asset.id, host_allowed=_allowed)
     record_scan_result(db, ctx, asset, scan)
+    vuln_service.ingest_scan(db, scan, asset, ctx.user_id)
     db.refresh(scan)
     return scan
 
@@ -186,4 +187,16 @@ def list_jobs(db: Session = Depends(get_db), ctx: TenantContext = Depends(requir
 
 @jobs_router.get("/{job_id}", response_model=JobResponse)
 def get_job(job_id: str, db: Session = Depends(get_db), ctx: TenantContext = Depends(require_perm(SCANS_READ))):
+    job_runner.recover(db, org_id=ctx.org_id)  # so nobody waits for a job whose server is gone
     return get_owned_or_404(db, Job, job_id, ctx, "Job")
+
+
+@jobs_router.post("/{job_id}/cancel", response_model=JobResponse)
+def cancel_job(job_id: str, db: Session = Depends(get_db), ctx: TenantContext = Depends(require_perm(SCANS_RUN))):
+    """Stop a queued or running job. A running scan ends before its next step (seconds, not immediately)."""
+    job = get_owned_or_404(db, Job, job_id, ctx, "Job")
+    if not job_runner.cancel(db, job):
+        raise HTTPException(status.HTTP_409_CONFLICT, f"This job already ended ({job.status.value}).")
+    record_audit_log(db, ctx.user_id, "scan.cancelled", details=f"job {job.id}", organization_id=ctx.org_id)
+    db.refresh(job)
+    return job

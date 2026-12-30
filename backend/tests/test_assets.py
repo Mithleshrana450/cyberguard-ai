@@ -2,7 +2,7 @@
 
 import uuid
 from datetime import datetime, timedelta, timezone
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
 import pytest
 
@@ -22,7 +22,7 @@ from app.services.asset_analysis import (
     normalize_identifier,
     normalize_tags,
 )
-from tests.conftest import TestingSessionLocal, make_verified_asset, scan_body, set_org_role
+from tests.conftest import FakeResponse, TestingSessionLocal, make_verified_asset, scan_body, set_org_role
 
 PASSWORD = "StrongPass123"
 
@@ -38,11 +38,7 @@ def _create(client, h, asset_type="domain", identifier="example.com", **kw):
 
 
 def _resp(status_code=200, headers=None, text=""):
-    m = MagicMock()
-    m.status_code = status_code
-    m.headers = headers or {}
-    m.text = text
-    return m
+    return FakeResponse(status_code, headers, text)
 
 
 @pytest.fixture

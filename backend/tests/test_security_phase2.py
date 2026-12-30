@@ -1,4 +1,4 @@
-from tests.conftest import post_with_session, session_from_login
+from tests.conftest import FakeResponse, post_with_session, session_from_login
 from tests.conftest import make_verified_asset, scan_body
 """
 Phase 2 security regression tests.
@@ -8,7 +8,7 @@ reproduces the original attack and asserts it is now blocked, so a future
 change that re-opens a hole fails CI.
 """
 
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
 import pytest
 
@@ -50,11 +50,7 @@ def _auth(tokens):
 
 
 def _mock_response(status_code=200, headers=None, text=""):
-    m = MagicMock()
-    m.status_code = status_code
-    m.headers = headers or {}
-    m.text = text
-    return m
+    return FakeResponse(status_code, headers, text)
 
 
 # --------------------------------------------------------------------------

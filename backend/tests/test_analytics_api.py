@@ -1,6 +1,6 @@
-from tests.conftest import make_verified_asset, scan_body
+from tests.conftest import FakeResponse, make_verified_asset, scan_body
 from tests.conftest import set_org_role
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
 from tests.test_auth import TEST_USER
 from tests.test_siem import _get_admin_token
@@ -63,11 +63,7 @@ def test_analytics_reflects_real_scan_data_end_to_end(mock_tls, mock_get, client
         "Referrer-Policy": "strict-origin-when-cross-origin",
         "Permissions-Policy": "camera=()",
     }
-    mock_response = MagicMock()
-    mock_response.headers = good_headers
-    mock_response.status_code = 200
-    mock_response.text = ""
-    mock_get.return_value = mock_response
+    mock_get.side_effect = lambda *a, **k: FakeResponse(200, good_headers)
 
     admin_token = _get_admin_token(client)
     headers = {"Authorization": f"Bearer {admin_token}"}

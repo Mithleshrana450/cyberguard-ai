@@ -33,7 +33,7 @@ def cron_tick(db: Session = Depends(get_db), x_cron_secret: str = Header(default
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "CRON_SECRET is too short (min 24 characters).")
     if not hmac.compare_digest(x_cron_secret.encode(), secret.encode()):
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid cron secret.")
-    result = {"recovered": job_runner.recover(db, stale_only=True)}
+    result = {"recovered": job_runner.recover(db)}
     result["schedules"] = schedule_service.run_due(db)
     try:
         result["kev"] = kev_service.sync_if_due(db) or "fresh"

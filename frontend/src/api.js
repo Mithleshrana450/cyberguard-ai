@@ -345,6 +345,7 @@ export const createScanJob = (targetUrl, assetId, authorizationConfirmed) =>
         }),
     });
 export const getJob = (jobId) => apiRequest(`/api/v1/jobs/${jobId}`);
+export const cancelJob = (jobId) => apiRequest(`/api/v1/jobs/${jobId}/cancel`, { method: 'POST' });
 export const listJobs = (limit = 20) => apiRequest(`/api/v1/jobs?limit=${limit}`);
 export const getScanDiff = (scanId) => apiRequest(`/api/v1/scanner/scans/${scanId}/diff`);
 

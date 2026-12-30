@@ -97,6 +97,70 @@ SECURITY_HEADERS = [
 ]
 
 
+_MIN_HSTS_SECONDS = 180 * 24 * 3600
+
+
+def _csp_policies(value: str) -> list[dict[str, list[str]]]:
+    """A response can carry several policies (joined with commas); the browser enforces all of them."""
+    policies = []
+    for policy in value.split(","):
+        directives: dict[str, list[str]] = {}
+        for part in policy.split(";"):
+            words = part.lower().split()
+            if words:
+                directives.setdefault(words[0], words[1:])  # a repeated directive is ignored
+        if directives:
+            policies.append(directives)
+    return policies
+
+
+def _frames_restricted(csp: str) -> bool:
+    return any("frame-ancestors" in p and not {"*", "http:", "https:"} & set(p["frame-ancestors"])
+               for p in _csp_policies(csp))
+
+
+def _script_gap(policy: dict[str, list[str]]) -> str | None:
+    """Why this policy does not stop injected scripts, or None if it does."""
+    sources = policy.get("script-src", policy.get("default-src"))
+    if sources is None:
+        return "it has no script-src or default-src, so scripts from anywhere may run"
+    trusted = any(s.startswith(("'nonce-", "'sha256-", "'sha384-", "'sha512-")) for s in sources)
+    if "'unsafe-inline'" in sources and not trusted:
+        return "it allows 'unsafe-inline' scripts, which is what most injected scripts are"
+    if {"*", "http:", "https:", "data:"} & set(sources) and not (trusted and "'strict-dynamic'" in sources):
+        return "it allows scripts from any site"
+    return None
+
+
+def _header_weakness(name: str, value: str) -> tuple[FindingSeverity, str] | None:
+    """(severity, what is wrong) when a security header is present but does not protect."""
+    low = value.strip().lower()
+    if name == "strict-transport-security":
+        ages = [part.split("=", 1)[1].strip().strip('"') for part in low.split(",")[0].split(";")
+                if part.strip().startswith("max-age") and "=" in part]
+        if not ages or not ages[0].isdigit():
+            return FindingSeverity.HIGH, "it has no valid max-age, so browsers ignore it"
+        if int(ages[0]) == 0:
+            return FindingSeverity.HIGH, "max-age=0 switches HSTS off"
+        if int(ages[0]) < _MIN_HSTS_SECONDS:
+            return FindingSeverity.LOW, "max-age is shorter than 180 days, so the protection ends soon after a visit"
+    elif name == "content-security-policy":
+        gaps = [_script_gap(p) for p in _csp_policies(value)]
+        if not gaps:
+            return FindingSeverity.MEDIUM, "it is empty"
+        if all(gaps):
+            return FindingSeverity.LOW, gaps[0]
+    elif name == "x-frame-options":
+        if not {v.strip() for v in low.split(",")} <= {"deny", "sameorigin"}:
+            return FindingSeverity.MEDIUM, "browsers only know DENY and SAMEORIGIN and ignore other values"
+    elif name == "x-content-type-options":
+        if low.split(",")[0].strip() != "nosniff":
+            return FindingSeverity.LOW, "the only valid value is nosniff"
+    elif name == "referrer-policy" and low.split(",")[-1].strip() == "unsafe-url":
+        return FindingSeverity.LOW, "unsafe-url sends the full address to every site"
+    return None
+
+
 def analyze_headers(headers: dict[str, str], target_url: str) -> list[Finding]:
     # Normalize header names to a case-insensitive lookup, since HTTP
     # headers are case-insensitive but Python dicts are not by default.
@@ -127,7 +191,24 @@ def analyze_headers(headers: dict[str, str], target_url: str) -> list[Finding]:
         # HTTP-only site would be redundant with the finding above.
         if header_name == "Strict-Transport-Security" and not is_https:
             continue
-        if header_name.lower() not in normalized:
+        name = header_name.lower()
+        if name == "x-frame-options" and _frames_restricted(normalized.get("content-security-policy", "")):
+            continue  # frame-ancestors replaces this header in every current browser
+        if name in normalized:
+            weakness = _header_weakness(name, str(normalized[name]))
+            if weakness:
+                findings.append(
+                    Finding(
+                        category=FindingCategory.HEADERS,
+                        severity=weakness[0],
+                        title=f"{header_name} header does not protect fully",
+                        check_id=f"headers.weak.{name}",
+                        cwe=_HEADER_CWE.get(name, "CWE-693"),
+                        description=f"The header is '{str(normalized[name])[:300]}': {weakness[1]}. {description}",
+                        recommendation=recommendation,
+                    )
+                )
+        else:
             findings.append(
                 Finding(
                     category=FindingCategory.HEADERS,

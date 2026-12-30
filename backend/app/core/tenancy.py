@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import uuid
 from dataclasses import dataclass, field
+from datetime import datetime, timedelta, timezone
 
 from fastapi import Depends, Header, HTTPException, status
 from sqlalchemy.orm import Query, Session
@@ -26,8 +27,12 @@ from sqlalchemy.orm import Query, Session
 from app.core.deps import get_current_user
 from app.core.permissions import permissions_for
 from app.db.session import get_db
+from app.models.admin import AuditLog
 from app.models.organization import MemberStatus, Organization, OrganizationMember, OrgRole
 from app.models.user import User, UserRole
+from app.services.audit_log import record_audit_log
+
+ADMIN_ENTRY = "platform_admin.entered"
 
 
 @dataclass(frozen=True)
@@ -107,7 +112,20 @@ def get_tenant_context(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> TenantContext:
-    return resolve_tenant(db, current_user, _parse_org_id(x_organization_id))
+    ctx = resolve_tenant(db, current_user, _parse_org_id(x_organization_id))
+    if ctx.via_platform_admin:
+        _record_admin_entry(db, ctx)
+    return ctx
+
+
+def _record_admin_entry(db: Session, ctx: TenantContext) -> None:
+    """One line an hour in the organization's own audit log, also when the administrator only reads."""
+    entered = db.query(AuditLog.id).filter(
+        AuditLog.organization_id == ctx.org_id, AuditLog.actor_id == ctx.user_id, AuditLog.action == ADMIN_ENTRY,
+        AuditLog.created_at > datetime.now(timezone.utc) - timedelta(hours=1)).first()
+    if entered is None:
+        record_audit_log(db, ctx.user_id, ADMIN_ENTRY, organization_id=ctx.org_id,
+                         details="A platform administrator who is not a member opened this organization")
 
 
 def require_perm(*permissions: str):
