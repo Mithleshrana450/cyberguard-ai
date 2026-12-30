@@ -79,6 +79,7 @@ import NotificationSettings from './components/notifications/NotificationSetting
 import { LegalLinks } from './components/legal/LegalPage';
 import BuiltBy from './components/BuiltBy';
 import PageHead, { PAGE_ICONS } from './components/PageHead';
+import { readAddress, tidyAddress, writeAddress } from './pageAddress';
 
 // Invitation links look like https://app/?invite=<token>. The token is moved
 // to sessionStorage and removed from the address bar immediately so it does
@@ -940,8 +941,15 @@ export default function App() {
     const canAnalytics = can('analytics:read');
 
 
-    const [activeNav, setActiveNav] = useState('overview');
-    const [target, setTarget] = useState(null);
+    const [activeNav, showPage] = useState(() => readAddress().page);
+    const [target, setTarget] = useState(() => ({ ...readAddress(), n: 0 }));
+    const setActiveNav = useCallback((page) => {
+        // Choosing the page again while one of its records is open leads back to its list.
+        const now = readAddress();
+        if (now.page === page && now.id) setTarget((old) => ({ page, id: null, n: (old?.n || 0) + 1 }));
+        showPage(page);
+        writeAddress(page);
+    }, []);
     const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
     const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
     const [searchOpen, setSearchOpen] = useState(false);
@@ -1055,6 +1063,7 @@ export default function App() {
         setOrgCtx(null);
         setMyOrgs([]);
         setActiveNav('overview');
+        window.history.replaceState(null, '', '/login');
         showToast('Signed out of CyberGuard AI SOC');
     };
 
@@ -1074,8 +1083,24 @@ export default function App() {
     // Opens a page, and one record on it when the page can do that. `n` makes the page start afresh.
     const openRecord = useCallback((page, id) => {
         setTarget((old) => ({ page, id, n: (old?.n || 0) + 1 }));
-        setActiveNav(page);
+        showPage(page);
+        writeAddress(page, id);
     }, []);
+    useEffect(() => {
+        const onBackOrForward = () => {
+            const { page, id } = readAddress();
+            openRecord(page, id);
+            setMobileMenuOpen(false);
+            setSearchOpen(false);
+        };
+        window.addEventListener('popstate', onBackOrForward);
+        return () => window.removeEventListener('popstate', onBackOrForward);
+    }, [openRecord]);
+    useEffect(() => {
+        if (orgCtx) tidyAddress(); // e.g. /login after signing in
+        const label = NAV_GROUPS.flatMap((group) => group.items).find((item) => item.id === activeNav)?.label;
+        document.title = orgCtx && label ? `${label} · CyberGuard AI` : 'CyberGuard AI';
+    }, [orgCtx, activeNav]);
     useEffect(() => {
         setTarget((old) => (old && old.id && old.page !== activeNav ? { ...old, id: null } : old));
     }, [activeNav]);
@@ -1707,7 +1732,7 @@ export default function App() {
 
                     <ErrorBoundary key={activeNav} onHome={() => setActiveNav('overview')}>
                     {/* PAGE NOT PERMITTED FOR THIS ROLE */}
-                    {orgCtx && NAV_PERMS[activeNav] && !can(NAV_PERMS[activeNav]) && (
+                    {orgCtx && (activeNav === 'admin' ? !isAdmin : NAV_PERMS[activeNav] && !can(NAV_PERMS[activeNav])) && (
                         <div className="bg-[#0B1120] border border-[#1E293B] rounded-xl p-6 text-sm text-slate-300 space-y-2">
                             <div className="font-semibold text-white">Not available for your role</div>
                             <p className="text-xs text-slate-400">Your role in {orgCtx.organization.name} does not include access to this module. Ask an organization owner or administrator if you need it.</p>
@@ -2236,7 +2261,7 @@ export default function App() {
                     )}
 
                     {/* ADMINISTRATION */}
-                    {activeNav === 'admin' && (
+                    {isAdmin && activeNav === 'admin' && (
                         <div className="space-y-5">
                             <PageHead page="admin">
                                 <h1 className="text-xl font-semibold text-white">Platform Administration</h1>

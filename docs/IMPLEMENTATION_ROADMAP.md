@@ -196,6 +196,7 @@ Not built (yet): syslog relay (needs a public TCP/UDP host), table partitioning 
   - Switching, creating or leaving an organization stopped halfway in the browser because of a leftover call from the threat intelligence change. Signing out now also clears the loaded data.
 - **5.5 ✅** (live, PR #27): nine reports with a chosen period, filters and a preview, as PDF, CSV and JSON. No migration. Corrected on the way: CSV files stopped at 100 rows without saying so and did not neutralize spreadsheet formulas.
 - **Phase 6, final review** on branch `phase6/final-review`: access rules tested on every route, all backend tests also on PostgreSQL, speed with a large organization, a walk through every page as owner, viewer and new organization, and the fixes. No migration. Results: `SECURITY_AUDIT.md`, review of 25 December 2026. Not done: automatic browser tests (Vitest, Playwright), a ZAP or Semgrep scan, and a restore test (left out by the owner).
+- **Page addresses and browser tests** on branch `feat/page-addresses`: every page, and a single vulnerability, detection, device or incident, has its own address, so reload, Back and shared links work. Forensic cases, scans and tabs inside a page have none yet. First automatic browser tests, also in CI. No migration.
 - **5.6 / 5.7** Compliance: controls and evidence, then risks and policies.
 
 **Phase 4.8b** (original evidence files in a private S3-compatible bucket) waits for the owner's bucket and keys.

@@ -110,6 +110,32 @@ jobs:
         run: npm audit --audit-level=high
         continue-on-error: true  # report-only: these are not in the built site
 
+  browser:
+    # The built site in a real browser, against the real API on a local database.
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: pip install -r ../backend/requirements.txt pytest httpx
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npm run build
+      - name: Browser tests
+        run: npm run test:e2e
+
   agent:
     runs-on: ubuntu-latest
     # Oldest supported Python (the agent must run on older servers). setup-python has

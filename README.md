@@ -195,6 +195,15 @@ pip install pytest httpx
 DATABASE_URL=sqlite:///:memory: REDIS_URL=memory:// pytest -q
 ```
 
+Browser tests, with the same Python environment active:
+
+```bash
+cd frontend
+npx playwright install chromium
+npm run build
+npm run test:e2e
+```
+
 <img src="docs/assets/divider.svg" width="100%" alt="" />
 
 <h2 id="security">⬢ Security</h2>
